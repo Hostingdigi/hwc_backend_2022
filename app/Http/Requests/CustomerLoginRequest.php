@@ -57,7 +57,7 @@ class CustomerLoginRequest extends FormRequest
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
-                'username' => 'Invalid Login Credentials!',
+                'message' => 'Invalid Login Credentials!',
             ]);
         }
 

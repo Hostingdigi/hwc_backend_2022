@@ -1,6 +1,5 @@
-@include('header')
-
-
+@extends('layouts.app')
+@section('content')
 <section id="breadcrumbs" class="breadcrumbs">
       <div class="container">
 
@@ -27,7 +26,6 @@
 
             <!-- Nav -->
             @includeIf('public/Customer.leftnav')
-
 
           </div>
 			
@@ -230,14 +228,8 @@
         </div>
       </div>
     </section>
-        <!-- End MyAccount -->
-
-
-
-
-@include('footer')
-    </body>
-</html>
+@endsection
+@push('child-scripts')
 <script type="text/javascript">
 $(document).ready(function() {
 	var email = $('#cust_email').val();
@@ -267,3 +259,4 @@ function checkformsubmit() {
 	}
 }
 </script>
+@endpush

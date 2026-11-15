@@ -19,3 +19,10 @@ if( ! function_exists('getBanners')) {
             ->orderBy('display_order')->get();
     }
 }
+
+if( ! function_exists('listHowDoYouKnows')) {
+    function listHowDoYouKnows(): array
+    {
+        return ['Google','Yahoo','YellowPages','Friends referral','Bing','Others'];
+    }
+}

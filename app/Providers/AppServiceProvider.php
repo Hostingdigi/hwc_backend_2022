@@ -149,7 +149,7 @@ class AppServiceProvider extends ServiceProvider
             ])
             ->orderBy('display_order')->get()->map(function($menu) {
 
-                $subMenus = HWCModel\PageContent::select(['id','UniqueKey','EnTitle'])->where([
+                $subMenus = HWCModel\PageContent::select('Id','UniqueKey as url','EnTitle as title')->where([
                     'display_status' => 1,
                     'parent_id' => $menu->Id
                 ])->orderBy('display_order')->get()->toArray();

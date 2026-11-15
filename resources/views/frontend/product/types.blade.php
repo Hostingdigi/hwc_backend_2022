@@ -1,6 +1,6 @@
-@include('header')
+@extends('layouts.app')
+@section('content')
 
-    
 <section id="breadcrumbs" class="breadcrumbs">
   <div class="container">
 	<ol>
@@ -82,7 +82,9 @@
 									@if($adbanner->Video != '')
 										{!! $adbanner->Video !!}
 									@else
-										<a href="{{ $adbanner->ban_link }}"><img src="{{ url('/uploads/bannerads/'.$adbanner->	EnBanimage)}}" alt="{{ $adbanner->ban_name }}" class="img-fluid"></a>
+										<a href="{{ $adbanner->ban_link }}">
+											<img src="{{ url('uploads/bannerads/'.$adbanner->EnBanimage)}}" alt="{{ $adbanner->ban_name }}" class="img-fluid">
+										</a>
 									@endif
 								</div>
 								@php
@@ -231,11 +233,9 @@
             </div>
         </section>
         <!-- End Category Area -->
-
-
-@include('footer')
-    </body>
-</html>
+@endsection
+@push('child-scripts')
+	
 <script type="text/javascript">
 $(document).ready(function() {
 	$('#sortby').change(function() {
@@ -281,3 +281,4 @@ $(document).ready(function() {
 });
 
 </script>
+@endpush

@@ -11,7 +11,24 @@ PLACE HERE YOUR OWN SCSS CODES AND IF NEEDED, OVERRIDE THE STYLES FROM THE OTHER
 WE WILL RELEASE FUTURE UPDATES SO IN ORDER TO NOT OVERWRITE YOUR STYLES IT'S BETTER LIKE THIS.  */
 
 body, .header-navbar{ font-family: Arial, Tahoma, Helvetica, sans-serif; }
-.header-navbar .navbar-wrapper { display: none !important; }
+/* Top bar: hidden on desktop (menu is always visible there), shown below xl so the menu toggle + user menu are reachable */
+@media (min-width: 1200px) {
+    .header-navbar .navbar-wrapper { display: none !important; }
+}
+@media (max-width: 1199.98px) {
+    .header-navbar .navbar-wrapper { display: block !important; width: 100%; }
+    .header-navbar .navbar-container { padding-left: 1rem; padding-right: 1rem; }
+    .header-navbar .navbar-collapse { display: flex !important; align-items: center; justify-content: space-between; flex-wrap: nowrap; }
+    .header-navbar .navbar-collapse .bookmark-wrapper,
+    .header-navbar .navbar-collapse > .navbar-nav { float: none !important; }
+    .header-navbar .navbar-nav { flex-direction: row; }
+    .header-navbar .menu-toggle .ficon { font-size: 1.5rem; }
+    .header-navbar .dropdown-user .dropdown-menu { position: absolute; right: 0; left: auto; }
+    .horizontal-menu .header-navbar.navbar-fixed { height: auto; min-height: 50px; }
+}
+@media (max-width: 575.98px) {
+    .header-navbar .dropdown-user-link .user-icon { font-size: 1.4rem; }
+}
 .header-navbar .navbar-container ul.nav li > a.nav-link { color:#222; }
 .horizontal-menu .header-navbar.navbar-fixed { height:50px; }
 .horizontal-menu .horizontal-menu-wrapper { top: 34px; }

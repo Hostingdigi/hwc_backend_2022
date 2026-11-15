@@ -10,14 +10,12 @@ use App\Models\Category;
 use App\Models\EmailTemplate;
 use App\Models\PageContent;
 use App\Models\PaymentSettings;
-use App\Models\Price;
 use App\Models\Product;
 use App\Models\ProductGallery;
 use App\Models\ProductOptions;
 use App\Models\ProductReviews;
-use App\Models\Promotions;
 use App\Models\Settings;
-use DB;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Session;
@@ -337,78 +335,67 @@ class ProductController extends Controller
         return view('frontend.product.branditems', compact('products', 'categories', 'brand', 'sortby', 'show', 'page', 'catid', 'bid', 'favproducts', 'adbanners', 'producttags'));
     }
 
-    public function productdetails($product, Request $request)
+    public function productDetails(Request $request, $productKey)
     {
-        if ($product) {
+        $productdetail = HWCModel\Product::where(['UniqueKey' => $productKey, 'ProdStatus' => 1])->first();
 
-            $productdetail = Product::where('UniqueKey', '=', $product)->first();
-
-            if (!empty($productdetail)) {
-
-                $category = $categoryurl = $subategory = $subcategoryurl = $childcategory = $childcategoryurl = '';
-                $types = $subtypes = $childtypes = $relatedproducts = [];
-                $typeid = $productdetail->Types;
-                $types = Category::where('TypeId', '=', $typeid)->first();
-                if ($types) {
-
-                    if ($types->ParentLevel > 0) {
-                        $subtypes = Category::where('TypeId', '=', $types->ParentLevel)->first();
-                        if ($subtypes) {
-                            if ($subtypes->ParentLevel > 0) {
-                                $childtypes = Category::where('TypeId', '=', $subtypes->ParentLevel)->first();
-                                if ($childtypes) {
-                                    $category = $childtypes->EnName;
-                                    $categoryurl = $childtypes->UniqueKey;
-                                    $subcategory = $subtypes->EnName;
-                                    $subcategoryurl = $subtypes->UniqueKey;
-                                    $childcategory = $types->EnName;
-                                    $childcategoryurl = $types->UniqueKey;
-
-                                }
-                            } else {
-                                $category = $subtypes->EnName;
-                                $categoryurl = $subtypes->UniqueKey;
-                                $subcategory = $types->EnName;
-                                $subcategoryurl = $types->UniqueKey;
-                                $childcategory = '';
-                                $childcategoryurl = '';
-
-                            }
+		if(empty($productKey) || !$productdetail){
+			$staticpage = HWCModel\PageContent::where('UniqueKey', 'page-not-found')->first();
+			$bannerads = HWCModel\Bannerads::where(['ban_status' => '1', 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+			return view('frontend.staticpages', compact('staticpage', 'bannerads'));
+		}
+    
+        $category = $categoryurl = $subcategory = $subcategoryurl = $childcategory = $childcategoryurl = '';
+		$types = $subtypes = $childtypes = $relatedproducts = [];
+		$typeid = $productdetail->Types;
+		$types = HWCModel\Category::select('EnName','UniqueKey')->where('TypeId', $typeid)->first();
+        if ($types)
+        {
+            $category = $types->EnName;
+            $categoryurl = $types->UniqueKey;
+            if ($types->ParentLevel > 0)
+            {
+                $subtypes = HWCModel\Category::select('EnName','UniqueKey')->where('TypeId', $types->ParentLevel)->first();
+                if ($subtypes)
+                {
+                    $category = $subtypes->EnName;
+                    $categoryurl = $subtypes->UniqueKey;
+                    $subcategory = $types->EnName;
+                    $subcategoryurl = $types->UniqueKey;
+                    if ($subtypes->ParentLevel > 0)
+                    {
+                        $childtypes = HWCModel\Category::select('EnName','UniqueKey')->where('TypeId', $subtypes->ParentLevel)->first();
+                        if ($childtypes)
+                        {
+                            $category = $childtypes->EnName;
+                            $categoryurl = $childtypes->UniqueKey;
+                            $subcategory = $subtypes->EnName;
+                            $subcategoryurl = $subtypes->UniqueKey;
+                            $childcategory = $types->EnName;
+                            $childcategoryurl = $types->UniqueKey;
                         }
-                    } else {
-                        $category = $types->EnName;
-                        $categoryurl = $types->UniqueKey;
-                        $subcategory = '';
-                        $subcategoryurl = '';
-                        $childcategory = '';
-                        $childcategoryurl = '';
-
                     }
                 }
-
-                $options = ProductOptions::where('Prod', '=', $productdetail->Id)->where('Status', '=', '1')->get();
-
-                $galleries = ProductGallery::where('ProdId', '=', $productdetail->Id)->where('Status', '=', '1')->orderBy('DisplayOrder', 'ASC')->get();
-
-                $reviews = ProductReviews::where('ProdId', '=', $productdetail->Id)->orderBy('created_at', 'desc')->get();
-                $totalreviews = $rating = 0;
-                if ($reviews) {
-                    foreach ($reviews as $review) {
-                        $totalreviews = $totalreviews + (int) $review->rating;
-                    }
-                    if ($totalreviews > 0) {
-                        $rating = round(($totalreviews * 5) / 100);
-                    }
-                }
-
-                $relatedproducts = Product::where('Types', '=', $typeid)->where('UniqueKey', '!=', $product)->where('ProdStatus', '=', '1')->orderByRaw('RAND()')->take(6)->get();
-                return view('frontend.product.productdetails', compact('productdetail', 'category', 'categoryurl', 'subcategory', 'subcategoryurl', 'childcategory', 'childcategoryurl', 'relatedproducts', 'options', 'galleries', 'reviews', 'rating'));
-            } else {
-                $staticpage = PageContent::where('UniqueKey', '=', 'page-not-found')->first();
-                $bannerads = Bannerads::where('ban_status', '=', '1')->where('PageId', '=', 'page-not-found')->orderBy('display_order', 'asc')->get();
-                return view('public.staticpages', compact('staticpage', 'bannerads'));
             }
         }
+
+		$variants = $productdetail->variants()->select(['Id','Title'])->where('Status',1)->get();
+        $galleries = HWCModel\ProductGallery::where(['ProdId' => $productdetail->Id, 'Status' => 1])
+			->orderBy('DisplayOrder')->get();
+		
+		$reviews = HWCModel\ProductReviews::where('ProdId', $productdetail->Id)->oldest()->get();
+		$totalreviews = $rating = 0;
+		foreach($reviews as $review) $totalreviews += (int)$review->rating;
+		if($totalreviews > 0) $rating = round(($totalreviews * 5) / 100);
+
+        $paymentmethods = HWCModel\PaymentMethods::select(['id','payment_logo'])->where(['type' => 1, 'status' => 1])->get();
+		$brandObj = HWCModel\Brand::select('youtube_available')->where('BrandId', $productdetail->Brand)->first();
+		$relatedproducts = Product::select(['Id','EnName','UniqueKey','Image','Quantity','Price'])->where([['Types', '=', $typeid],['UniqueKey', '!=', $productKey],['ProdStatus', '=', 1]])
+			->orderByRaw('RAND()')->take(6)->get();
+
+		return view('frontend.product.productdetails', compact('productdetail', 'category', 'categoryurl', 'subcategory', 
+			'subcategoryurl', 'childcategory', 'childcategoryurl', 'relatedproducts', 
+			'variants', 'galleries', 'reviews', 'rating','paymentmethods','brandObj'));
     }
 
     public function promotions(Request $request)
@@ -533,7 +520,7 @@ class ProductController extends Controller
             }
         }
 
-        $producttags = Product::where('ProdStatus', 1)
+        $producttags = HWCModel\Product::where('ProdStatus', 1)
             ->whereNotNull('ProdTags')
             ->where('ProdTags', '<>', '')
             ->when($join, fn($q) => $q->where('isPromotion',  1)->whereRaw($join))
@@ -541,13 +528,13 @@ class ProductController extends Controller
             ->orderBy('ProdTags')
             ->pluck('ProdTags');
 
-        $products = Product::select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
-            ->where('ProdStatus', 1)
+        $products = HWCModel\Product:://select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
+            where('ProdStatus', 1)
             ->when($join, fn($q) => $q->where('isPromotion', 1)->whereRaw($join))
             ->orderByDesc($sortby)->paginate($show);
 
         $favproducts = getFavProductsIds();
-        $adbanners = Bannerads::select('Video','ban_link', 'EnBanimage', 'ban_name')->where(['PageId' => 'newarrivals', 'ban_status' => 1])->orderBy('display_order')->get();
+        $adbanners = HWCModel\Bannerads::select('Video','ban_link', 'EnBanimage', 'ban_name')->where(['PageId' => 'newarrivals', 'ban_status' => 1])->orderBy('display_order')->get();
         
         return view('frontend.product.newarrivals', compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'favproducts', 'producttags', 'adbanners'));
     }

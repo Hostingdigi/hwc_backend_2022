@@ -4,40 +4,21 @@
 	@if($bannerads->isNotEmpty())
 	<div class="row">
 		<div class="col-md-3 col-sm-12">
-			@foreach($bannerads as $bk => $adbanner)
-			<div class="add-box" @if($bk > 0) style="margin-top:10px;" @endif>
-				@if($adbanner->Video != '')
-					{!! $adbanner->Video !!}
-				@else
-					<a href="{{ $adbanner->ban_link }}">
-						<img src="{{ url('uploads/bannerads/'.$adbanner->EnBanimage)}}" alt="{{ $adbanner->ban_name }}" class="img-fluid">
-					</a>
-				@endif
-			</div>
-			@endforeach
+			@includeIf('includes.banner',['banners' => $bannerads])
 		</div>
 		<div class="col-md-9 col-sm-12">
-			<div class="row">
-				<div class="col-12 section-title mt-5 mb-3">
-					<h2>{{ $staticpage->EnTitle }}</h2>
-				</div>
-			</div>
-			<div class="row justify-content-center">		
-				<div class="col-md-12">
-				{!! $staticpage->ChContent !!}
-				</div>
+	@endif
+		<div class="row">
+			<div class="col-12 section-title mt-5 mb-3">
+				<h2>{{ $staticpage->EnTitle }}</h2>
 			</div>
 		</div>
-	</div>
-	@else	
-	<div class="row">
-		<div class="col-12 section-title mt-5 mb-3">
-			<h2>{{ $staticpage->EnTitle }}</h2>
+		<div class="row justify-content-center">		
+			<div class="col-md-12">
+			{!! $staticpage->ChContent !!}
+			</div>
 		</div>
-	</div>
-	<div class="row justify-content-center">		
-		<div class="col-md-12">
-		{!! $staticpage->ChContent !!}
+	@if($bannerads->isNotEmpty())
 		</div>
 	</div>
 	@endif

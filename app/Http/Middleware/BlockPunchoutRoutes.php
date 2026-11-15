@@ -18,7 +18,7 @@ class BlockPunchoutRoutes
     {
         if (session('punchout') === true) {
             $currentPath = $request->path();
-            $blockedPaths = ['customer/myorders','customer/pendingorders','customer/quotations','customer/address','customer/changepassword',
+            $blockedPaths = ['orders','pendingorders','quotations','address','changepassword',
                 'login'];
             if(in_array($currentPath,$blockedPaths)) return abort(403, 'Access denied for punchout session');
         }

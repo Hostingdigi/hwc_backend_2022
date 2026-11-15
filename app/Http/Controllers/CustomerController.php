@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\CustomerLoginRequest;
 use App\Models as HWCModel;
 use App\Models\Bannerads;
 use App\Models\Country;
@@ -20,7 +19,6 @@ use App\Models\PaymentSettings;
 use App\Models\Product;
 use App\Models\Settings;
 use App\Models\UserLoggedDevices;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Mail;
@@ -34,6 +32,7 @@ class CustomerController extends Controller
         $countries = Country::all();
         return view('public/Customer.register', compact('countries'));
     }
+    
     public function store(Request $request)
     {
         $customer = new Customer;
@@ -206,166 +205,7 @@ class CustomerController extends Controller
         return view('public/Customer.login');
     }
 
-    public function logincheck(CustomerLoginRequest $request): RedirectResponse
-    {
-        // Guest cart rows are keyed by the CSRF token; read it before the session changes.
-        $guestCartToken = $request->session()->token();
-
-        $request->authenticate();
-
-        // New session id (prevents session fixation). The CSRF token is kept, so the
-        // guest cart stays linked to this session.
-        $request->session()->regenerate();
-
-        /** @var Customer $customer */
-        $customer = $request->user();
-        
-        UserLoggedDevices::firstOrCreate([
-            'user_id' => $customer->cust_id,
-            'session_id' => $request->session()->getId(),
-        ]);
-
-        $this->restoreCart($request, $customer, $guestCartToken);
-
-        if ($returnUrl = $request->session()->pull('returnurl')) return redirect('/' . ltrim($returnUrl, '/'));
-        return redirect()->intended($request->session()->has('cartdata') ? '/cart' : '/customer/myorders');
-    }
-
-    /**
-     * Attach the guest cart to the customer, then rebuild the session cart from cart_details.
-     */
-    private function restoreCart(Request $request, Customer $customer, string $guestCartToken): void
-    {
-        // One line per product + option: duplicates are merged and their quantities summed.
-        HWCModel\CartDetail::mergeGuestCart($customer->cust_id, $guestCartToken);
-
-        $cartRows = $customer->cartDetails()->with(['product', 'option'])->get();
-        if ($cartRows->isEmpty()) return;
-
-        $price = new \App\Models\Price();
-        $sessionToken = $request->session()->token();
-        $cartdata = [];
-        $cartcount = 1;
-
-        foreach ($cartRows as $row) {
-            $product = $row->product;
-            if (! $product || $product->Quantity <= 0) continue;
-
-            $optionId = $row->prod_option_id;
-            $option = $optionId > 0 ? $row->option : null;
-
-            $unitPrice = $price->getDiscountPrice($row->prod_id)
-                + ($option ? $price->getOptionPrice($row->prod_id, $optionId) : 0);
-            $weight = $option ? $option->Weight : $product->Weight;
-
-            $cartdata[$sessionToken][$cartcount++] = [
-                'productId' => $row->prod_id,
-                'productName' => $product->EnName,
-                'qty' => $row->prod_quantity,
-                'price' => $unitPrice,
-                'total' => $row->prod_quantity * $unitPrice,
-                'image' => $product->Image,
-                'productoption' => $option ? $option->Title : '',
-                'option_id' => $optionId,
-                'weight' => $weight,
-                'productWeight' => $weight,
-                'productcode' => $product->Code,
-                'color' => $product->Color,
-                'size' => $product->Size,
-                'shippingbox' => $option ? $option->ShippingBox : $product->ShippingBox,
-            ];
-        }
-
-        $request->session()->put('cartdata', $cartdata);
-    }
-
-    public function register()
-    {
-        $countries = Country::all();
-        return view('public/Customer.register', compact('countries'));
-    }
-
-    public function logout(Request $request)
-    {
-        //remove entry in log device table
-        if(auth()->check()){
-            UserLoggedDevices::where([
-                ['user_id', '=', auth()->id()],
-                ['session_id', '=', $request->session()->getId()],
-            ])->delete();
-        }
-
-        Auth::guard('web')->logout();
-
-        //Session::flash();
-        Session::forget(['punchout','punchout_id','buyer_cookie']);
-        Session::forget('customer_name');
-        Session::forget('cartdata');
-        Session::forget('deliverymethod');
-        Session::forget('if_unavailable');
-        Session::forget('billinginfo');
-        Session::forget('paymentmethod');
-        Session::forget('discount');
-        Session::forget('discounttext');
-        Session::forget('couponcode');
-        Session::forget('discounttype');
-        Session::forget('old_order_id');
-        return redirect('/');
-    }
-
-    public function updatepersonalinfo(Request $request)
-    {
-        $custid = auth()->id();
-        $firstname = $request->cust_firstname;
-        $lastname = $request->cust_lastname;
-        $dobdate = $request->dob_date;
-        $dobmonth = $request->dob_month;
-        $dobyear = $request->dob_year;
-        $dob = '';
-        if ($dobdate != '' && $dobmonth != '' && $dobyear != '') {
-            $dob = $dobyear . '-' . $dobmonth . '-' . $dobdate;
-        }
-
-        Customer::where('cust_id', '=', $custid)->update(array('cust_firstname' => $firstname, 'cust_lastname' => $lastname, 'cust_dob' => $dob));
-        return redirect('/customer/dashboard')->with('success', 'Personal Info Successfully Updated!');
-    }
-
-    public function updateprofile(Request $request)
-    {
-        $id = auth()->id();
-
-        $phone = $request->cust_countrycode . $request->cust_phone;
-
-        Customer::where('cust_id', '=', $id)->update(array('cust_firstname' => $request->cust_firstname, 'cust_lastname' => $request->cust_lastname, 'cust_address1' => $request->cust_address1, 'cust_address2' => $request->cust_address2, 'cust_city' => $request->cust_city, 'cust_state' => $request->cust_state, 'cust_country' => $request->cust_country, 'cust_zip' => $request->cust_zip, 'cust_phone' => $phone, 'cust_company' => $request->cust_company, 'cust_countrycode' => $request->cust_countrycode));
-
-        return redirect('/customer/address')->with('success', 'Customer Details Successfully Updated!');
-    }
-
-    public function updatepassword(Request $request)
-    {
-        $customerid = auth()->id();
-        $customer = Customer::where('cust_id', '=', $customerid)->first();
-        if ($customer) {
-            $password = Hash::check($request->old_password, $customer->cust_password);
-            if ($password) {
-                Auth::logoutOtherDevices($request->new_password);
-                Customer::where('cust_id', '=', $customerid)->update(array('cust_password' => Hash::make($request->new_password)));
-                
-                //Update entry in other logged devices
-                UserLoggedDevices::where([
-                    ['user_id', '=', $customerid],
-                    ['session_id', '!=', $request->session()->getId()],
-                ])->update(['is_log_off' => 1]);
-                
-                return redirect('/customer/changepassword')->with('success', 'Password Successfully Changed!');
-            } else {
-                return redirect()->back()->withInput($request->only('old_password', 'new_password', 'confirm_password'))->with('message', 'Invalid Old Password!');
-            }
-        } else {
-            return redirect('/');
-        }
-    }
-
+    
     public function forgotpassword()
     {
         return view('public/Customer.forgotpassword');

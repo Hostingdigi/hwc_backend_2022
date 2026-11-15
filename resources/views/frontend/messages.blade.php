@@ -9,3 +9,7 @@
 @if(Session::get('message'))
 	<div class="alert dancer" align="center">{{ Session::get('message') }}</div>
 @endif
+
+@if ($errors->any())
+	<div class="alert dancer" align="center">{{ $errors->first() }}</div>
+@endif

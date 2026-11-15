@@ -38,21 +38,14 @@
 							<a href="{{ url('/cart') }}"><i class="fa fa-shopping-cart shopppingcartIcon" aria-hidden="true" ></i></a>
 						</div>
 						<div class="topicons">
-							@if(auth()->check())
-								<a href="{{ url('/customer/favouriteproducts') }}">
-							@else
-								<a href="{{ url('/login') }}">
-							@endif
-							<i class="fa fa-heart-o heartIcontop" aria-hidden="true" ></i></a>
+							<a href="{{ url(auth()->check() ? 'favouriteproducts' : 'login') }}">
+								<i class="fa fa-heart-o heartIcontop" aria-hidden="true" ></i>
+							</a>
 						</div>
-						
 						<div class="topicons">
-							@if(auth()->check())
-								<a href="{{ url(!session()->has('punchout') ? 'customer/myorders' : 'customer/personalinfo') }}" class="text-sm text-gray-700 underline">
-							@else
-								<a href="{{ url('login') }}" class="text-sm text-gray-700 underline">
-							@endif
-							<i class="fa fa-user userIcontop" aria-hidden="true"></i></a>								
+							<a href="{{ auth()->check() ? url(!session()->has('punchout') ? 'orders' : 'personalinfo') : url('login') }}" class="text-sm text-gray-700 underline">
+								<i class="fa fa-user userIcontop" aria-hidden="true"></i>
+							</a>
 						</div>
 					</div>
 				</div>
@@ -84,7 +77,7 @@
 						</div>
 						<div class="topicons">
 							@if(auth()->check())
-								<a href="{{ url('customer/favouriteproducts') }}">
+								<a href="{{ url('favouriteproducts') }}">
 							@else
 								<a href="{{ url('login') }}">
 							@endif
@@ -92,7 +85,7 @@
 						</div>
 						<div class="topicons">
 							@if(auth()->check())
-								<a href="{{ url('customer/myorders') }}" class="text-sm text-gray-700 underline">
+								<a href="{{ url('orders') }}" class="text-sm text-gray-700 underline">
 							@else
 								<a href="{{ url('login') }}" class="text-sm text-gray-700 underline">
 							@endif

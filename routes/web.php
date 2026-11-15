@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\RegisterController;
 use App\Http\Controllers\CartController;
 use App\Http\Controllers\CartMobileController;
 use App\Http\Controllers\CommonMobileController;
@@ -12,6 +14,7 @@ use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductMobileController;
 use App\Http\Controllers\PunchoutController;
+use App\Http\Controllers\UserController;
 use App\Http\Middleware\CheckStatus;
 use Illuminate\Support\Facades\Route;
 
@@ -42,11 +45,14 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::resource('/customer', CustomerController::class)->except(['create', 'edit']);
     Route::post('/chkcustomerexist', [CustomerController::class, 'chkcustomerexist']);
     
-    Route::get('/login', [CustomerController::class, 'login'])->name('login');
-    Route::post('/logincheck', [CustomerController::class, 'logincheck'])->name('logincheck');
-    Route::get('/logout', [CustomerController::class, 'logout'])->name('logout');
-    
-    Route::get('/register', [CustomerController::class, 'register'])->name('register');
+    // Bootstrap auth screens (laravel/ui). Old screens: CustomerController@login / @register
+    Route::get('login', [LoginController::class, 'showLoginForm'])->name('login');
+    Route::post('logincheck', [LoginController::class, 'logincheck'])->name('logincheck');
+    Route::get('logout', [LoginController::class, 'logout'])->name('logout');
+
+    Route::get('register', [RegisterController::class, 'showRegistrationForm'])->name('register');
+    Route::post('register', [RegisterController::class, 'register']);
+
     Route::get('/forgotpassword', [CustomerController::class, 'forgotpassword'])->name('forgotpassword');
     Route::match(['get', 'post'], '/sendforgotemail', [CustomerController::class, 'sendforgotemail']);
     Route::get('/resetpassword/{token}', [CustomerController::class, 'resetpassword'])->name('resetpassword');
@@ -71,7 +77,7 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('/type/{category}', [ProductController::class, 'types']);
     Route::get('/types', [ProductController::class, 'alltypes']);
     
-    Route::get('/prod/{product}', [ProductController::class, 'productdetails']);
+    Route::get('prod/{product}', [ProductController::class, 'productDetails']);
     
     Route::get('promotions', [ProductController::class, 'promotions'])->name('promotions');
     Route::get('new-arrival', [ProductController::class, 'newarrivals'])->name('newarrivals');
@@ -113,6 +119,22 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('/cancelpayment', [PaymentController::class, 'cancelpayment']);
     Route::match(['get', 'post'], '/grabpaywebhook', [PaymentController::class, 'grabpaywebhook']);
     Route::match(['get', 'post'], '/grabpay-complete', [PaymentController::class, 'grabpayComplete']);
+
+    Route::middleware('auth')->group(function(){
+        Route::prefix('update')->group(function(){
+            Route::post('personalinfo', [UserController::class, 'updatepersonalinfo']);
+            Route::post('address', [UserController::class, 'updateAddress']);
+            Route::post('password', [UserController::class, 'updatePassword']);
+        });
+        Route::get('orders', [UserController::class, 'myOrders']);
+        Route::get('orders/pending', [UserController::class, 'pendingOrders']);
+        Route::get('quotations', [UserController::class, 'quotations']);
+        Route::get('personalinfo', [UserController::class, 'personalInfo']);
+        Route::get('favouriteproducts', [CustomerController::class, 'favouriteproducts']);
+        Route::get('address', [UserController::class, 'address']);
+        Route::get('changepassword', [UserController::class, 'changePassword']);
+        Route::resource('customer', CustomerController::class);
+    });
 
 });
 // Mobile App - Start

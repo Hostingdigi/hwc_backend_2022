@@ -1,4 +1,5 @@
-@include('header')
+@extends('layouts.app')
+@section('content')
 
 <!-- Header section end -->
 	<section id="breadcrumbs" class="breadcrumbs">
@@ -141,6 +142,4 @@
 	</div>
 </section>
 <!-- End Category Area -->
-
-@include('footer')
-   
+@endsection

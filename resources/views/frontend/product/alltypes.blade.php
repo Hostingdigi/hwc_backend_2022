@@ -1,6 +1,6 @@
-@include('header')
+@extends('layouts.app')
+@section('content')
 
-    
 <section id="breadcrumbs" class="breadcrumbs">
   <div class="container">
 	<ol>
@@ -166,11 +166,8 @@
             </div>
         </section>
         <!-- End Category Area -->
-
-
-@include('footer')
-    </body>
-</html>
+@endsection
+@push('child-scripts')
 <script type="text/javascript">
 $(document).ready(function() {
 	$('#sortby').change(function() {
@@ -216,3 +213,4 @@ $(document).ready(function() {
 });
 
 </script>
+@endpush

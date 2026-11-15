@@ -13,7 +13,7 @@
                     <div class="mr-auto float-left bookmark-wrapper d-flex align-items-center">
                         <ul class="nav navbar-nav">
                             <li class="nav-item mobile-menu d-xl-none mr-auto">
-                            <a class="nav-link nav-menu-main menu-toggle hidden-xs" href="#">
+                            <a class="nav-link nav-menu-main menu-toggle" href="#" aria-label="Toggle menu">
                             <i class="ficon feather icon-menu"></i></a></li>
                         </ul>                      
                         <ul class="nav navbar-nav">
@@ -34,10 +34,11 @@
                         <a class="dropdown-toggle nav-link dropdown-user-link" href="#" data-toggle="dropdown">
                                 <div class="user-nav d-sm-flex d-none"><span class="user-name text-bold-600">Admin</span>
                                 <span class="user-status">Available</span></div>
+                                <i class="ficon feather icon-user user-icon d-sm-none"></i>
                             </a>
                             <div class="dropdown-menu dropdown-menu-right">
                             <a class="dropdown-item" href="page-user-profile.html"><i class="feather icon-user"></i> Edit Profile</a>
-                                <div class="dropdown-divider"></div><a class="dropdown-item" href="logout"
+                                <div class="dropdown-divider"></div><a class="dropdown-item" href="{{ url('admin/logout') }}"
                                 ><i class="feather icon-power"></i> Logout</a>
                             </div>
                         </li>

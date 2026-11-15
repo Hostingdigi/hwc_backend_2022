@@ -143,7 +143,7 @@
             $(document).ready(function(){  
                 $('#js-news').ticker();
                 @if(!Request::is('stripe'))
-                $('.alert').delay(3000).fadeOut('fast');
+                // $('.alert').delay(10000).fadeOut('fast');
                 @endif
                 //$('.box-Added-product').delay(1000).fadeOut('fast');
                 $('#subscribe_email').focus(function() {
