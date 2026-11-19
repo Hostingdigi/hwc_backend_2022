@@ -6,7 +6,7 @@
 		<li><a href="{{ url('category/'.$grand_parent_url) }}">{{ $grand_parent_name }}</a></li>
 		@endif
 		@if(isset($parent_name) && trim($parent_name)!='')
-		<li><a href="{{ url('type/'.$parent_url) }}">{{ $parent_name }}</a></li>
+		<li><a href="{{ url($parent_url) }}">{{ $parent_name }}</a></li>
 		@endif
 		@if(isset($child_page) && trim($child_page)!='')
 		<li>{{$page_title}}</li>

@@ -80,31 +80,27 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('prod/{product}', [ProductController::class, 'productDetails']);
     
     Route::get('promotions', [ProductController::class, 'promotions'])->name('promotions');
-    Route::get('new-arrival', [ProductController::class, 'newarrivals'])->name('newarrivals');
+    Route::get('new-arrival', [ProductController::class, 'newArrivals'])->name('newarrivals');
     
     Route::match(['get', 'post'], '/brands', [ProductController::class, 'brands']);
     Route::match(['get', 'post'], 'brand/{brand}', [ProductController::class, 'branditems']);
     Route::post('/setOptionPrice', [ProductController::class, 'setOptionPrice']);
-    Route::match(['get', 'post'], '/search', [ProductController::class, 'search'])->name('search');
+    Route::match(['get', 'post'], 'search', [ProductController::class, 'search'])->name('search');
     Route::post('/productrating', [ProductController::class, 'productrating']);
     Route::post('/enquiryemailus', [ProductController::class, 'enquiryemailus']);
     Route::post('/getproductslist', [ProductController::class, 'getproductslist']);
     Route::post('/gettypeslist', [ProductController::class, 'gettypeslist']);
-    Route::post('/submitqa', [ProductController::class, 'submitqa']);
+    Route::post('submitqa', [ProductController::class, 'submitqa']);
     
-    Route::resource('/cart', CartController::class)->only(['index']);
-    Route::match(['get', 'post'], '/addtocart', [CartController::class, 'addtocart']);
+    Route::resource('cart', CartController::class)->only(['index']);
+    Route::match(['get', 'post'], 'addtocart', [CartController::class, 'addtocart']);
     Route::get('/clearcart', [CartController::class, 'clearcart']);
     Route::get('/addtocartstatus', [CartController::class, 'addtocartstatus']);
-    Route::get('/removecartitem/{key}/{productid}', [CartController::class, 'removecartitem']);
+    Route::get('removecartitem/{key}/{productid}', [CartController::class, 'removeCartItem']);
     Route::post('/updatecart', [CartController::class, 'updatecart']);
-    Route::get('/checkout', [CartController::class, 'checkout']);
-    Route::match(['get', 'post'], '/placeorder', [CartController::class, 'placeorder']);
-    Route::match(['get', 'post'], '/paymentform', [CartController::class, 'paymentform']);
+    Route::get('checkout', [CartController::class, 'checkout']);
     Route::match(['get', 'post'], '/getdeliverymethods', [CartController::class, 'getdeliverymethods']);
-    Route::match(['get', 'post'], '/updatecartqty', [CartController::class, 'updatecartqty']);
-    Route::match(['get', 'post'], '/quotation', [CartController::class, 'quotation']);
-    Route::get('/invoice/{orderid}', [CartController::class, 'invoice']);
+    Route::match(['get', 'post'], 'updatecartqty', [CartController::class, 'updateCartQty']);
     Route::get('/makepayment/{orderid}', [CartController::class, 'makepayment']);
     Route::post('/applycouponcode', [CartController::class, 'applycouponcode']);
     Route::get('/cancelcoupon', [CartController::class, 'cancelcoupon']);
@@ -121,6 +117,21 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::match(['get', 'post'], '/grabpay-complete', [PaymentController::class, 'grabpayComplete']);
 
     Route::middleware('auth')->group(function(){
+
+        // Checkout form posts here, then redirects to the GET page (no "resubmit form" on refresh/back).
+        Route::post('placeorder', [CartController::class, 'storeCheckout']);
+        Route::get('placeorder', [CartController::class, 'placeorder']);
+
+        // Payment choice posts here and is always redirected; a GET (refresh, bookmark) goes back to the payment page.
+        Route::post('paymentform', [CartController::class, 'paymentform']);
+        Route::get('paymentform', fn () => redirect('placeorder'));
+
+        // Creates a quotation, so POST + CSRF only; a GET (refresh, prefetch, old link) goes back to the payment page.
+        Route::post('quotation', [CartController::class, 'quotation']);
+        Route::get('quotation', fn () => redirect('placeorder'));
+
+        Route::get('invoice/{orderid}', [CartController::class, 'invoice']);
+
         Route::prefix('update')->group(function(){
             Route::post('personalinfo', [UserController::class, 'updatepersonalinfo']);
             Route::post('address', [UserController::class, 'updateAddress']);

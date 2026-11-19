@@ -128,13 +128,13 @@ class AppServiceProvider extends ServiceProvider
             });
 
             $brands = HWCModel\Brand::selectRaw('Image,LOWER(UniqueKey) as UniqueKey,EnName')->where(['BrandStatus' => 1, 'ParentLevel' => 0, 'PopularBrand' => 1])->orderBy('DisplayOrder')->get();
-
+            $cartCount = 0;
+            
             if(auth()->check()) {
                 $cartServices = new CartServices();
                 $cartItems = $cartServices->cartItems();
                 $cartCount = count($cartItems['cartItems']);
             } else {
-                $cartCount = 0;
                 if(session()->has('cartdata')) {
                     $sessid = session()->getId(); 
                     $cartitems = session()->get('cartdata');

@@ -31,18 +31,14 @@ class UserController extends Controller
         $user = $request->user();
         $groupcustomers[] = $user->cust_id;
         $groupadmin = $user->group_admin;
-        $customertype = $user->cust_type;
         if ($groupadmin == 1) {
-            $groupmembers = HWCModel\Customer::where('cust_type', '=', $customertype)->where('cust_id', '!=', $customerid)->where('cust_status', '=', '1')->select('cust_id')->get();
-            if ($groupmembers) {
-                foreach ($groupmembers as $groupmember) {
-                    $groupcustomers[] = $groupmember->cust_id;
-                }
-            }
+            $groupmembers = HWCModel\Customer::where([['cust_type', '=', $user->cust_type],['cust_id', '!=', $user->cust_id],
+                ['cust_status', '=', 1]])->pluck('cust_id');
+            if($groupmembers->isNotEmpty()) $groupcustomers = array_merge($groupcustomers,$groupmembers->toArray());
         }
 
         $orders = HWCModel\OrderMaster::whereIn('user_id', $groupcustomers)->where('order_type', 2)
-            ->orderByDesc('order_id')->paginate(10);
+            ->latest()->paginate(10);
         return view('frontend.customer.quotations', compact('orders', 'groupadmin'));
     }
 

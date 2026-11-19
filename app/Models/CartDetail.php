@@ -96,14 +96,11 @@ class CartDetail extends Model
      * The oldest line in each group is kept with the summed quantity; the rest are deleted.
      * Only unclaimed guest lines (no user_id) are taken, never another customer's.
      */
-    public static function mergeGuestCart(int $customerId, string $guestToken): void
+    public static function mergeGuestCart(int $customerId): void
     {
-        DB::transaction(function () use ($customerId, $guestToken) {
+        DB::transaction(function () use ($customerId) {
             $lines = static::query()
                 ->where('user_id', $customerId)
-                ->orWhere(fn (Builder $q) => $q
-                    ->where('user_token', $guestToken)
-                    ->where(fn (Builder $q) => $q->whereNull('user_id')->orWhere('user_id', 0)))
                 ->orderBy('detail_id')
                 ->lockForUpdate()
                 ->get();
@@ -120,6 +117,57 @@ class CartDetail extends Model
                 if ($group->count() > 1) {
                     static::whereKey($group->slice(1)->modelKeys())->delete();
                 }
+            }
+        });
+    }
+
+    /**
+     * Save a guest's session cart (session('cartdata')) to the customer's cart_details.
+     *
+     * Items are matched by prod_id + prod_option_id (NULL and 0 both mean "no option").
+     * A product + option already in the customer's cart gets the session quantity added;
+     * anything else is inserted as a new line. Same-product items in the session are combined first.
+     *
+     * @param  array<int, array{productId?: mixed, qty?: mixed, option_id?: mixed}>  $items
+     */
+    public static function saveSessionCart(int $customerId, array $items): void
+    {
+        $qtyByKey = [];
+        foreach ($items as $item) {
+            $productId = (int) ($item['productId'] ?? 0);
+            $qty = (int) ($item['qty'] ?? 0);
+            if ($productId <= 0 || $qty <= 0) continue;
+
+            $key = $productId . ':' . (int) ($item['option_id'] ?? 0);
+            $qtyByKey[$key] = ($qtyByKey[$key] ?? 0) + $qty;
+        }
+
+        if (! $qtyByKey) return;
+
+        DB::transaction(function () use ($customerId, $qtyByKey) {
+            // Oldest existing line per product + option.
+            $existing = static::forCustomer($customerId)
+                ->orderBy('detail_id')
+                ->lockForUpdate()
+                ->get()
+                ->groupBy(fn (self $line) => $line->prod_id . ':' . (int) $line->prod_option_id)
+                ->map(fn ($group) => $group->first());
+
+            foreach ($qtyByKey as $key => $qty) {
+                if ($line = $existing->get($key)) {
+                    $line->prod_quantity += $qty;
+                    $line->save();
+                    continue;
+                }
+
+                [$productId, $optionId] = array_map('intval', explode(':', $key));
+
+                static::create([
+                    'user_id' => $customerId,
+                    'prod_id' => $productId,
+                    'prod_option_id' => $optionId ?: null, // same as CartController::addtocart
+                    'prod_quantity' => $qty,
+                ]);
             }
         });
     }

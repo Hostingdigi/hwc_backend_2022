@@ -32,9 +32,6 @@ class LoginController extends Controller
 
     public function logincheck(CustomerLoginRequest $request): RedirectResponse
     {
-        // Guest cart rows are keyed by the CSRF token; read it before the session changes.
-        $guestCartToken = $request->session()->token();
-
         $request->authenticate();
 
         // New session id (prevents session fixation). The CSRF token is kept, so the
@@ -49,24 +46,26 @@ class LoginController extends Controller
             'session_id' => $request->session()->getId(),
         ]);
 
-        // $this->restoreCart($request, $customer, $guestCartToken);
+        $this->restoreCart($request, $customer);
 
         if ($returnUrl = $request->session()->pull('returnurl')) return redirect(ltrim($returnUrl, '/'));
         return redirect()->intended($request->session()->has('cartdata') ? 'cart' : 'orders');
     }
 
-    private function restoreCart(Request $request, Customer $customer, string $guestCartToken): void
+    private function restoreCart(Request $request, Customer $customer): void
     {
         // One line per product + option: duplicates are merged and their quantities summed.
-        HWCModel\CartDetail::mergeGuestCart($customer->cust_id, $guestCartToken);
+        HWCModel\CartDetail::mergeGuestCart($customer->cust_id);
+
+        // Save what the guest added before signing in. Existing lines get the quantity added,
+        // so no duplicates; the session cart is then rebuilt from cart_details below.
+        HWCModel\CartDetail::saveSessionCart($customer->cust_id, $request->session()->get('cartdata', []));
 
         $cartRows = $customer->cartDetails()->with(['product', 'option'])->get();
         if ($cartRows->isEmpty()) return;
 
         $price = new \App\Models\Price();
-        $sessionToken = $request->session()->token();
         $cartdata = [];
-        $cartcount = 1;
 
         foreach ($cartRows as $row) {
             $product = $row->product;
@@ -79,7 +78,7 @@ class LoginController extends Controller
                 + ($option ? $price->getOptionPrice($row->prod_id, $optionId) : 0);
             $weight = $option ? $option->Weight : $product->Weight;
 
-            $cartdata[$sessionToken][$cartcount++] = [
+            $cartdata[] = [
                 'productId' => $row->prod_id,
                 'productName' => $product->EnName,
                 'qty' => $row->prod_quantity,

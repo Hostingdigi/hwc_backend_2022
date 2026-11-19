@@ -1,14 +1,6 @@
 @extends('layouts.app')
 @section('content')
-
-<section id="breadcrumbs" class="breadcrumbs">
-  <div class="container">
-	<ol>
-		<li><a href="{{ url('/') }}">Home</a></li>		
-		<li><div class="pageheading">New Arrivals</div></li>
-	</ol>
-  </div>
-</section>
+@include('includes.breadcrumb', ['page_title' => 'New Arrivals'])
 @php
 	$roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
 @endphp
@@ -31,6 +23,9 @@
 						<div class="tab-pane fade show active" id="grid" role="tabpanel">
 							<div class="row" id="productslist">	
 									@foreach($products as $product)
+										@php
+											$name = $product->EnName;
+										@endphp
 										<div class="col-lg-3 col-md-6 col-6">
 											<div class="tab-item">
 												<div class="tab-img">
@@ -41,28 +36,32 @@
 													<div class="box-Added-product" id="setfav{{ $product->Id }}" style="display:none;"><span class="boxAdjest">Item has been Added into Your Favourite List</span></div>
 													<div class="box-no-product" id="setfaverror{{ $product->Id }}" style="display:none;"><span class="boxAdjest">Please Login to Add Favourite</span></div>
 													<div class="img-box">
-													<a href="{{ url('/prod/'.$product->UniqueKey) }}">
-													@if($product->Image != '')
-														<img class="main-img img-fluid" src="{{ url('uploads/product/'.$product->Image) }}" alt="{{ $product->EnName }}" title="{{ $product->EnName }}">
-														<img class="sec-img img-fluid" src="{{ url('uploads/product/'.$product->Image) }}" alt="{{ $product->EnName }}" title="{{ $product->EnName }}">
-													@else
-														<img class="main-img img-fluid" src="{{ url('images/noimage.png') }}" style="height:286px; width:100%;" alt="{{ $product->EnName }}" title="{{ $product->EnName }}">
-													@endif
+													<a href="{{ url('prod/'.$product->UniqueKey) }}">
+														@if(trim($product->Image) != '')
+														<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="main-img img-fluid" src="{{ url('uploads/product/'.$product->Image) }}" alt="{{ $name }}">
+														<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="sec-img img-fluid" src="{{ url('uploads/product/'.$product->Image) }}" alt="{{ $name }}">
+														@else
+														<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="main-img img-fluid" src="{{ url('images/noimage.png') }}" style="height:286px; width:100%;" alt="{{ $name }}">
+														@endif
 													</a>
 													</div>
 													@if(in_array($product->Id, $favproducts))
 														<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>
 													@else
 														<div class="layer-box" id="heart{{ $product->Id }}">
-														<a href="javascript:void(0);" class="it-fav" data-toggle="tooltip" data-placement="left" title="Favourite" onclick="setfavorite('{{ $product->Id }}')"><img src="{{ url('/images/it-fav.png') }}" alt=""></a>
+														<a href="javascript:void(0);" class="it-fav" data-toggle="tooltip" data-placement="left" title="Favourite" onclick="setfavorite('{{ $product->Id }}')">
+															<img src="{{ url('images/it-fav.png') }}" alt="{{ url('images/it-fav.png') }}">
+														</a>
 														</div>
 													@endif
 												</div>
 												<div class="tab-heading">
-													<p><a href="{{ url('/prod/'.$product->UniqueKey) }}" title="{{ $product->EnName }}" alt="{{ $product->EnName }}">
-													@if(strlen($product->EnName) > 32){{ substr($product->EnName, 0, 32) }}...@else {{ $product->EnName }} @endif</a></p>
+													<p>
+														<a href="{{ url('prod/'.$product->UniqueKey) }}" title="{{ $name }}" >
+															@if(strlen($name) > 32){{ substr($name, 0, 32) }}...@else {{ $name }} @endif
+														</a>
+													</p>
 												</div>
-												
 												<div class="img-content d-flex justify-content-between">
 													<div class="wid_full">
 													@if($product->Price >0 && $product->enquiryProduct ==0)
@@ -73,7 +72,6 @@
 																$actualprice = $price->getGroupPrice($product->Id);
 																$displayprice = $price->getDiscountPrice($product->Id);
 																$installmentPrice = $price->getInstallmentPrice($displayprice);
-																
 																$actualprice = $roundObj->roundDecimal($price->getGSTPrice($actualprice, 'SG'));
 																$displayprice = $roundObj->roundDecimal($price->getGSTPrice($displayprice, 'SG'));
 																$installmentPrice = $roundObj->roundDecimal($price->getInstallmentPrice($displayprice));
@@ -117,23 +115,21 @@
 															@if($product->variants()->where('Status',1)->exists() || $product->Price ==0)
 																<a href="{{ url('/prod/'.$product->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 															@else
-																<a href="javascript:void(0);" onclick="addtocart('{{ $product->Id }}');" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>
+																<a href="javascript:void(0);" data-product-id="{{ $product->Id }}" class="site-btn bg-dark mx-auto textyellow addToCartBtn">Add to Cart</a>
 															@endif
 														@elseif($product->onlineExclusive == 1 || $product->enquiryProduct ==1)
-															<a href="{{ url('/prod/'.$product->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
+															<a href="{{ url('prod/'.$product->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 														@else
 															<a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>
 														@endif
 															</div>
 													</div>
-													
 												</div>
 											</div>
 										</div>
 									@endforeach
 							</div>
 						</div>
-						
 					</div>
 					<div class="pagination-box" style="float:right;">
 						@if ($products->hasPages())
@@ -175,14 +171,8 @@
 								@endif
 							</ul>
 						@endif
-						
-						
 						<input type="hidden" id="pagenum" value="1">
-						
 					</div>
-					
-					
-					
 				</div>
 			</div>
 		</div>
@@ -191,13 +181,7 @@
 <!-- End Category Area -->
 @endsection
 @push('child-scripts')
-	
 <script type="text/javascript">
-$(document).ready(function() {
-	
-	
-});
-
 function setbrand(brandid) {	
 	var cid = "{{ $catid }}";
 	var bid = "{{ $bid }}";
@@ -249,36 +233,35 @@ function setcategory(catagoryid) {
 		});
 		catid = cids.join(',');
 	}
-	
 	//if(sortby != '' && showrecord != '') {
 		window.location = "{{ url('/promotions/') }}"+"?sortby="+sortby+"&show="+showrecord+"&cid="+catid+"&bid="+bid;
 	//}
 }
 
-function addtocart(ProdId) {
-	var redirecturl = '{{ request()->url() }}';
-	var token = "{!! csrf_token() !!}";
-	$.ajax({
-		type: "POST",
-		url: '{{ url("/") }}/addtocart',				
-		data: {'prodid': ProdId},
-		headers: {'X-CSRF-TOKEN': token},		
-		success: function(response) {
-			console.log(response);
-			if(response > 0) {
-				$('#cartcount').html(response);
-				$('#mcartcount').html(response);
-				$('#success'+ProdId).show();
-				$('.box-Added-product').delay(5000).fadeOut('fast');
-				//window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=success";
-			} else {
-				//window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=failed";
-			}
-		},error: function(ts) {				
-			console.log("Error:"+ts.responseText);  
+// add to cart button click event
+document.querySelectorAll('.addToCartBtn').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+		let btnObj = this;
+		btnObj.innerHTML = "{{__('labels.adding_to_cart')}}";
+		let productId = this.dataset.productId;
+		btnObj.disabled = true;
+		let results = await addToCartProduct({ productId: productId, qty: 1, variantId: null}).always(() => {
+			btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
+			btnObj.disabled = false;
+		});
+		if(results.status)
+		{
+			console.log(results.data.cart_items);
+			document.getElementById('cartcount').innerText = results.data.cart_items;
+			document.getElementById('mcartcount').innerText = results.data.cart_items;
+			$('#success'+productId).show();
+			$('.box-Added-product').delay(5000).fadeOut('fast');
 		}
-	});
-}
+		btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
+		btnObj.disabled = false;
+    });
+});
+
 function setfavorite(ProdId) {
 	var token = "{!! csrf_token() !!}";
 	$.ajax({

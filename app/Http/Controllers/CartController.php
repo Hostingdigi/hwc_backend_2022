@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\Category;
+use App\Models as HWCModel;
 use App\Models\Brand;
 use App\Models\Promotions;
 use App\Models\Menu;
@@ -15,6 +16,7 @@ use App\Models\Customer;
 use App\Models\ShippingMethods;
 use App\Models\PaymentMethods;
 use App\Models\Country;
+use Illuminate\Support\Str;
 use App\Models\OrderMaster;
 use App\Models\OrderDetails;
 use App\Models\PaymentSettings;
@@ -56,19 +58,16 @@ class CartController extends Controller
      */
     public function index()
     {
-        $billinginfo = Session::has('billinginfo') ? Session::get('billinginfo') : [];
-        $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
+        $cartItems = $this->cartServices->cartItems();
         $cartdata = $cartItems['cartItems'];
         $subtotal = $cartItems['subTotal'];
         $grandtotal = $cartItems['grandTotal'];
-        $couponcode = Session::has('couponcode') ? Session::get('couponcode') : '';
+        $couponcode = session()->get('couponcode','');
         $gst = $cartItems['taxDetails']['taxTotal'];
         $taxtitle = $cartItems['taxDetails']['taxLabel'];
         $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
-        $countryDetails = Country::select('taxpercentage')->where('countrycode', $cartItems['countryCode'])->first();
-        $gstTax = $countryDetails->taxpercentage ?? 1;
 
-        return view('public/Cart.index', compact('cartdata', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'couponcode', 'taxLabelOnly', 'gstTax'));
+        return view('frontend.cart.index', compact('cartdata', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'couponcode', 'taxLabelOnly'));
     }
 
     public function old_index()
@@ -115,6 +114,165 @@ class CartController extends Controller
     }
 
     public function addtocart(Request $request)
+	{
+		$roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
+		$productid = $request->productId;
+		$optionid = $request->variantId;
+		$optionprice = 0;
+		$qty = $request->qty ?? 1;
+		$cartdata = [];
+		$rowId = Str::uuid();
+		
+		$prodoption = NULL;
+		$sesid = session()->getId();
+		$product = Product::where(['Id' => $productid, 'ProdStatus' => 1])->first();
+
+		if(!$product) return [
+			'status' => false, 
+			'message' => 'Product is not available.', 
+			'data' => null
+		];
+
+		if(!empty($optionid))
+		{
+			$options = ProductOptions::where(['Id' => $optionid, 'Status' => 1])->first();
+
+			if(!$options) return [
+				'status' => false, 
+				'message' => 'Product variant is not available.', 
+				'data' => null
+			];
+		}
+
+		$price = new \App\Models\Price();
+		$productprice = $price->getDiscountPrice($productid);
+
+		if(!empty($optionid))
+		{
+			$optionprice = $options->Price;
+			$optionprice = $price->getOptionPrice($productid, $optionid);
+			$prodoption = $options->Title;
+			$Weight = $options->Weight;
+			$ShippingBox = $options->ShippingBox;
+		}
+		
+		$productprice = $roundObj->roundDecimal($productprice + $optionprice);
+        
+		if(auth()->check())
+		{
+			$userId = auth()->id();
+
+			$isProductAdded = HWCModel\CartDetail::where([
+				'user_id' => $userId,
+				'prod_id' => $productid,
+				'prod_option_id' => $optionid
+			])->first();
+
+			if($isProductAdded){
+				$isProductAdded->prod_quantity += $qty;
+				$isProductAdded->save();
+			}else{
+				HWCModel\CartDetail::create([
+					'user_id' => $userId,
+					'prod_id' => $productid,
+					'prod_quantity' => $qty,
+					// 'prod_unit_price' => $productprice, 
+					// 'prod_code' => $product->Code, 
+					// 'Weight' => $product->Weight,
+					'prod_option_id' => $optionid
+				]);
+			}
+
+			$cartCount = HWCModel\CartDetail::where('user_id', auth()->id())->count();
+
+		}else{
+
+			if($request->session()->has('cartdata'))
+			{
+				$cartItems = session()->get('cartdata',[]);
+
+				// Find the product/variant
+				$isProductExistsInCart = array_filter($cartItems, fn($r) => 
+					($r['productId'] == $productid && $r['option_id'] == $optionid));
+
+				// If already available in cart
+				if($isProductExistsInCart)
+				{
+					$actualIndex = array_keys($isProductExistsInCart)[0];
+
+					$newQty = $cartItems[$actualIndex]['qty'] + $qty;
+					// $cartItems[$actualIndex]['total'] = $newQty * $productprice;
+					$cartItems[$actualIndex]['qty'] = $newQty;
+					// $cartItems[$actualIndex]['weight'] = $newQty * $cartItems[$actualIndex]['weight'];
+
+				}else{ // If new product
+					array_push($cartItems,[
+						'row_key' => $rowId,
+						'productId' => $productid,
+						'qty' => $qty,
+						'option_id' => $optionid,
+					]);
+				}
+
+				// foreach($cartItems as $datakey => $dataval)
+				// {
+				// 	if($dataval['productId'] == $productid)
+				// 	{
+				// 		if(!empty($optionid))
+				// 		{
+				// 			if($optionid == $dataval['option_id']) {
+				// 				// if($qty >= $cartItems[$datakey]['qty']) {
+				// 				$newQty = $cartItems[$datakey]['qty'] + $qty;
+				// 				$cartItems[$datakey]['total'] = $newQty * $productprice;
+				// 				$cartItems[$datakey]['qty'] = $newQty;
+				// 				$cartItems[$datakey]['weight'] = $newQty * $cartItems[$datakey]['weight'];
+				// 				// } else {
+				// 				// 	$cartItems[$datakey]['total'] = $qty * $cartItems[$datakey]['price'];
+				// 				// 	$cartItems[$datakey]['qty'] = $qty;
+				// 				// 	$cartItems[$datakey]['weight'] = $qty * $product->Weight;
+				// 				// }
+				// 			}else{ // Another new variant in same product
+
+				// 			}
+				// 		} else {
+				// 			// if($qty >= $cartItems[$datakey]['qty']) {	
+				// 			$newQty = $cartItems[$datakey]['qty'] + $qty;
+				// 			$cartItems[$datakey]['total'] = $newQty * $productprice;
+				// 			$cartItems[$datakey]['qty'] = $newQty;
+				// 			$cartItems[$datakey]['weight'] = $newQty * $cartItems[$datakey]['weight'];
+				// 			// } else {
+				// 			// 	$cartItems[$datakey]['total'] = $qty * $cartItems[$datakey]['price'];
+				// 			// 	$cartItems[$datakey]['qty'] = $qty;
+				// 			// 	$cartItems[$datakey]['weight'] = $qty * $product->Weight;
+				// 			// }
+				// 		}
+				// 	}
+				// }
+
+				$cartdata = $cartItems;
+			}else{
+				$cartdata[] = [
+					'row_key' => $rowId,
+					'productId' => $productid,
+					'qty' => $qty,
+					'option_id' => $optionid
+				];
+			}
+
+			session()->put('cartdata', $cartdata);
+			$cartCount = count($cartdata);
+		}
+		
+		return response()->json([
+			'status' => true,
+			'message' => 'Successfully item has been added in the cart.',
+			'data' => [
+				'cart_items' => $cartCount
+			]
+		]);
+	}
+
+    public function addtocartOLD(Request $request)
     {
         $roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
         $productid = $request->prodid;
@@ -230,38 +388,27 @@ class CartController extends Controller
         }
     }
 
-    public function removecartitem($key, $productid)
-    {
-        $sesid = Session::get('_token');
-        $cartdata = Session::get('cartdata');
-        unset($cartdata[$sesid][$key]);
-        Session::put('cartdata', $cartdata);
+    public function removeCartItem(Request $request, $key, $productid)
+	{
+		$user = $request->user();
+		if($user)
+		{
+			HWCModel\CartDetail::where(['detail_id' => $key, 'user_id' => $user->cust_id])->delete();
+		} else {
+			if(!session()->has('cartdata')) return redirect()->back()->with('failure', __('messages.product_not_available'));
+			$cartdata = session()->get('cartdata',[]);
+			$updatedCartData = array_values(array_filter($cartdata, fn($r) => $r['row_key']!=$key));
 
-        $cartrow = 1;
+			if(empty($updatedCartData)){
+				session()->forget('cartdata');
+			}else{
+				session()->put('cartdata',$updatedCartData);
+			}
+		}
 
-        if (auth()->check()) {
-            DB::table('cart_details')->where('row_key', '=', $key)->where('user_id', '=', auth()->id())->delete();
-            $cartdetails = DB::table('cart_details')->where('user_id', '=', auth()->id())->get();
-        } else {
-            DB::table('cart_details')->where('row_key', '=', $key)->where('user_token', '=', $sesid)->delete();
-            $cartdetails = DB::table('cart_details')->where('user_token', '=', $sesid)->get();
-        }
-
-        if ($cartdetails) {
-            foreach ($cartdetails as $cartdetail) {
-                DB::table('cart_details')->where('detail_id', '=', $cartdetail->detail_id)->update(array('row_key' => $cartrow));
-                ++$cartrow;
-            }
-        }
-
-        if (!empty($cartdata[$sesid])) {
-            $product = Product::where('Id', '=', $productid)->select('EnName')->first();
-            return redirect('/cart')->with('success', '"' . $product->EnName . '" successfully removed from your shopping cart!');
-        } else {
-            Session::forget('cartdata');
-            return redirect('/cart');
-        }
-    }
+		$productName = HWCModel\Product::where('Id', $productid)->value('EnName');
+		return redirect('cart')->with('success', '"'.$productName.'" successfully removed from your shopping cart!');
+	}
 
     public function addtocartstatus(Request $request)
     {
@@ -281,14 +428,12 @@ class CartController extends Controller
     public function clearcart()
     {
         session()->forget(['cartdata', 'discount', 'discounttext', 'couponcode', 'discounttype', 'old_order_id']);
-        $sesid = Session::get('_token');
-        DB::table('cart_details')->where(auth()->check() ? ['user_id' => auth()->id()] : ['user_token' => $sesid])->delete();
-        return redirect('/');
+        if(auth()->check()) HWCModel\CartDetail::where('user_id', auth()->id())->delete();
+        return redirect('cart');
     }
 
     public function updatecart(Request $request)
     {
-
         $qtyfield = $itemqty = '';
         $product = [];
         $cartitems = $request->cartitems;
@@ -324,7 +469,115 @@ class CartController extends Controller
         return redirect('/cart')->with('success', 'Your shopping cart successfully updated!');
     }
 
-    public function updatecartqty(Request $request)
+    public function updateCartQty(Request $request)
+	{	
+		$qtyfield = $country = '';
+		$product = [];
+		$prodid = $request->prodid;
+		$qty = $request->qty;
+		$optionid = $request->filled('optionid') ? $request->optionid : null;
+		$rowid = $request->rowid;
+		$itemtotal = 0;
+		$product = HWCModel\Product::find($prodid);
+		$user = $request->user();
+
+		if(!$product) return response()->json([
+			'status' => false,
+			'message' => __('messages.product_not_available'),
+			'data' => null
+		]);
+
+		if(auth()->check())
+		{
+			$userCartItem = HWCModel\CartDetail::where(['detail_id' => $rowid, 'user_id' => $user->cust_id, 
+				'prod_id' => $prodid, 'prod_option_id' => $optionid])->first();
+
+			if(!$userCartItem) return response()->json([
+				'status' => false,
+				'message' => __('messages.product_not_available'),
+				'data' => null
+			]);
+
+			$userCartItem->prod_quantity = $qty;
+			$userCartItem->save();
+
+		}else if(session()->has('cartdata'))
+		{
+			$cartdata = session()->get('cartdata',[]);
+
+			$cartItem = array_filter($cartdata, fn($r) => (
+				($r['row_key'] == $rowid) && ($r['productId'] == $prodid)
+			));
+
+			if(empty($cartItem)) return response()->json([
+				'status' => false,
+				'message' => __('messages.product_not_available'),
+				'data' => null
+			]);
+
+			$key = key($cartItem);
+
+			$itemqty = $qty;
+			$itemtotal = number_format(($itemqty * $cartdata[$key]['price']) ,2);
+
+			if($optionid > 0)
+			{
+				$options = ProductOptions::where('Id', $optionid)->first();
+				if($cartdata[$key]['qty'] != $itemqty) {									
+					// $cartdata[$key]['total'] = $itemqty * $cartdata[$key]['price'];
+					$cartdata[$key]['qty'] = $itemqty;
+					// $cartdata[$key]['weight'] = $itemqty * $options->Weight;
+				}
+			} else {									
+				if($cartdata[$key]['qty'] != $itemqty) {									
+					// $cartdata[$key]['total'] = $itemqty * $cartdata[$key]['price'];
+					$cartdata[$key]['qty'] = $itemqty;
+					// $cartdata[$key]['weight'] = $itemqty * $product->Weight;
+				}
+			}
+			session()->put('cartdata', $cartdata);
+		}
+
+		$cartItems = $this->cartServices->cartItems();
+
+		$actualItem = array_values(array_filter($cartItems['cartItems'], fn($r) => (
+			($r['row_key'] == $rowid) && ($r['productId'] == $prodid)
+		)));
+
+		$itemtotal = !empty($actualItem) ? number_format(($qty * $actualItem[0]['price']), 2) : 0;
+
+		$subtotal = $cartItems['subTotal'];
+		$grandtotal = $cartItems['grandTotal'];
+		$gst = $cartItems['taxDetails']['taxTotal'];
+		$discount = $cartItems['discountDetails']['discountTotal'];
+
+		// $cart = new Cart();
+		// $subtotal = $cart->getSubTotal();
+		// $taxes = $cart->getGST($subtotal, $country);
+		// $gst = $taxes;
+		// if($country != '') {
+		// 	$taxvals = @explode("|", $taxes);
+		// 	$gst = $taxvals[1];
+		// }
+
+		$discounttype = $disamount = 0;
+		if(session()->has('couponcode')) {
+			$discounttype = session()->get('discounttype');
+			$disamount = session()->get('discount');
+		}
+		// $discount = $cart->getDiscount($subtotal, $gst, 0, 0, $discounttype, $disamount);			
+		// $grandtotal = $cart->getGrandTotal($subtotal, $gst, 0, 0, $discount);
+
+		return response()->json([
+			'status' => true,
+			'message' => null,
+			'data' => [
+				'values' => $itemtotal.'|'.$subtotal.'|'.$gst.'|'.$grandtotal.'|'.$discount
+			]
+		]);
+	}
+
+    public function updatecartqty_OLD(Request $request)
     {
 
         $qtyfield = $itemqty = '';
@@ -434,18 +687,19 @@ class CartController extends Controller
 
     public function checkout()
     {
-
-        if (auth()->guest()) {
-            Session::put('returnurl', 'checkout');
-            return redirect('/login');
+        $user = auth()->user();
+        if ($user)
+        {
+            if(!$user->cartDetails()->exists()) return redirect('cart');
+        }else{
+            session()->put('returnurl', 'checkout');
+            return redirect('login');
         }
 
-        if (!Session::has('cartdata')) {
-            return redirect('/cart');
-        }
+        // Details saved by an earlier visit (storeCheckout). Delivery methods follow the saved shipping country.
+        $saved = Session::get('billinginfo', []);
 
-        $billinginfo = Session::has('billinginfo') ? Session::get('billinginfo') : [];
-        $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
+        $cartItems = $this->cartServices->cartItems(($saved['ship_country'] ?? null) ?: null);
         $cartdata = $cartItems['cartItems'];
         $subtotal = $cartItems['subTotal'];
         $grandtotal = $cartItems['grandTotal'];
@@ -456,10 +710,6 @@ class CartController extends Controller
         $countryid = $cartItems['countryId'];
         $discount = $cartItems['discountDetails']['discountTotal'];
         $discounttext = $cartItems['discountDetails']['title'];
-        $customer = auth()->user() ?? [];
-
-
-
         $freeshippingamount = $remaining = 0;
         $showfreedeliverymsg = $localfreedeliverymsg = $internationalfreedeliverymsg = '';
 
@@ -473,225 +723,236 @@ class CartController extends Controller
 
         if ($country != 'SG' && $country != '') {
             $zone = \App\Services\ShippingZones::forCountryId($countryid);
-            if ($zone) {
-                $freeshippingamount = $zone->FreeShippingCost;
-            }
-            if ($freeshippingamount > str_replace(',', '', $subtotal)) {
-                $remaining = ($freeshippingamount - str_replace(',', '', $subtotal));
-            }
+            if ($zone) $freeshippingamount = $zone->FreeShippingCost;
+            if ($freeshippingamount > str_replace(',', '', $subtotal)) $remaining = ($freeshippingamount - str_replace(',', '', $subtotal));
 
-            $deliverymethods = ShippingMethods::where('Status', '=', '1')->where('shipping_type', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
+            $deliverymethods = ShippingMethods::select('Id','EnName')->where('Status', '=', '1')->where('shipping_type', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
 
-            if ($remaining > 0) {
-                $showfreedeliverymsg = str_replace('{amount}', number_format($remaining, 2), $internationalfreedeliverymsg);
-            }
+            if ($remaining > 0) $showfreedeliverymsg = str_replace('{amount}', number_format($remaining, 2), $internationalfreedeliverymsg);
+
         } else {
-            if ($freeshippingamount > str_replace(',', '', $subtotal)) {
-                $remaining = ($freeshippingamount - str_replace(',', '', $subtotal));
-            }
-            if ($remaining <= 0) {
-                $deliverymethods = ShippingMethods::where('Status', '=', '1')->where('shipping_type', '=', '0')->where('EnName', 'NOT LIKE', '%Ninja Van Delivery%')->orderBy('DisplayOrder', 'asc')->get();
-            } else {
-                $deliverymethods = ShippingMethods::where('Status', '=', '1')->where('shipping_type', '=', '0')->where('EnName', 'NOT LIKE', '%Free%')->orderBy('DisplayOrder', 'asc')->get();
-                $showfreedeliverymsg = str_replace('{amount}', number_format($remaining, 2), $localfreedeliverymsg);
-            }
+            if ($freeshippingamount > str_replace(',', '', $subtotal)) $remaining = ($freeshippingamount - str_replace(',', '', $subtotal));
+
+            $deliverymethods = ShippingMethods::select('Id','EnName')->where(['Status' => 1, 'shipping_type' => 0])
+                ->where('EnName', 'NOT LIKE', ($remaining <= 0 ? '%Ninja Van Delivery%' : '%Free%'))->orderBy('DisplayOrder')->get();
+
+            if ($remaining > 0) $showfreedeliverymsg = str_replace('{amount}', number_format($remaining, 2), $localfreedeliverymsg);
         }
 
-        $countries = Country::where('country_status', '=', '1')->orderBy('countryname', 'ASC')->get();
+        $countries = Country::select('countrycode','countryname')->where('country_status', 1)->orderBy('countryname')->get();
 
-        return view('public/Cart.checkout', compact('customer', 'cartdata', 'countryCode', 'subtotal', 'gst', 'grandtotal', 'deliverymethods', 'countries', 'taxLabelOnly', 'taxtitle', 'country', 'discounttext', 'discount', 'showfreedeliverymsg'));
+        [$form, $sameAddress] = $this->checkoutFormValues($user, $saved, (string) $countryCode);
+
+        return view('frontend.cart.checkout', compact('user', 'cartdata', 'countryCode', 'subtotal', 'gst', 'grandtotal', 'deliverymethods', 'countries', 'taxLabelOnly', 'taxtitle', 'country', 'discounttext', 'discount', 'showfreedeliverymsg', 'form', 'sameAddress'));
     }
 
-    public function placeorder(Request $request)
+    /**
+     * Starting values for the checkout form: the details saved in session('billinginfo') by an earlier
+     * submit, else the customer's profile for billing (shipping starts empty).
+     * "Ship To Same Address" stays ticked unless the saved shipping address differs from billing.
+     *
+     * @return array{0: array<string, string>, 1: bool}
+     */
+    private function checkoutFormValues(Customer $user, array $saved, string $defaultCountry): array
     {
+        $profile = [
+            'fname' => $user->cust_firstname,
+            'lname' => $user->cust_lastname,
+            'email' => $user->cust_email,
+            'mobile' => preg_replace('/\D/', '', (string) $user->cust_phone),
+            'ads1' => $user->cust_address1,
+            'ads2' => $user->cust_address2,
+            'city' => $user->cust_city,
+            'state' => $user->cust_state,
+            'zip' => $user->cust_zip,
+            'country' => $defaultCountry,
+        ];
 
-        if (!Session::has('cartdata')) {
-            return redirect('/cart');
+        $form = ['bill_compname' => (string) ($saved['bill_compname'] ?? '')];
+        $sameAddress = true;
+
+        foreach ($profile as $field => $profileValue) {
+            $form["bill_$field"] = (string) ($saved ? ($saved["bill_$field"] ?? '') : $profileValue);
+            $form["ship_$field"] = (string) ($saved["ship_$field"] ?? '');
+
+            if ($saved && $form["ship_$field"] !== $form["bill_$field"]) $sameAddress = false;
         }
 
+        return [$form, $sameAddress];
+    }
 
-        $deliverymethod = $request->deliverymethod;
-        $billinginfo = $shippinginfo = [];
-        $billinginfo['bill_fname'] = $request->bill_fname;
-        $billinginfo['bill_lname'] = $request->bill_lname;
-        $billinginfo['bill_email'] = $request->bill_email;
-        $billinginfo['bill_mobile'] = $request->bill_mobile;
-        $billinginfo['bill_compname'] = !empty($request->bill_compname) ? trim($request->bill_compname) : '';
-        $billinginfo['bill_ads1'] = $request->bill_ads1;
-        $billinginfo['bill_ads2'] = $request->bill_ads2;
-        $billinginfo['bill_city'] = $request->bill_city;
-        $billinginfo['bill_state'] = $request->bill_state;
-        $billinginfo['bill_zip'] = $request->bill_zip;
-        $billinginfo['bill_country'] = $request->bill_country;
-        $country = empty($request->bill_country) ? 'SG' : $request->bill_country;
-        if (isset($request->shipaddress)) {
-            $billinginfo['ship_fname'] = $request->bill_fname;
-            $billinginfo['ship_lname'] = $request->bill_lname;
-            $billinginfo['ship_email'] = $request->bill_email;
-            $billinginfo['ship_mobile'] = $request->bill_mobile;
-            $billinginfo['ship_ads1'] = $request->bill_ads1;
-            $billinginfo['ship_ads2'] = $request->bill_ads2;
-            $billinginfo['ship_country'] = $request->bill_country;
-            $billinginfo['ship_city'] = $request->bill_city;
-            $billinginfo['ship_state'] = $request->bill_state;
-            $billinginfo['ship_zip'] = $request->bill_zip;
-        } else {
-            $billinginfo['ship_fname'] = $request->ship_fname;
-            $billinginfo['ship_lname'] = $request->ship_lname;
-            $billinginfo['ship_email'] = $request->ship_email;
-            $billinginfo['ship_mobile'] = $request->ship_mobile;
-            $billinginfo['ship_ads1'] = $request->ship_ads1;
-            $billinginfo['ship_ads2'] = $request->ship_ads2;
-            $billinginfo['ship_country'] = $request->ship_country;
-            $billinginfo['ship_city'] = $request->ship_city;
-            $billinginfo['ship_state'] = $request->ship_state;
-            $billinginfo['ship_zip'] = $request->ship_zip;
-            $country = $request->ship_country;
-        }
+    /**
+     * POST /placeorder: the checkout form. Saves the details, then redirects to GET /placeorder
+     * (Post/Redirect/Get), so refreshing or going back to the payment page never re-posts the form.
+     */
+    public function storeCheckout(Request $request)
+    {
+        if (! auth()->user()->cartDetails()->exists()) return redirect('cart');
 
-        Session::put('deliverymethod', $deliverymethod);
-        Session::put('billinginfo', $billinginfo);
-        Session::put('if_unavailable', $request->if_items_unavailabel);
-        Session::put('delivery_instructions', $request->delivery_instructions);
+        $this->saveCheckoutDetails($request); // on failure, back to checkout with the errors
 
+        return redirect('placeorder');
+    }
+
+    /** GET /placeorder: payment options for the details saved by storeCheckout(). */
+    public function placeorder()
+    {
+        $user = auth()->user();
+        if (! $user->cartDetails()->exists()) return redirect('cart');
+
+        if (! Session::has('billinginfo') || ! Session::has('deliverymethod')) return redirect('checkout');
+
+        $billinginfo = Session::get('billinginfo');
+        $country = $billinginfo['ship_country'] ?: 'SG';
+
+        // Reads deliverymethod/billinginfo from the session, so it runs after they are saved.
         $cartItems = $this->cartServices->cartItems($country);
+        $tax = $cartItems['taxDetails'];
+
         $cartdata = $cartItems['cartItems'];
         $subtotal = $cartItems['subTotal'];
         $fuelcharges = $cartItems['fuelcharges'];
         $handlingfee = $cartItems['handlingfee'];
-        $gst = $cartItems['taxDetails']['taxTotal'];
-        $taxPercentage = $cartItems['taxDetails']['taxPercentage'];
-        $taxtitle = $cartItems['taxDetails']['taxLabel'];
-        $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
+        $gst = $tax['taxTotal'];
+        $taxtitle = $tax['taxLabel'];
+        $taxLabelOnly = $tax['taxLabelOnly'];
         $deliverytype = $cartItems['deliveryDetails']['title'];
-        $packingfee = $cartItems['packingFees'];
         $deliverycost = $cartItems['deliveryDetails']['deliveryTotal'];
+        $packingfee = $cartItems['packingFees'];
         $discount = $cartItems['discountDetails']['discountTotal'];
         $discounttext = $cartItems['discountDetails']['title'];
-
-        $fuelSettings = PaymentSettings::where('Id', '1')->select('fuelcharge_percentage')->first();
-        $fuelcharge_percentage = $country != 'SG' ? ($fuelSettings ? $fuelSettings->fuelcharge_percentage : 0) : 0;
-
-        if (auth()->id() == 30548 || 1 == 1) {
-            $cust_id = auth()->id();
-            $SesCartObj = SessionCart::where('cust_id', $cust_id)->first();
-            $if_items_unavailabel = isset($request->if_items_unavailabel) ? $request->if_items_unavailabel : '';
-            $delivery_instructions = isset($request->delivery_instructions) ? $request->delivery_instructions : '';
-
-            if (isset($SesCartObj)) {
-                $SesCartObj->billinginfo = json_encode($billinginfo);
-                $SesCartObj->deliverymethod = $deliverymethod;
-                $SesCartObj->if_unavailable = $if_items_unavailabel;
-                $SesCartObj->delivery_instructions = $delivery_instructions;
-                $SesCartObj->fuelcharge_percentage = $fuelcharge_percentage;
-                $SesCartObj->fuelcharges = $fuelcharges;
-                $SesCartObj->handlingfee = $handlingfee;
-                $SesCartObj->gst = $gst;
-                $SesCartObj->taxPercentage = $taxPercentage;
-                $SesCartObj->taxtitle = $taxtitle;
-                $SesCartObj->taxLabelOnly = $taxLabelOnly;
-                $SesCartObj->deliverytype = $deliverytype;
-                $SesCartObj->packingfee = $packingfee;
-                $SesCartObj->deliverycost = $deliverycost;
-                $SesCartObj->discount = $discount;
-                $SesCartObj->discounttext = $discounttext;
-                $SesCartObj->updated_at = date("Y-m-d H:i:s");
-                $SesCartObj->save();
-            } else {
-                $SesCartObj = new SessionCart();
-                $SesCartObj->cust_id = $cust_id;
-                $SesCartObj->billinginfo = json_encode($billinginfo);
-                $SesCartObj->deliverymethod = $deliverymethod;
-                $SesCartObj->if_unavailable = $if_items_unavailabel;
-                $SesCartObj->delivery_instructions = $delivery_instructions;
-                $SesCartObj->fuelcharge_percentage = $fuelcharge_percentage;
-                $SesCartObj->fuelcharges = $fuelcharges;
-                $SesCartObj->handlingfee = $handlingfee;
-                $SesCartObj->gst = $gst;
-                $SesCartObj->taxPercentage = $taxPercentage;
-                $SesCartObj->taxtitle = $taxtitle;
-                $SesCartObj->taxLabelOnly = $taxLabelOnly;
-                $SesCartObj->deliverytype = $deliverytype;
-                $SesCartObj->packingfee = $packingfee;
-                $SesCartObj->deliverycost = $deliverycost;
-                $SesCartObj->discount = $discount;
-                $SesCartObj->discounttext = $discounttext;
-                $SesCartObj->created_at = date("Y-m-d H:i:s");
-                $SesCartObj->updated_at = date("Y-m-d H:i:s");
-                $SesCartObj->save();
-            }
-        }
-
-
-
         $grandtotal = $this->orderServices->roundDecimal($cartItems['grandTotal']);
 
-        $country = $cartItems['countryCode'];
-        $countryid = $cartItems['countryId'];
-        $customer = auth()->user() ?? [];
+        $fuelchargePercentage = $country != 'SG'
+            ? (PaymentSettings::where('Id', 1)->value('fuelcharge_percentage') ?? 0)
+            : 0;
 
-        $paymentmethods = PaymentMethods::available()->where('type', '=', '1')->where('status', '=', '1')->get();
-        $ordertype = 1;
+        // Snapshot read by PaymentController / OrderServices when the order is created.
+        SessionCart::firstOrNew(['cust_id' => $user->cust_id])->forceFill([
+            'billinginfo' => json_encode($billinginfo),
+            'deliverymethod' => Session::get('deliverymethod'),
+            'if_unavailable' => Session::get('if_unavailable', ''),
+            'delivery_instructions' => Session::get('delivery_instructions', ''),
+            'fuelcharge_percentage' => $fuelchargePercentage,
+            'fuelcharges' => $fuelcharges,
+            'handlingfee' => $handlingfee,
+            'gst' => $gst,
+            'taxPercentage' => $tax['taxPercentage'],
+            'taxtitle' => $taxtitle,
+            'taxLabelOnly' => $taxLabelOnly,
+            'deliverytype' => $deliverytype,
+            'packingfee' => $packingfee,
+            'deliverycost' => $deliverycost,
+            'discount' => $discount,
+            'discounttext' => $discounttext,
+        ])->save();
 
-        if (Session::has('old_order_id') && Session::get('old_order_id') > 0) {
-            $eorder = OrderMaster::where('order_id', Session::get('old_order_id'))->select('order_type')->first();
-            if ($eorder) {
-                $ordertype = $eorder->order_type;
-            }
-        }
+        $paymentmethods = PaymentMethods::available()->select('Id', 'payment_name', 'payment_logo')->where(['type' => 1, 'status' => 1])->get();
 
-        $sesid = auth()->check() ? auth()->id() : '';
+        $oldOrderId = (int) Session::get('old_order_id', 0);
+        $ordertype = ($oldOrderId > 0 ? OrderMaster::where('order_id', $oldOrderId)->value('order_type') : null) ?? 1;
 
-        return view('public/Cart.placeorder', compact('cartdata', 'sesid', 'subtotal', 'gst', 'grandtotal', 'paymentmethods', 'taxtitle', 'deliverycost', 'deliverytype', 'packingfee', 'discounttext', 'discount', 'ordertype', 'taxLabelOnly', 'fuelcharges', 'handlingfee'));
+        $sesid = $user->cust_id;
+
+        return view('frontend.cart.placeorder', compact('cartdata', 'sesid', 'subtotal', 'gst', 'grandtotal', 'paymentmethods', 'taxtitle', 'deliverycost', 'deliverytype', 'packingfee', 'discounttext', 'discount', 'ordertype', 'taxLabelOnly', 'fuelcharges', 'handlingfee', 'fuelchargePercentage'));
     }
 
+    /**
+     * Validate the checkout form and store billing/shipping, delivery method and notes in the session.
+     * With "Ship To Same Address" ticked, the shipping fields are copied from billing.
+     */
+    private function saveCheckoutDetails(Request $request): void
+    {
+        $sameAddress = $request->boolean('shipaddress');
+        $shipRule = $sameAddress ? 'nullable' : 'required';
+
+        $data = $request->validate([
+            'deliverymethod' => 'required|integer|exists:shipping_methods,Id',
+            'if_items_unavailabel' => 'required|in:1,2,3',
+            'delivery_instructions' => 'nullable|string|max:2000',
+            'bill_fname' => 'required|string|max:100',
+            'bill_lname' => 'required|string|max:100',
+            'bill_email' => 'required|email|max:150',
+            'bill_mobile' => 'required|regex:/^[0-9]{6,15}$/',
+            'bill_compname' => 'nullable|required_if:bill_company,1|string|max:150',
+            'bill_ads1' => 'required|string|max:255',
+            'bill_ads2' => 'nullable|string|max:255',
+            'bill_city' => 'required|string|max:100',
+            'bill_state' => 'required|string|max:100',
+            'bill_zip' => ['required', $request->input('bill_country') === 'SG' ? 'regex:/^[0-9]{6}$/' : 'regex:/^[A-Za-z0-9][A-Za-z0-9 \-]{1,8}[A-Za-z0-9]$/'],
+            'bill_country' => 'required|string|exists:country,countrycode',
+            'ship_fname' => "$shipRule|string|max:100",
+            'ship_lname' => "$shipRule|string|max:100",
+            'ship_email' => "$shipRule|email|max:150",
+            'ship_mobile' => "$shipRule|regex:/^[0-9]{6,15}$/",
+            'ship_ads1' => "$shipRule|string|max:255",
+            'ship_ads2' => 'nullable|string|max:255',
+            'ship_city' => "$shipRule|string|max:100",
+            'ship_state' => "$shipRule|string|max:100",
+            'ship_zip' => [$shipRule, $request->input('ship_country') === 'SG' ? 'regex:/^[0-9]{6}$/' : 'regex:/^[A-Za-z0-9][A-Za-z0-9 \-]{1,8}[A-Za-z0-9]$/'],
+            'ship_country' => "$shipRule|string|exists:country,countrycode",
+        ]);
+
+        $fields = ['fname', 'lname', 'email', 'mobile', 'ads1', 'ads2', 'city', 'state', 'zip', 'country'];
+        $billinginfo = ['bill_compname' => trim($data['bill_compname'] ?? '')];
+
+        foreach ($fields as $field) {
+            $billinginfo["bill_$field"] = $data["bill_$field"] ?? null;
+            $billinginfo["ship_$field"] = $data[($sameAddress ? 'bill_' : 'ship_') . $field] ?? null;
+        }
+
+        Session::put([
+            'deliverymethod' => (int) $data['deliverymethod'],
+            'billinginfo' => $billinginfo,
+            'if_unavailable' => $data['if_items_unavailabel'],
+            'delivery_instructions' => $data['delivery_instructions'] ?? '',
+        ]);
+    }
+
+    /** Countries Atome accepts (billing country). */
+    private const ATOME_COUNTRIES = ['SG', 'MY', 'HK', 'ID', 'TH', 'TW', 'VN', 'PH', 'JP', 'KR'];
+
+    /**
+     * POST /paymentform: the payment choice from the place-order page. Always redirects (to the
+     * gateway, or back to GET /placeorder with an error), so there is no page to re-post.
+     */
     public function paymentform(Request $request)
     {
-        $paymethodname = 'Cash On Delivery';
-        $cartdata = [];
-        $paymentmethod = $request->paymentmethod;
-        $paymethod = PaymentMethods::where('id', '=', $paymentmethod)->first();
-        if ($paymethod) {
-            $paymethodname = $paymethod->payment_name;
+        // The cart lives in cart_details for signed-in customers, not in session('cartdata').
+        if (! $request->user()->cartDetails()->exists()) return redirect('cart');
+
+        $billinginfo = Session::get('billinginfo');
+        if (! $billinginfo || ! Session::has('deliverymethod')) return redirect('checkout');
+
+        // available() already leaves out Hoolah (gateway removed in Phase 4).
+        $paymethod = $request->filled('paymentmethod')
+            ? PaymentMethods::available()->where('status', 1)->find((int) $request->paymentmethod)
+            : null;
+
+        if (! $paymethod) {
+            return redirect('placeorder')->with('error', 'This payment method is not available. Please choose another.');
         }
 
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
+        Session::put('paymentmethod', $paymethod->Id);
+
+        $name = $paymethod->payment_name;
+        $is = fn (string $needle, int $id) => $paymethod->Id == $id || stripos($name, $needle) !== false;
+
+        if ($is('Debit / Credit Card', 3)) return redirect('stripe');
+        if ($is('Paypal', 6)) return redirect('paypal');
+        if ($is('grap', 5)) return redirect('grabpay');
+
+        if ($is('Atome', 7)) {
+            $atomeOk = in_array($billinginfo['bill_country'] ?? '', self::ATOME_COUNTRIES, true)
+                && strlen($billinginfo['bill_mobile'] ?? '') >= 8;
+
+            return $atomeOk
+                ? redirect('atome')
+                : redirect('placeorder')->with('error', 'Invalid Country / Phone Number');
         }
 
-        if (auth()->id() == 30548) {
-            Session::put('billinginfo', json_decode($request->billinginfo, true));
-            Session::put('deliverymethod', $request->deliverymethod);
-            Session::put('if_unavailable', $request->if_unavailable);
-            Session::put('delivery_instructions', $request->delivery_instructions);
-        }
-
-        if ($cartdata) {
-            Session::put('paymentmethod', $paymentmethod);
-            if (stripos($paymethodname, 'Debit / Credit Card') !== false || $paymentmethod == 3) {
-                //return view('public/Cart.stripe', compact('cartdata', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'sesid'));
-                return redirect('/stripe');
-            } elseif (stripos($paymethodname, 'hoolah') !== false || $paymentmethod == 4) {
-                // Hoolah removed in Phase 4 (taken over by ShopBack; API no longer available)
-                return redirect('/placeorder')->with('error', 'This payment method is no longer available. Please choose another.');
-            } elseif (stripos($paymethodname, 'Paypal') !== false || $paymentmethod == 6) {
-                return redirect('/paypal');
-            } elseif (stripos($paymethodname, 'grap') !== false || $paymentmethod == 5) {
-                return redirect('/grabpay');
-            } elseif (stripos($paymethodname, 'Atome') !== false || $paymentmethod == 7) {
-                $billinginfo = Session::get('billinginfo');
-                if (($billinginfo['bill_country'] == 'SG' || $billinginfo['bill_country'] == 'MY' || $billinginfo['bill_country'] == 'HK' || $billinginfo['bill_country'] == 'ID' || $billinginfo['bill_country'] == 'TH' || $billinginfo['bill_country'] == 'TW' || $billinginfo['bill_country'] == 'VN' || $billinginfo['bill_country'] == 'PH' || $billinginfo['bill_country'] == 'JP' || $billinginfo['bill_country'] == 'KR') && strlen($billinginfo['bill_mobile']) >= 8) {
-                    return redirect('/atome');
-                } else {
-                    return redirect('/placeorder')->with('error', 'Invalid Country / Phone Number');
-                }
-            } else {
-                return redirect('/placeorder');
-            }
-        } else {
-            return redirect('/cart');
-        }
+        // No gateway is wired up for this method.
+        return redirect('placeorder')->with('error', 'This payment method is not available. Please choose another.');
     }
 
 
@@ -943,237 +1204,187 @@ class CartController extends Controller
         return redirect('/cart');
     }
 
+    /**
+     * POST /quotation ("Convert to Quotation" on the place-order page): saves the cart as a
+     * quotation (order_type 2), emails it to the customer, empties the cart and shows the invoice.
+     */
     public function quotation(Request $request)
     {
-
-        if (!Session::has('billinginfo')) {
-            return redirect('/');
-        }
+        $user = $request->user();
+        if (! $user->cartDetails()->exists()) return redirect('cart');
 
         $billinginfo = Session::get('billinginfo');
-        $country = $billinginfo['ship_country'];
+        if (! $billinginfo || ! Session::has('deliverymethod')) return redirect('checkout');
 
-        $cartItems = $this->cartServices->cartItems($country);
+        // Only a fresh cart can become a quotation, not the re-payment of an existing order.
+        $oldOrderId = (int) Session::get('old_order_id', 0);
+        if ($oldOrderId > 0 && OrderMaster::where('order_id', $oldOrderId)->value('order_type') != 1) {
+            return redirect('placeorder');
+        }
+
+        $shipCountry = $billinginfo['ship_country'] ?: 'SG';
+        $cartItems = $this->cartServices->cartItems($shipCountry);
         $cartdata = $cartItems['cartItems'];
+        if (empty($cartdata)) return redirect('cart'); // every item became unavailable
 
-        if (empty($cartdata)) {
-            return redirect('/');
+        $tax = $cartItems['taxDetails'];
+        $totals = [
+            'subtotal' => $cartItems['subTotal'],
+            'taxtitle' => $tax['taxLabel'],
+            'gst' => $tax['taxTotal'],
+            'deliverytype' => $cartItems['deliveryDetails']['title'],
+            'deliverycost' => $cartItems['deliveryDetails']['deliveryTotal'],
+            'packingfee' => $cartItems['packingFees'],
+            'fuelcharges' => $cartItems['fuelcharges'] ?? 0,
+            'handlingfee' => $cartItems['handlingfee'] ?? 0,
+            'discount' => $cartItems['discountDetails']['discountTotal'],
+            'discounttext' => $cartItems['discountDetails']['title'],
+            // Same rounded total the place-order page showed.
+            'grandtotal' => $this->orderServices->roundDecimal($cartItems['grandTotal']),
+        ];
+
+        $couponid = Session::has('couponcode')
+            ? (int) Couponcode::where(['coupon_code' => Session::get('couponcode'), 'status' => 1])->value('id')
+            : 0;
+
+        $addressFields = ['fname', 'lname', 'email', 'mobile', 'ads1', 'ads2', 'city', 'state', 'zip', 'country'];
+        $address = ['bill_compname' => $billinginfo['bill_compname'] ?? ''];
+        foreach ($addressFields as $field) {
+            $address["bill_$field"] = $billinginfo["bill_$field"] ?? null;
+            $address["ship_$field"] = $billinginfo["ship_$field"] ?? null;
         }
 
-        $subtotal = $cartItems['subTotal'];
-        $grandtotal = $cartItems['grandTotal'];
-        $gst = $cartItems['taxDetails']['taxTotal'];
-        $taxtitle = $cartItems['taxDetails']['taxLabel'];
-        $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
-        $countryid = $cartItems['countryId'];
-        $discount = $cartItems['discountDetails']['discountTotal'];
-        $discounttext = $cartItems['discountDetails']['title'];
-        $customer = auth()->user() ?? [];
-        $deliverytype = $cartItems['deliveryDetails']['title'];
-        $packingfee = $cartItems['packingFees'];
-        $deliverycost = $cartItems['deliveryDetails']['deliveryTotal'];
-        $paymentmethods = PaymentMethods::available()->where('status', '1')->get();
+        // Everything is saved together, or nothing is (no half-saved quotation with a full cart).
+        $quotationId = DB::transaction(function () use ($user, $cartdata, $totals, $couponid, $address, $shipCountry, $tax) {
+            $order = OrderMaster::create($address + [
+                'user_id' => $user->cust_id,
+                'order_type' => 2,
+                'order_status' => 0,
+                'date_entered' => now(),
+                'ship_method' => Session::get('deliverymethod'),
+                'pay_method' => '',
+                'shipping_cost' => $totals['deliverycost'],
+                'packaging_fee' => $totals['packingfee'],
+                'fuelcharge_percentage' => $shipCountry != 'SG' ? (PaymentSettings::where('Id', 1)->value('fuelcharge_percentage') ?? 0) : 0,
+                'fuelcharges' => $totals['fuelcharges'],
+                'handlingfee' => $totals['handlingfee'],
+                'tax_label' => $tax['taxLabel'],
+                'tax_percentage' => $tax['taxPercentage'],
+                'tax_collected' => $totals['gst'],
+                'payable_amount' => $totals['grandtotal'],
+                'discount_amount' => $totals['discount'],
+                'discount_id' => $couponid,
+                'if_items_unavailabel' => Session::get('if_unavailable', ''),
+                'delivery_instructions' => Session::get('delivery_instructions', ''),
+            ]);
 
+            OrderDetails::insert(array_map(fn (array $cart) => [
+                'order_id' => $order->id,
+                'prod_id' => $cart['productId'],
+                'prod_name' => $cart['productName'],
+                'prod_quantity' => $cart['qty'],
+                'prod_unit_price' => $cart['price'],
+                'prod_option' => $cart['productoption'],
+                'Weight' => $cart['weight'],
+                'prod_code' => $cart['productcode'],
+                'created_at' => now(),
+                'updated_at' => now(),
+            ], array_values($cartdata)));
 
-        $orderid = $quotationid = 0;
-        $deliverymethod = Session::get('deliverymethod');
-
-        $userid = auth()->id();
-
-        $couponid = 0;
-        if (Session::has('couponcode')) {
-            $couponcode = Session::get('couponcode');
-            $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-            if ($coupondata) {
-                $couponid = $coupondata->id;
+            if ($couponid && $totals['discount'] != 0) {
+                CouponCodeUsage::insert(['coupon_id' => $couponid, 'customer_id' => $user->cust_id, 'order_id' => $order->id, 'created_at' => now(), 'updated_at' => now()]);
             }
+
+            // Keep the customer's profile in step with the billing details (as before).
+            Customer::where('cust_id', $user->cust_id)->update([
+                'cust_firstname' => $address['bill_fname'],
+                'cust_lastname' => $address['bill_lname'],
+                'cust_address1' => $address['bill_ads1'],
+                'cust_address2' => $address['bill_ads2'],
+                'cust_city' => $address['bill_city'],
+                'cust_state' => $address['bill_state'],
+                'cust_country' => $address['bill_country'],
+                'cust_zip' => $address['bill_zip'],
+                'cust_phone' => $address['bill_mobile'],
+            ]);
+
+            HWCModel\CartDetail::forCustomer($user->cust_id)->delete();
+
+            return $order->id;
+        });
+
+        Session::forget(['cartdata', 'deliverymethod', 'if_unavailable', 'delivery_instructions', 'billinginfo',
+            'paymentmethod', 'discount', 'discounttext', 'couponcode', 'discounttype']);
+
+        // The quotation is saved; a mail problem must not turn that into an error page (or a retry duplicate).
+        try {
+            $this->sendQuotationEmail($quotationId, $address, $cartdata, $totals);
+        } catch (\Throwable $e) {
+            report($e);
         }
 
-        $fuelSettings = PaymentSettings::where('Id', '1')->select('fuelcharge_percentage')->first();
+        return redirect('invoice/' . $quotationId)->with('success', 'Quotation Successfully Created!');
+    }
 
-        $ordermaster = new OrderMaster;
-        $ordermaster['user_id'] = $userid;
-        $ordermaster['ship_method'] = Session::get('deliverymethod');
-        $ordermaster['pay_method'] = '';
-        $ordermaster['shipping_cost'] = $deliverycost;
-        $ordermaster['packaging_fee'] = $packingfee;
-        $ordermaster['fuelcharge_percentage'] = $billinginfo['ship_country'] != 'SG' ? ($fuelSettings ? $fuelSettings->fuelcharge_percentage : 0) : 0;
-        $ordermaster['fuelcharges'] = isset($cartItems['fuelcharges']) ? $cartItems['fuelcharges'] : 0.00;
-        $ordermaster['handlingfee'] = isset($cartItems['handlingfee']) ? $cartItems['handlingfee'] : 0.00;
+    /** Email template 10 (quotation) to the billing email. Customer-entered text is HTML-escaped. */
+    private function sendQuotationEmail(int $quotationId, array $address, array $cartdata, array $totals): void
+    {
+        $template = EmailTemplate::where(['template_type' => 10, 'status' => 1])->first();
+        $setting = Settings::where('id', 1)->first();
+        if (! $template || ! $setting) return;
 
-        $ordermaster['tax_label'] = isset($cartItems['taxDetails']['taxLabel']) ? $cartItems['taxDetails']['taxLabel'] : '';
-        $ordermaster['tax_percentage'] = isset($cartItems['taxDetails']['taxPercentage']) ? $cartItems['taxDetails']['taxPercentage'] : '';
-        $ordermaster['tax_collected'] = $gst;
-        $ordermaster['payable_amount'] = $grandtotal;
-        $ordermaster['discount_amount'] = $discount;
-        $ordermaster['discount_id'] = $couponid;
-        $ordermaster['order_status'] = '0';
-        $ordermaster['if_items_unavailabel'] = Session::get('if_unavailable');
-        $ordermaster['delivery_instructions'] = Session::get('delivery_instructions');
+        $money = fn ($amount) => '$' . number_format((float) str_replace(',', '', $amount), 2);
+        $row = fn (string $label, string $value) => '<tr><td colspan="2"></td><td>' . $label . '</td><td style="text-align:right;">' . $value . '</td></tr>';
 
-        $ordermaster['bill_fname'] = $billinginfo['bill_fname'];
-        $ordermaster['bill_lname'] = $billinginfo['bill_lname'];
-        $ordermaster['bill_email'] = $billinginfo['bill_email'];
-        $ordermaster['bill_mobile'] = $billinginfo['bill_mobile'];
-        $ordermaster['bill_compname'] = $billinginfo['bill_compname'];
-        $ordermaster['bill_ads1'] = $billinginfo['bill_ads1'];
-        $ordermaster['bill_ads2'] = $billinginfo['bill_ads2'];
-        $ordermaster['bill_city'] = $billinginfo['bill_city'];
-        $ordermaster['bill_state'] = $billinginfo['bill_state'];
-        $ordermaster['bill_zip'] = $billinginfo['bill_zip'];
-        $ordermaster['bill_country'] = $billinginfo['bill_country'];
-        $ordermaster['ship_fname'] = $billinginfo['ship_fname'];
-        $ordermaster['ship_lname'] = $billinginfo['ship_lname'];
-        $ordermaster['ship_email'] = $billinginfo['ship_email'];
-        $ordermaster['ship_mobile'] = $billinginfo['ship_mobile'];
-        $ordermaster['ship_ads1'] = $billinginfo['ship_ads1'];
-        $ordermaster['ship_ads2'] = $billinginfo['ship_ads2'];
-        $ordermaster['ship_country'] = $billinginfo['ship_country'];
-        $ordermaster['ship_city'] = $billinginfo['ship_city'];
-        $ordermaster['ship_state'] = $billinginfo['ship_state'];
-        $ordermaster['ship_zip'] = $billinginfo['ship_zip'];
-        $ordermaster['order_type'] = '2';
-        $ordermaster->save();
-
-        // The new order's id from the insert ($primaryKey is "id"), not the racy "highest order_id"
-        $order = (object) ['order_id' => $ordermaster->id];
-        if ($order) {
-            $orderid = $order->order_id;
-            $quotationid = $orderid;
-        }
-
-        $itemdetails = '<table style="width:100%; background:#f1f1f142; padding:10px;">';
-        $itemdetails .= '<tr><th width="40%">Item</th><th width="15%" style="text-align:center;">Quantity</th><th width="25%" style="text-align:right">Price</th><th width="20%" style="text-align:right">Total</th></tr>';
-        $itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
+        $items = '<table style="width:100%; background:#f1f1f142; padding:10px;">'
+            . '<tr><th width="40%">Item</th><th width="15%" style="text-align:center;">Quantity</th><th width="25%" style="text-align:right">Price</th><th width="20%" style="text-align:right">Total</th></tr>'
+            . '<tr><td colspan="4"><hr></td></tr>';
         foreach ($cartdata as $cart) {
-            $orderdetails = new OrderDetails;
-            $orderdetails['order_id'] = $orderid;
-            $orderdetails['prod_id'] = $cart['productId'];
-            $orderdetails['prod_name'] = $cart['productName'];
-            $orderdetails['prod_quantity'] = $cart['qty'];
-            $orderdetails['prod_unit_price'] = $cart['price'];
-            $orderdetails['prod_option'] = $cart['productoption'];
-            $orderdetails['Weight'] = $cart['weight'];
-            $orderdetails['prod_code'] = $cart['productcode'];
-            $orderdetails->save();
-
-            $itemdetails .= '<tr><td>' . $cart['productName'] . '</td><td style="text-align:center;">' . $cart['qty'] . '</td><td style="text-align:right">$' . number_format($cart['price'], 2) . '</td><td style="text-align:right">$' . number_format($cart['total'], 2) . '</td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
+            $name = e($cart['productName']) . ($cart['productoption'] ? ' (' . e($cart['productoption']) . ')' : '');
+            $items .= '<tr><td>' . $name . '</td><td style="text-align:center;">' . (int) $cart['qty'] . '</td>'
+                . '<td style="text-align:right">' . $money($cart['price']) . '</td><td style="text-align:right">' . $money($cart['total']) . '</td></tr>';
         }
+        $items .= '<tr><td colspan="4"><hr></td></tr>'
+            . $row('Sub Total', $money($totals['subtotal']))
+            . $row(e($totals['taxtitle']), $money($totals['gst']))
+            . $row('Shipping (' . e($totals['deliverytype']) . ')', $money($totals['deliverycost']))
+            . $row('Packing Fee', $money($totals['packingfee']))
+            . ($totals['fuelcharges'] > 0 ? $row('Fuel Surcharge', $money($totals['fuelcharges'])) : '')
+            . ($totals['handlingfee'] > 0 ? $row('Handling Fee', $money($totals['handlingfee'])) : '')
+            . ($totals['discount'] != 0 && $totals['discounttext'] !== '' ? $row('Discount (' . e($totals['discounttext']) . ')', $money($totals['discount'])) : '')
+            . $row('<b>Grand Total</b>', '<b>' . $money($totals['grandtotal']) . '</b>')
+            . '</table>';
 
-        $itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-        $itemdetails .= '<tr><td colspan="2"></td><td>Sub Total</td><td style="text-align:right;">$' . number_format($subtotal, 2) . '</td></tr>';
-        //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-        $itemdetails .= '<tr><td colspan="2"></td><td>' . $taxtitle . '</td><td style="text-align:right;">$' . number_format($gst, 2) . '</td></tr>';
-        //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-        $itemdetails .= '<tr><td colspan="2"></td><td>Shipping (' . $deliverytype . ')</td><td style="text-align:right;">$' . number_format($deliverycost, 2) . '</td></tr>';
-        //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-        $itemdetails .= '<tr><td colspan="2"></td><td>Packing Fee</td><td style="text-align:right;">$' . number_format($packingfee, 2) . '</td></tr>';
-        //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-        if ($discounttext != '' && $discount != 0) {
-            $itemdetails .= '<tr><td colspan="2"></td><td>Discount(' . $discounttext . ')</td><td style="text-align:right;">$' . number_format($discount, 2) . '</td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-        }
-        $itemdetails .= '<tr><td colspan="2"></td><td><b>Grand Total</b></td><td style="text-align:right;"><b>$' . number_format($grandtotal, 2) . '</b></td></tr>';
-        //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
+        $addressHtml = fn (string $p) => collect([
+            trim($address["{$p}_fname"] . ' ' . $address["{$p}_lname"]),
+            $address["{$p}_ads1"],
+            $address["{$p}_ads2"],
+            $address["{$p}_city"],
+            $address["{$p}_state"] . ' - ' . $address["{$p}_zip"],
+            $address["{$p}_country"],
+        ])->map(fn ($line) => '<p style="margin:0;">' . e($line) . '</p>')->implode('');
 
-        $itemdetails .= '</table>';
+        $quotationNo = 'Q' . date('Ymd') . str_pad((string) $quotationId, 4, '0', STR_PAD_LEFT);
+        $date = date('d-M-Y');
 
+        $subject = strtr((string) $template->subject, ['{companyname}' => (string) $setting->company_name, '{date}' => $date]);
+        $body = strtr((string) $template->content, [
+            '{companyname}' => (string) $setting->company_name,
+            '{companyaddress}' => nl2br(e($setting->company_address)),
+            '{companyfax}' => (string) $setting->company_fax,
+            '{companygstno}' => (string) $setting->GST_res_no,
+            '{logo}' => '<img src="' . url('front/img/logo.png') . '">',
+            '{email}' => (string) $setting->admin_email,
+            '{invoiceno}' => $quotationNo,
+            '{date}' => $date,
+            '{orderstatus}' => 'Payment Pending',
+            '{billinginfo}' => $addressHtml('bill'),
+            '{shippinginfo}' => $addressHtml('ship'),
+            '{deliverymethod}' => e($totals['deliverytype']),
+            '{orderdetails}' => $items,
+        ]);
 
-        Customer::where('cust_id', '=', $userid)->update(array('cust_firstname' => $billinginfo['bill_fname'], 'cust_lastname' => $billinginfo['bill_lname'], 'cust_address1' => $billinginfo['bill_ads1'], 'cust_address2' => $billinginfo['bill_ads2'], 'cust_city' => $billinginfo['bill_city'], 'cust_state' => $billinginfo['bill_state'], 'cust_country' => $billinginfo['bill_country'], 'cust_zip' => $billinginfo['bill_zip'], 'cust_phone' => $billinginfo['bill_mobile']));
-
-
-
-        $setting = Settings::where('id', '=', '1')->first();
-        if ($setting) {
-            $companyname = $setting->company_name;
-            $adminemail = $setting->admin_email;
-            $ccemail = $setting->cc_email;
-        }
-
-
-        $billing = '';
-        $billing .= '<p style="margin:0;">' . $billinginfo['bill_fname'] . ' ' . $billinginfo['bill_lname'] . '</p>';
-        $billing .= '<p style="margin:0;">' . $billinginfo['bill_ads1'] . '</p>';
-        $billing .= '<p style="margin:0;">' . $billinginfo['bill_ads2'] . '</p>';
-        $billing .= '<p style="margin:0;">' . $billinginfo['bill_city'] . '</p>';
-        $billing .= '<p style="margin:0;">' . $billinginfo['bill_state'] . ' - ' . $billinginfo['bill_zip'] . '</p>';
-        $billing .= '<p style="margin:0;">' . $billinginfo['bill_country'] . '</p>';
-
-        $shipping = '';
-        $shipping .= '<p style="margin:0;">' . $billinginfo['ship_fname'] . ' ' . $billinginfo['ship_lname'] . '</p>';
-        $shipping .= '<p style="margin:0;">' . $billinginfo['ship_ads1'] . '</p>';
-        $shipping .= '<p style="margin:0;">' . $billinginfo['ship_ads2'] . '</p>';
-        $shipping .= '<p style="margin:0;">' . $billinginfo['ship_city'] . '</p>';
-        $shipping .= '<p style="margin:0;">' . $billinginfo['ship_state'] . ' - ' . $billinginfo['ship_zip'] . '</p>';
-        $shipping .= '<p style="margin:0;">' . $billinginfo['ship_country'] . '</p>';
-
-        $emailtemplate = EmailTemplate::where('template_type', '=', '10')->where('status', '=', '1')->first();
-        if ($emailtemplate) {
-
-
-            if (strlen($orderid) == 3) {
-                $orderid = '0' . $orderid;
-            } elseif (strlen($orderid) == 2) {
-                $orderid = '00' . $orderid;
-            } elseif (strlen($orderid) == 1) {
-                $orderid = '000' . $orderid;
-            }
-            $orderid = 'Q' . date('Ymd') . $orderid;
-
-            $emailsubject = $emailtemplate->subject;
-            $emailcontent = $emailtemplate->content;
-            $logo = url('/') . '/front/img/logo.png';
-            $logo = '<img src="' . $logo . '">';
-            $emailsubject = str_replace('{companyname}', $setting->company_name, $emailsubject);
-            $emailsubject = str_replace('{date}', date("d-M-Y"), $emailsubject);
-            $emailcontent = str_replace('{companyname}', $setting->company_name, $emailcontent);
-            $emailcontent = str_replace('{companyaddress}', nl2br($setting->company_address), $emailcontent);
-            $emailcontent = str_replace('{companyfax}', $setting->company_fax, $emailcontent);
-            $emailcontent = str_replace('{companygstno}', $setting->GST_res_no, $emailcontent);
-            $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-            $emailcontent = str_replace('{email}', $adminemail, $emailcontent);
-            $emailcontent = str_replace('{invoiceno}', $orderid, $emailcontent);
-            $emailcontent = str_replace('{date}', date("d-M-Y"), $emailcontent);
-            $emailcontent = str_replace('{orderstatus}', 'Payment Pending', $emailcontent);
-            $emailcontent = str_replace('{billinginfo}', $billing, $emailcontent);
-            $emailcontent = str_replace('{shippinginfo}', $shipping, $emailcontent);
-            $emailcontent = str_replace('{deliverymethod}', $deliverytype, $emailcontent);
-            $emailcontent = str_replace('{orderdetails}', $itemdetails, $emailcontent);
-
-            $custemail = $billinginfo['bill_email'];
-
-            $headers = 'From: ' . $setting->company_name . ' ' . $setting->admin_email . '' . "\r\n";
-            $headers .= 'Reply-To: ' . $setting->admin_email . "\r\n";
-            $headers .= 'X-Mailer: PHP/' . phpversion();
-            $headers .= "MIME-Version: 1.0\r\n";
-            $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-
-            #@mail($custemail, $emailsubject, $emailcontent, $headers);
-            Mail::to($custemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-
-            //@mail($setting->admin_email, $emailsubject, $emailcontent, $headers);
-        }
-
-        if ($discounttext != '' && $discount != 0) {
-            CouponCodeUsage::insert(array('coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $quotationid));
-        }
-
-        DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-
-        Session::forget('cartdata');
-        Session::forget('deliverymethod');
-        Session::forget('if_unavailable');
-        Session::forget('delivery_instructions');
-
-        Session::forget('billinginfo');
-        Session::forget('paymentmethod');
-        Session::forget('discount');
-        Session::forget('discounttext');
-        Session::forget('couponcode');
-        Session::forget('discounttype');
-
-        return redirect('/invoice/' . $quotationid)->with('success', 'Quotation Successfully Created!');
+        Mail::to($address['bill_email'])->send(new \App\Mail\TemplateMail($subject, $body));
     }
 
     public function old_quotation(Request $request)
@@ -1463,25 +1674,35 @@ class CartController extends Controller
         }
     }
 
+    /** GET /invoice/{orderid}: an order or quotation of the signed-in customer. */
     public function invoice($orderid)
     {
-        if (auth()->check()) {
-            $orders = OrderMaster::where('order_id', '=', $orderid)->first();
-            if ($orders->user_id == auth()->id()) {
-                $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
-                $settings = Settings::where('Id', '=', '1')->first();
-                $bannerads = Bannerads::where('PageId', '=', 'invoice')->where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get();
-                $shipCountryData = Country::where('countrycode', $orders->ship_country)->first();
-                $billCountryData = Country::where('countrycode', $orders->bill_country)->first();
-                return view('public/Cart.invoice', compact('orders', 'orderdetails', 'settings', 'bannerads', 'shipCountryData', 'billCountryData'));
-            } else {
-                $staticpage = PageContent::where('UniqueKey', '=', 'page-not-found')->first();
-                $bannerads = Bannerads::where('ban_status', '=', '1')->where('PageId', '=', 'page-not-found')->orderBy('display_order', 'asc')->get();
-                return view('public.staticpages', compact('staticpage', 'bannerads'));
-            }
-        } else {
-            return redirect('/login');
+        // Only the customer's own orders; a missing or someone else's order is a 404 (not a 500).
+        $orders = OrderMaster::where('order_id', (int) $orderid)->where('user_id', auth()->id())->first();
+
+        if (! $orders) {
+            $staticpage = PageContent::where('UniqueKey', 'page-not-found')->first();
+            $bannerads = Bannerads::where(['ban_status' => 1, 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+            return response()->view('frontend.staticpages', compact('staticpage', 'bannerads'), 404);
         }
+
+        $orderdetails = OrderDetails::where('order_id', $orders->order_id)->get();
+        $settings = Settings::where('Id', 1)->first();
+        $bannerads = Bannerads::where(['PageId' => 'invoice', 'ban_status' => 1])->orderBy('display_order')->get();
+
+        $countryNames = Country::whereIn('countrycode', array_filter([$orders->ship_country, $orders->bill_country]))
+            ->pluck('countryname', 'countrycode');
+        $shipCountryName = $countryNames[$orders->ship_country] ?? $orders->ship_country;
+        $billCountryName = $countryNames[$orders->bill_country] ?? $orders->bill_country;
+
+        $deliveryMethod = (string) ShippingMethods::where('Id', $orders->ship_method)->value('EnName');
+
+        // Same number as the emails: Ymd of the order date + id padded to 4; quotations start with "Q".
+        $isQuotation = $orders->order_type == 2;
+        $orderNumber = ($isQuotation ? 'Q' : '') . $this->orderServices->manipulateOrderNumber($orders->order_id, $orders->created_at);
+
+        return view('frontend.cart.invoice', compact('orders', 'orderdetails', 'settings', 'bannerads',
+            'shipCountryName', 'billCountryName', 'deliveryMethod', 'isQuotation', 'orderNumber'));
     }
 
     public function applycouponcode(Request $request)

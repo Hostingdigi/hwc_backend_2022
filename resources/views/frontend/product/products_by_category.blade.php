@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('content')
 @includeIf('includes.breadcrumb',['grand_parent_name' => $grandparentname, 'grand_parent_url' => $grandparenturl, 
-	'parent_name' => $parentname, 'parent_url' => $parenturl, 'page_title' => $categoryname])
+	'parent_name' => $parentname, 'parent_url' => 'type/'.$parenturl, 'page_title' => $categoryname])
 @php
     $roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
 @endphp
@@ -16,6 +16,7 @@
 			</div>
 			<div class="col-md-9">
 				<div class="product-box">
+					@if($products->isNotEmpty())
 					<div class="cat-box d-flex justify-content-between">
 						<div class="sortby">
 							<span>Sort By</span>
@@ -33,7 +34,6 @@
 								<option value="36" @if($show == 36) selected @endif>36</option>
 							</select>
 						</div>
-						
 						<div class="page" style="display:none;">
 							@if($products->isEmpty())
 							<p>Page 0 of 0</p>
@@ -42,10 +42,6 @@
 							@endif
 						</div>
 					</div>
-					<!-- Tab panes -->
-					@if($products->isEmpty())
-						<div align="center">No Products Found!</div>
-					@endif	
 					<div class="tab-content">
 						<div class="tab-pane fade show active" id="grid" role="tabpanel">
 							<div class="row" id="productslist">	
@@ -53,13 +49,16 @@
 							</div>
 						</div>
 					</div>
-					
 					<div class="pagination-box" style="float:right;">
 						@if($products->total() > 20)
 						<a href="javascript:void(0);" id="loadmore" class="loadmorebtn mx-auto">Load More</a>
 						@endif
 						<input type="hidden" id="pagenum" value="1">
 					</div>
+					@endif
+					@if($products->isEmpty())
+					<div align="center">No Products Found!</div>
+					@endif
 				</div>
 			</div>
 		</div>

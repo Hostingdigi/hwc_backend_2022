@@ -1,17 +1,26 @@
 @extends('layouts.app')
+@push('child-css')
+	<style>
+		form input[type="tel"] {
+    width: 100%;
+    height: 44px;
+    padding-left: 15px;
+    margin-bottom: 35px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: rgb(221, 221, 221);
+    border-image: none;
+}
+		</style>
+@endpush
 @section('content')
-<!-- Header section end -->
-<section id="breadcrumbs" class="breadcrumbs">
-    <div class="container">
-    	<ol>
-        	<li><a href="{{ url('/') }}">Home</a></li>
-		  	<li><a href="{{ url('cart') }}">Cart</a></li>
-		  	<li><div class="pageheading">Checkout</div></li>
-        </ol>
-    </div>
-</section>
+@includeIf('includes.breadcrumb',['parent_name' => 'Cart', 'parent_url' => 'cart', 'page_title' => 'Checkout'])
 @php
 	$roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
+	// Typed values win after a validation error; otherwise $form (saved details or profile).
+	$val = fn (string $key) => old($key, $form[$key] ?? '');
+	$sameAddress = session()->hasOldInput() ? old('shipaddress') !== null : $sameAddress;
+	$billCompany = session()->hasOldInput() ? old('bill_company') !== null : $form['bill_compname'] !== '';
 @endphp
 <!-- Checkout -->
 <section class="checkout">
@@ -19,37 +28,46 @@
 		@csrf
 		<input type="hidden" name="user_id" id="user_id" value="{{ $user->cust_id ?? '' }}">
 		<div class="container">
+			@if($errors->any())
+			<div class="alert alert-danger">
+				<ul class="mb-0">
+					@foreach($errors->all() as $error)
+					<li>{{ $error }}</li>
+					@endforeach
+				</ul>
+			</div>
+			@endif
 			<div class="row">
-				<div class="col-md-7">                        
+				<div class="col-md-7">
 					<h5>Billing Information</h5>
 					<div class="row">
 						<div class="col-md-6">
 							<label>First Name*</label>
-							<input type="text" name="bill_fname" required id="bill_fname" value="{{ $user->cust_firstname ?? '' }}" placeholder="Your first name">
+							<input type="text" name="bill_fname" required id="bill_fname" value="{{ $val('bill_fname') }}" placeholder="Your first name">
 						</div>
 						<div class="col-md-6">
 							<label>Last Name*</label>
-							<input type="text" name="bill_lname" required id="bill_lname" value="{{ $user->cust_lastname ?? '' }}" placeholder="Your last name">
+							<input type="text" name="bill_lname" required id="bill_lname" value="{{ $val('bill_lname') }}" placeholder="Your last name">
 						</div>
 						<div class="col-md-6">
 							<label>Email Address*</label>
-							<input type="text" name="bill_email" required id="bill_email" value="{{ $user->cust_email ?? '' }}" placeholder="Your email address">
+							<input type="email" name="bill_email" required id="bill_email" value="{{ $val('bill_email') }}" placeholder="Your email address">
 						</div>
 						<div class="col-md-6">
 							<label>Phone*</label>
-							<input type="text" name="bill_mobile" required value="{{ $user->cust_phone ?? '' }}" placeholder="Your phone number">
+							<input type="tel" name="bill_mobile" id="bill_mobile" class="digits-only" inputmode="numeric" pattern="[0-9]{6,15}" maxlength="15" title="Numbers only (6 to 15 digits)" required value="{{ preg_replace('/\D/', '', $val('bill_mobile')) }}" placeholder="Your phone number">
 						</div>
 						<div class="col-md-12">
 							<label>Address*</label>
-							<input type="text" name="bill_ads1" required value="{{ $user->cust_address1 ?? '' }}" placeholder="Address line 1">
-							<input type="text" name="bill_ads2" value="{{ $user->cust_address2 ?? '' }}" placeholder="Address line 2">
+							<input type="text" name="bill_ads1" required value="{{ $val('bill_ads1') }}" placeholder="Address line 1">
+							<input type="text" name="bill_ads2" value="{{ $val('bill_ads2') }}" placeholder="Address line 2">
 						</div>
 						<div class="col-md-6 contry">
 							<label>Country*</label>								
 							<select class="country" name="bill_country" id="bill_country" required>
 								<option value="">Select Country</option>
 								@foreach($countries as $country)
-								<option value="{{ $country->countrycode }}" @if($country->countrycode == $countryCode) selected @endif >
+								<option value="{{ $country->countrycode }}" @selected($country->countrycode == $val('bill_country'))>
 									{{ $country->countryname }}
 								</option>
 								@endforeach
@@ -57,77 +75,78 @@
 						</div>
 						<div class="col-md-6">
 							<label>Town/City*</label>
-							<input type="text" name="bill_city" required value="{{ $user->cust_city ?? '' }}" placeholder="Your town or city name">
+							<input type="text" name="bill_city" required value="{{ $val('bill_city') }}" placeholder="Your town or city name">
 						</div>
 						<div class="col-md-6">
 							<label>State/Province*</label>
-							<input type="text" name="bill_state" required value="{{ $user->cust_state ?? '' }}" placeholder="Your state or province">
+							<input type="text" name="bill_state" required value="{{ $val('bill_state') }}" placeholder="Your state or province">
 						</div>
 						<div class="col-md-6">
 							<label>Postal/Zip Code*</label>
-							<input type="text" name="bill_zip" required value="{{ $user->cust_zip ?? '' }}" placeholder="Your postal or zip code">
+							<input type="text" name="bill_zip" id="bill_zip" class="postcode" data-country="bill_country" maxlength="10" required value="{{ $val('bill_zip') }}" placeholder="Your postal or zip code">
 						</div>
 						<div class="col-md-12">
 							<ul class="list-unstyled">                                        
-								<li><input type="checkbox" value="1" id="bill_company" name="bill_company" data-gtm-form-interact-field-id="0"><label for="bill_company">Bill this order to Company</label></li>
+								<li><input type="checkbox" value="1" id="bill_company" name="bill_company" data-gtm-form-interact-field-id="0" @checked($billCompany)><label for="bill_company">Bill this order to Company</label></li>
 							</ul>
 						</div>
-						<div class="col-md-12" style="display:none;" id="cmp_div">
+						<div class="col-md-12" @style(['display:none' => ! $billCompany]) id="cmp_div">
 							<label>Company Name*</label>
-							<input type="text" name="bill_compname" id="bill_compname" value="" placeholder="Company name">
+							<input type="text" name="bill_compname" id="bill_compname" value="{{ $val('bill_compname') }}" placeholder="Company name" @required($billCompany)>
 						</div>
 						<div class="col-md-12">
 							<ul class="list-unstyled">                                        
 								<li>
-									<input type="checkbox" value="1" id="shipaddress" name="shipaddress" checked>
+									<input type="checkbox" value="1" id="shipaddress" name="shipaddress" @checked($sameAddress)>
 									<label for="shipaddress">Ship To Same Address?</label>
 								</li>
 							</ul>
 						</div>
-						<div class="col-md-12" id="showshipaddress" style="display:none;">
+						{{-- Shown and required only when shipping to a different address. --}}
+						<div class="col-md-12" id="showshipaddress" @style(['display:none' => $sameAddress])>
 							<h5>Shipping Information</h5>
 							<div class="row">
 								<div class="col-md-6">
 									<label>First Name*</label>
-									<input type="text" name="ship_fname" id="ship_fname" value="" placeholder="Your first name">
+									<input type="text" name="ship_fname" id="ship_fname" value="{{ $sameAddress ? '' : $val('ship_fname') }}" placeholder="Your first name" @required(! $sameAddress)>
 								</div>
 								<div class="col-md-6">
 									<label>Last Name*</label>
-									<input type="text" name="ship_lname" id="ship_lname" value="" placeholder="Your last name">
+									<input type="text" name="ship_lname" id="ship_lname" value="{{ $sameAddress ? '' : $val('ship_lname') }}" placeholder="Your last name" @required(! $sameAddress)>
 								</div>
 								<div class="col-md-6">
 									<label>Email Address*</label>
-									<input type="text" name="ship_email" id="ship_email" value="" placeholder="Your email address">
+									<input type="email" name="ship_email" id="ship_email" value="{{ $sameAddress ? '' : $val('ship_email') }}" placeholder="Your email address" @required(! $sameAddress)>
 								</div>
 								<div class="col-md-6">
 									<label>Phone*</label>
-									<input type="text" name="ship_mobile" id="ship_mobile" value="" placeholder="Your phone number">
-								</div>									
+									<input type="tel" name="ship_mobile" id="ship_mobile" class="digits-only" inputmode="numeric" pattern="[0-9]{6,15}" maxlength="15" title="Numbers only (6 to 15 digits)" value="{{ $sameAddress ? '' : preg_replace('/\D/', '', $val('ship_mobile')) }}" placeholder="Your phone number" @required(! $sameAddress)>
+								</div>
 								<div class="col-md-12">
 									<label>Address*</label>
-									<input type="text" name="ship_ads1" id="ship_ads1" value="" placeholder="Address line 1">
-									<input type="text" name="ship_ads2" value="" placeholder="Address line 2">
+									<input type="text" name="ship_ads1" id="ship_ads1" value="{{ $sameAddress ? '' : $val('ship_ads1') }}" placeholder="Address line 1" @required(! $sameAddress)>
+									<input type="text" name="ship_ads2" id="ship_ads2" value="{{ $sameAddress ? '' : $val('ship_ads2') }}" placeholder="Address line 2">
 								</div>
 								<div class="col-md-6 contry">
 									<label>Country*</label>
-									<select class="country" name="ship_country" id="ship_country" >
+									<select class="country" name="ship_country" id="ship_country" @required(! $sameAddress)>
 										<option value="">Select Country</option>
 										@foreach($countries as $country)
-										<option value="{{ $country->countrycode }}">{{ $country->countryname }}</option>
+										<option value="{{ $country->countrycode }}" @selected(! $sameAddress && $country->countrycode == $val('ship_country'))>{{ $country->countryname }}</option>
 										@endforeach
 									</select>
 								</div>
 								<div class="col-md-6">
 									<label>Town/City*</label>
-									<input type="text" name="ship_city" id="ship_city" value="" placeholder="Your town or city name">
+									<input type="text" name="ship_city" id="ship_city" value="{{ $sameAddress ? '' : $val('ship_city') }}" placeholder="Your town or city name" @required(! $sameAddress)>
 								</div>
 								<div class="col-md-6">
 									<label>State/Province*</label>
-									<input type="text" name="ship_state" id="ship_state" value="" placeholder="Your state or province">
+									<input type="text" name="ship_state" id="ship_state" value="{{ $sameAddress ? '' : $val('ship_state') }}" placeholder="Your state or province" @required(! $sameAddress)>
 								</div>
 								<div class="col-md-6">
 									<label>Postal/Zip Code*</label>
-									<input type="text" name="ship_zip" id="ship_zip" value="" placeholder="Your postal or zip code">
+									<input type="text" name="ship_zip" id="ship_zip" class="postcode" data-country="ship_country" maxlength="10" value="{{ $sameAddress ? '' : $val('ship_zip') }}" placeholder="Your postal or zip code" @required(! $sameAddress)>
 								</div>
 							</div>
 						</div>
@@ -146,7 +165,7 @@
 
 						<div class="col-md-12 contry">
 							<label>Delivery Notes</label>								
-							<textarea name="delivery_instructions" id="delivery_instructions" value="" placeholder="Delivery Notes" rows="3" style="border-radius:0px"></textarea>
+							<textarea name="delivery_instructions" id="delivery_instructions" placeholder="Delivery Notes" rows="3" style="border-radius:0px">{{ Session::get('delivery_instructions', '') }}</textarea>
 						
 						</div>
 					</div>
@@ -159,37 +178,35 @@
 								<div class="review-box">
 									<ul class="list-unstyled">
 										<li>Product <span>Total</span></li>
-										@if($cartdata)
-											@foreach($cartdata as $cartkey => $cart)
-											<li class="d-flex justify-content-between">
-												<div class="pro">
-													<div class="row">
-													<div class="col-md-3">
-														@if($cart['image'] != '')															
-															<img src="{{ url('/uploads/product/'.$cart['image']) }}" alt="{{ $cart['productName'] }}" width="100%">
-														@else
-															<img src="{{ url('/images/noimage.png') }}" alt="{{ $cart['productName'] }}" width="100%">
-														@endif
-													</div>
-													<div class="col-md-9 no-pm">
-														<p>{{ $cart['productName'] }}</p>
-														<p class="hint">{{ $cart['qty'] }} X S${{ number_format($roundObj->roundDecimal($cart['price']),2) }}</p>
-														@if($cart['productoption'])
-															<p class="hint">Option: {{ $cart['productoption'] }}</p>
-														@endif
-														
-													</div>
+										@foreach($cartdata as $cartkey => $cart)
+										<li class="d-flex justify-content-between">
+											<div class="pro">
+												<div class="row">
+												<div class="col-md-3">
+													@if(trim($cart['image'] ?? '') != '')															
+														<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ url('uploads/product/'.$cart['image']) }}" alt="{{ $cart['productName'] }}" width="100%">
+													@else
+														<img loading="lazy" src="{{ url('images/noimage.png') }}" alt="{{ $cart['productName'] }}" width="100%">
+													@endif
 												</div>
+												<div class="col-md-9 no-pm">
+													<p>{{ $cart['productName'] }}</p>
+													<p class="hint">{{ $cart['qty'] }} X S${{ number_format($roundObj->roundDecimal($cart['price']),2) }}</p>
+													@if($cart['productoption'])
+														<p class="hint">Option: {{ $cart['productoption'] }}</p>
+													@endif
+													
 												</div>
-												<div class="prc">
-													<p>S${{ number_format($roundObj->roundDecimal($cart['total']),2) }}</p>
-												</div>
-											</li>
-											@endforeach
-										@endif
+											</div>
+											</div>
+											<div class="prc">
+												<p>S${{ number_format($roundObj->roundDecimal($cart['total']),2) }}</p>
+											</div>
+										</li>
+										@endforeach
 										
 										<li id="grandtotal">Sub Total 
-										<span>S${{ $subtotal }}</span>
+										<span>S${{ number_format((float) $subtotal, 2) }}</span>
 										    @if(!empty($taxLabelOnly))
                     						<small style="word-break: break-word;"><br>[w/o - {{$taxLabelOnly}}]</small>
                     						@endif
@@ -248,6 +265,48 @@
 	@endsection
 @push('child-scripts')		
 <script type="text/javascript">
+// Phone fields: keep digits only (typing, pasting and autofill).
+document.querySelectorAll('.digits-only').forEach(function(el) {
+	el.addEventListener('input', function() {
+		const digits = this.value.replace(/\D/g, '');
+		if (this.value !== digits) this.value = digits;
+	});
+});
+
+// Postcodes: Singapore (also the default while no country is chosen) needs exactly 6 digits;
+// other countries allow letters, digits, space and hyphen.
+document.querySelectorAll('.postcode').forEach(function(el) {
+	const countrySelect = document.getElementById(el.dataset.country);
+	const isSingapore = () => !countrySelect.value || countrySelect.value === 'SG';
+
+	function cleanValue() {
+		const allowed = isSingapore()
+			? el.value.replace(/\D/g, '').slice(0, 6)
+			: el.value.replace(/[^A-Za-z0-9 \-]/g, '').toUpperCase().slice(0, 10);
+		if (el.value !== allowed) el.value = allowed;
+	}
+
+	function applyCountryRule() {
+		if (isSingapore()) {
+			el.setAttribute('pattern', '[0-9]{6}');
+			el.setAttribute('inputmode', 'numeric');
+			el.setAttribute('maxlength', '6');
+			el.title = 'Singapore postal code: 6 digits';
+		} else {
+			el.setAttribute('pattern', '[A-Za-z0-9][A-Za-z0-9 \\-]{1,8}[A-Za-z0-9]');
+			el.removeAttribute('inputmode');
+			el.setAttribute('maxlength', '10');
+			el.title = 'Letters, numbers, spaces or hyphens (3 to 10 characters)';
+		}
+		cleanValue(); // e.g. letters typed before Singapore was picked
+	}
+
+	el.addEventListener('input', cleanValue);
+	countrySelect.addEventListener('change', applyCountryRule);
+	el.applyCountryRule = applyCountryRule; // for code that sets the country without a change event
+	applyCountryRule();
+});
+
 document.getElementById('bill_company').addEventListener('change', function() {
 	let cmpDiv = document.getElementById('cmp_div');
 	let billCompName = document.getElementById('bill_compname');
@@ -271,6 +330,8 @@ document.getElementById('shipaddress').addEventListener('change', function() {
 			el.removeAttribute('required');
 		});
 		showShipAddress.style.display = 'none';
+		// Shipping goes to the billing address again: list that country's delivery methods.
+		updateShippingMethods(document.getElementById('bill_country').value);
 	} else {
 		shipFields.forEach(function(fieldId) {
 			const el = document.getElementById(fieldId);
@@ -279,6 +340,8 @@ document.getElementById('shipaddress').addEventListener('change', function() {
 		});
 		showShipAddress.style.display = 'block';
 	}
+	// ship_country was reset without a change event: re-apply the postcode rule.
+	document.getElementById('ship_zip').applyCountryRule();
 });
 
 document.getElementById('bill_country').addEventListener('change', function() {

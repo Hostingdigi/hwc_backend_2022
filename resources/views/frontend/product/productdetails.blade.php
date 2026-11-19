@@ -248,15 +248,15 @@
 										<li class="nav-item">
 											<a class="nav-link" data-toggle="tab" href="#tabs-2" role="tab">Specification</a>
 										</li>
+										@if((trim($productdetail->Tds) != '' && file_exists(public_path('/uploads/product/'.$productdetail->Tds))) || 
+											(trim($productdetail->Sds) != '' && file_exists(public_path('/uploads/product/'.$productdetail->Sds))))
 										<li class="nav-item">
 											<a class="nav-link" data-toggle="tab" href="#tabs-3" role="tab">Download</a>
 										</li>
+										@endif
 										<li class="nav-item">
 											<a class="nav-link" data-toggle="tab" href="#tabs-4" role="tab">Enquiry</a>
 										</li>
-										<!--li class="nav-item">
-											<a class="nav-link" data-toggle="tab" href="#rev" role="tab">Reviews @if(count($reviews) > 0) ({{ count($reviews) }}) @endif</a>
-										</li-->
 									</ul>
 									<div class="tab-content">
 										<div class="tab-pane active" id="tabs-1" role="tabpanel">								
@@ -280,10 +280,10 @@
 										</div>
 										<div class="tab-pane" id="tabs-3" role="tabpanel">
 											@if($productdetail->Tds != '' && file_exists(public_path('/uploads/product/'.$productdetail->Tds)))
-												<img src="{{ url('/frontend/images/icon-pdf.jpg') }}"> TDS : <a href="{{ url('/uploads/product/'.$productdetail->Tds) }}" download>{{ $productdetail->EnName }}</a><br><br>
+												<img src="{{ url('frontend/images/icon-pdf.jpg') }}"> TDS : <a href="{{ url('uploads/product/'.$productdetail->Tds) }}" download>{{ $productdetail->EnName }}</a><br><br>
 											@endif
 											@if($productdetail->Sds != '' && file_exists(public_path('/uploads/product/'.$productdetail->Sds)))
-												<img src="{{ url('/frontend/images/icon-pdf.jpg') }}"> SDS : <a href="{{ urldecode(url('/uploads/product/'.$productdetail->Sds)) }}" download>{{ $productdetail->EnName }}</a>
+												<img src="{{ url('frontend/images/icon-pdf.jpg') }}"> SDS : <a href="{{ urldecode(url('uploads/product/'.$productdetail->Sds)) }}" download>{{ $productdetail->EnName }}</a>
 											@endif	
 										</div>
 										<div class="tab-pane" id="tabs-4" role="tabpanel">
@@ -316,79 +316,6 @@
 														</div>
 													</div>
 												</form>
-										</div>
-										<div class="tab-pane" id="rev" role="tabpanel">
-												@foreach($reviews as $review)
-												@php
-													$customername = '';
-													$customer = \App\Models\Customer::where('cust_id', '=', $review->CustomerId)->select('cust_firstname', 'cust_lastname')->first();
-													if($customer) {
-														$customername = $customer->cust_firstname.' '.$customer->cust_lastname;
-													}
-												@endphp
-												<div class="review-box d-flex">
-													<div class="rv-img">
-														<img src="{{ url('frontend/images/general.png') }}" alt="">
-													</div>
-													<div class="rv-content">
-														<h6>{{ $customername }} <span>({{ date('M d, Y', strtotime($review->created_at)) }})</span></h6>
-														<ul class="list-unstyled list-inline">
-															@php 
-																$custrating = 0;
-															@endphp
-															@if((int)$review->rating == 5)
-																<li class="list-inline-item"><i class="fa fa-star"></i></li>
-																<li class="list-inline-item"><i class="fa fa-star"></i></li>
-																<li class="list-inline-item"><i class="fa fa-star"></i></li>
-																<li class="list-inline-item"><i class="fa fa-star"></i></li>
-																<li class="list-inline-item"><i class="fa fa-star"></i></li>
-															@else
-																@php 
-																	$custrating = 5 - (int)$review->rating;
-																@endphp
-																@php
-																	for($x = 0; $x < $review->rating; $x++) {
-																		echo '<li class="list-inline-item"><i class="fa fa-star"></i></li>';
-																	}
-																	if($custrating > 0) {
-																		for($x = 0; $x < $custrating; $x++) {
-																			echo '<li class="list-inline-item"><i class="fa fa-star-o"></i></li>';
-																		}
-																	}
-																@endphp
-															@endif	
-														</ul>
-														<p>{!! $review->comments !!}</p>
-													</div>
-												</div>
-												@endforeach
-											<div class="review-form">
-												<h6>Add Your Review</h6>
-												<div class="alert" id="reviewmsg" style="display:none; font-weight:bold;"></div>
-												<form action="" name="rating_frm">
-													<div class="row">
-														<div class="col-md-12">
-															<div class="star-rating">
-																<label>Your Rating*</label>
-																<span class="fa fa-star-o set-rating" data-rating="1"></span>
-																<span class="fa fa-star-o set-rating" data-rating="2"></span>
-																<span class="fa fa-star-o set-rating" data-rating="3"></span>
-																<span class="fa fa-star-o set-rating" data-rating="4"></span>
-																<span class="fa fa-star-o set-rating" data-rating="5"></span>
-																<input type="hidden" name="rating" id="rating" class="rating-value" value="0">
-																<input type="hidden" name="producid" id="producid" class="rating-value" value="{{ $productdetail->Id }}">
-															</div>
-														</div>
-														
-														<div class="col-md-12">
-															<label>Your Review*</label>
-															<textarea required name="comments" id="comments"></textarea>
-															<input type="hidden" name="custid" id="custid" value="{{ auth()->check() ? auth()->id() : 0 }}">
-															<button type="button" name="submit" id="submitreview">Submit</button>
-														</div>
-													</div>
-												</form>
-											</div>
 										</div>
 									</div>
 								</div>
@@ -674,20 +601,12 @@ document.getElementById('options')?.addEventListener('change', function(){
 	});
 });
 
-function addToCartProduct(productData) {
-	return webApi.post('{{ url("addtocart") }}', productData).done(response => {
-		return response;
-	}).fail(error => {
-		console.log("Error : " + JSON.stringify(error));
-		//window.location.reload();
-	});
-}
 
 // related product add to cart button click event
 document.querySelectorAll('.relatedAddToCart').forEach(function (btn) {
 	btn.addEventListener('click', async function () {
 		let productId = this.dataset.productId;
-		let results = await addToCartProduct({ productId: productId, qty: 1, variantId: 0});
+		let results = await addToCartProduct({ productId: productId, qty: 1, variantId: null});
 		if(results.status){
 			document.getElementById('cartcount').innerText = results.data.cart_items;
 			document.getElementById('mcartcount').innerText = results.data.cart_items;
@@ -710,7 +629,7 @@ document.querySelectorAll('.addToCartBtn').forEach(function (btn) {
 		let redirecturl = '{{ request()->url() }}';
 		let qty = parseInt(document.getElementById('qty').value);
 		let optionsproduct = document.getElementById('optionsproduct').value;
-		let variantId = 0;
+		let variantId = null;
 		let allowSubmit = true;
 		let maxqty = parseInt("{{ $maxqty }}");
 		if(optionsproduct == 'YES') {

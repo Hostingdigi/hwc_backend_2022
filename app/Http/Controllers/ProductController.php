@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class ProductController extends Controller
 {
@@ -114,7 +116,7 @@ class ProductController extends Controller
         $favproducts = getFavProductsIds();
         $adbanners = getBanners('types');
 
-        return view('frontend.products_by_category', compact('products', 'parentname', 'parenturl', 'parentlevel', 'categoryname', 'grandparenturl', 'grandparentname', 'page', 'show', 'sortby', 'urlkey', 'brands', 'bid', 'favproducts', 'producttags', 'adbanners', 'categoryid'));
+        return view('frontend.product.products_by_category', compact('products', 'parentname', 'parenturl', 'parentlevel', 'categoryname', 'grandparenturl', 'grandparentname', 'page', 'show', 'sortby', 'urlkey', 'brands', 'bid', 'favproducts', 'producttags', 'adbanners', 'categoryid'));
     }
 
     public function types($category, Request $request)
@@ -332,11 +334,13 @@ class ProductController extends Controller
         $favproducts = getFavProductsIds();
         $adbanners = Bannerads::where('PageId', '=', 'brands')->where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get();
 
-        return view('frontend.product.branditems', compact('products', 'categories', 'brand', 'sortby', 'show', 'page', 'catid', 'bid', 'favproducts', 'adbanners', 'producttags'));
+        return view('frontend.product.branditems', compact('products', 'branddata', 'categories', 'brand', 'sortby', 'show', 'page', 'catid', 'bid', 'favproducts', 'adbanners', 'producttags'));
     }
 
     public function productDetails(Request $request, $productKey)
     {
+        print_r(session()->all());
+
         $productdetail = HWCModel\Product::where(['UniqueKey' => $productKey, 'ProdStatus' => 1])->first();
 
 		if(empty($productKey) || !$productdetail){
@@ -448,7 +452,7 @@ class ProductController extends Controller
             }
         }
 
-        $producttags = Product::where(['isPromotion' => 1, 'ProdStatus' => 1])
+        $producttags = HWCModel\Product::where(['isPromotion' => 1, 'ProdStatus' => 1])
             ->whereNotNull('ProdTags')
             ->where('ProdTags', '<>', '')
             ->when($join, fn($q) => $q->whereRaw($join))
@@ -467,7 +471,7 @@ class ProductController extends Controller
         return view('frontend.product.promotions', compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'favproducts', 'producttags', 'adbanners'));
     }
 
-    public function newarrivals(Request $request)
+    public function newArrivals(Request $request)
     {
         $page = $request->input('page',1);
         $show = $request->input('show',(app()->environment('local') ? 20 : 60));
@@ -528,8 +532,8 @@ class ProductController extends Controller
             ->orderBy('ProdTags')
             ->pluck('ProdTags');
 
-        $products = HWCModel\Product:://select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
-            where('ProdStatus', 1)
+        $products = HWCModel\Product::select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
+            ->where('ProdStatus', 1)
             ->when($join, fn($q) => $q->where('isPromotion', 1)->whereRaw($join))
             ->orderByDesc($sortby)->paginate($show);
 
@@ -774,7 +778,7 @@ class ProductController extends Controller
             }
 
             $prod = new Product();
-            $catids = $prod->getcategories($searchkey, 0);
+            $catids = $prod->getcategories($search, 0);
 
             if ($catids) {
                 $categories = Category::where('TypeStatus', '=', '1')->whereIn('TypeId', $catids)->orderBy('DisplayOrder', 'asc')->get();
@@ -811,11 +815,11 @@ class ProductController extends Controller
             if ($join) {
                 $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')->whereRaw($join)->orderBy($sortby, 'desc')->paginate($show);
 
-                $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')->whereRaw($join)->select('ProdTags')->orderBy($sortby, 'asc')->groupBy('ProdTags')->get();
+                $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')->whereRaw($join)->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();
             } else {
                 $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')->orderBy($sortby, 'desc')->paginate($show);
 
-                $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')->select('ProdTags')->orderBy($sortby, 'asc')->groupBy('ProdTags')->get();
+                $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();
             }
 
             $favproducts = getFavProductsIds();
@@ -891,47 +895,56 @@ class ProductController extends Controller
     }
 
     public function submitqa(Request $request)
-    {
-        $name = $request->name;
-        $email = $request->email;
-        $question = $request->question;
-        $productcode = $request->productcode;
-        $productname = $request->productname;
+	{
+		$name = $request->name;
+		$email = $request->email;
+		$question = $request->question;
+		$productcode = $request->productcode;
+		$productname = $request->productname;
+		
+		$settings = Settings::find(1);
+		$adminemail = $settings->admin_email;
+		$companyname = $settings->company_name;
+		$ccemail = $settings->cc_email;
+		
+		$logo = '<img src="'.url('frontend/images/logo.png').'">';
+		
+		$emailsubject = $emailcontent = '';
+		$emailtemplate = HWCModel\EmailTemplate::where(['template_type' => 15, 'status' => 1])->first();
+		
+		if($emailtemplate)
+		{
+			$emailsubject = $emailtemplate->subject;
+			$emailcontent = $emailtemplate->content;
+			
+			$emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
+			$emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
+			$emailcontent = str_replace('{logo}', $logo, $emailcontent);
+			$emailcontent = str_replace('{name}', $name, $emailcontent);
+			$emailcontent = str_replace('{email}', $email, $emailcontent);			
+			$emailcontent = str_replace('{question}', $question, $emailcontent);
+			$emailcontent = str_replace('{productname}', $productname, $emailcontent);
+			$emailcontent = str_replace('{productcode}', $productcode, $emailcontent);
+			
+            try{
+                Mail::send([],[], function($message) use ($adminemail, $ccemail, $emailsubject, $emailcontent) {
+                    $message->to($adminemail)
+                            ->cc($ccemail)
+                            ->subject($emailsubject)
+                            ->from(env('MAIL_USERNAME'), env('APP_NAME'))
+                            ->setBody($emailcontent, 'text/html');
+                });
+                // Mail::to($adminemail)->cc($ccemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
+            }catch(Throwable $e){
+                Log::info('Enquiry email failed.');
+                Log::error($e->getMessage());
+            }
+		}
 
-        $settings = Settings::where('id', '=', '1')->first();
-        $adminemail = $settings->admin_email;
-        $companyname = $settings->company_name;
-        $ccemail = $settings->cc_email;
-
-        $logo = url('/') . '/img/logo.png';
-        $logo = '<img src="' . $logo . '">';
-
-        $emailsubject = $emailcontent = '';
-        $emailtemplate = EmailTemplate::where('template_type', '=', '15')->where('status', '=', '1')->first();
-        if ($emailtemplate) {
-            $emailsubject = $emailtemplate->subject;
-            $emailcontent = $emailtemplate->content;
-
-            $emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
-            $emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
-            $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-            $emailcontent = str_replace('{name}', $name, $emailcontent);
-            $emailcontent = str_replace('{email}', $email, $emailcontent);
-            $emailcontent = str_replace('{question}', $question, $emailcontent);
-            $emailcontent = str_replace('{productname}', $productname, $emailcontent);
-            $emailcontent = str_replace('{productcode}', $productcode, $emailcontent);
-
-            $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-            $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-            $headers .= 'X-Mailer: PHP/' . phpversion();
-            $headers .= "MIME-Version: 1.0\r\n";
-            $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-            //@mail('balamurugan.sk@gmail.com', $emailsubject, $emailcontent, $headers);
-            #@mail($adminemail, $emailsubject, $emailcontent, $headers);
-            #@mail($ccemail, $emailsubject, $emailcontent, $headers);
-            Mail::to($adminemail)->cc($ccemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-        }
-        echo 'Success';
-    }
-
+		return response()->json([
+			'status' => true,
+			'message' => null,
+			'data' => null
+		]);
+	}
 }

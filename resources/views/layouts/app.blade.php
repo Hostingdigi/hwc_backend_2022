@@ -211,7 +211,14 @@
                 navbar.classList.remove("sticky");
             }
             }
-            
+            function addToCartProduct(productData) {
+                return webApi.post('{{ url("addtocart") }}', productData).done(response => {
+                    return response;
+                }).fail(error => {
+                    console.log("Error : " + JSON.stringify(error));
+                    //window.location.reload();
+                });
+            }
             </script>
 	    @stack('child-scripts')
 	</body>

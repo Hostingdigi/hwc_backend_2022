@@ -18,24 +18,8 @@
 				<div class="col-xl-2 col-lg-5 pr-0 usAdj">
 					<div class="user-panel">
 						<div class="topicons">
-							@php
-								$cartitemcount = 0;
-							@endphp
-							@if(Session::has('cartdata'))		
-								@php 
-									$sessid = $cartitems = '';
-									$sessid = Session::get('_token'); 
-									$cartitems = Session::get('cartdata');
-									if(count($cartitems)) {
-										$cartitemcount = count($cartitems[$sessid]);
-									}
-									
-								@endphp									
-							@endif
-							
-							<span class="badge badge-pill black" id="cartcount">@if($cartitemcount > 0){{ $cartitemcount }}@endif</span>
-							
-							<a href="{{ url('/cart') }}"><i class="fa fa-shopping-cart shopppingcartIcon" aria-hidden="true" ></i></a>
+							<span class="badge badge-pill black" id="cartcount">@if($topBar['cart_count'] > 0){{ $topBar['cart_count'] }}@endif</span>
+							<a href="{{ url('cart') }}"><i class="fa fa-shopping-cart shopppingcartIcon" aria-hidden="true" ></i></a>
 						</div>
 						<div class="topicons">
 							<a href="{{ url(auth()->check() ? 'favouriteproducts' : 'login') }}">
@@ -57,22 +41,7 @@
 					<div class="col-xl-2 col-lg-5 pr-0 usAdj-hide">
 					<div class="user-panel">
 						<div class="topicons">
-							@php
-								$cartitemcount = 0;
-							@endphp
-							@if(Session::has('cartdata'))		
-								@php 
-									$sessid = $cartitems = '';
-									$sessid = Session::get('_token'); 
-									$cartitems = Session::get('cartdata');
-									if(count($cartitems)) {
-										$cartitemcount = count($cartitems[$sessid]);
-									}
-									
-								@endphp									
-							@endif
-							
-							<span class="badge badge-pill mobile black" id="mcartcount">{{ $cartitemcount }}</span>
+							<span class="badge badge-pill mobile black" id="mcartcount">@if($topBar['cart_count'] > 0){{ $topBar['cart_count'] }}@endif</span>
 							<a href="{{ url('/cart') }}"><i class="fa fa-shopping-cart shopppingcartIcon" aria-hidden="true" ></i></a>
 						</div>
 						<div class="topicons">

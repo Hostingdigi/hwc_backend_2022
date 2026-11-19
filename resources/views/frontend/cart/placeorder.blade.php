@@ -26,24 +26,31 @@
 						@endif
 						<div class="pay-box">
 							<ul class="list-unstyled">
-							@foreach($paymentmethods as $paymentmethod)
+							@forelse($paymentmethods as $paymentmethod)
 							<li>
-								<input type="radio" id="paymethod{{ $paymentmethod->Id }}" name="paymentmethod" value="{{ $paymentmethod->Id }}" >
-								<label for="paymethod{{ $paymentmethod->Id }}"><span><i class="fa fa-circle"></i></span><img style="height:22px; margin:5px 0px 10px;" src="{{ url('uploads/images/'.$paymentmethod->payment_logo) }}" /></label>
+								<input type="radio" id="paymethod{{ $paymentmethod->Id }}" name="paymentmethod" value="{{ $paymentmethod->Id }}" @checked(session('paymentmethod') == $paymentmethod->Id)>
+								<label for="paymethod{{ $paymentmethod->Id }}"><span><i class="fa fa-circle"></i></span>
+									<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" style="height:22px; margin:5px 0px 10px;" src="{{ url('uploads/images/'.$paymentmethod->payment_logo) }}" alt="{{ $paymentmethod->payment_name }}" title="{{ $paymentmethod->payment_name }}" />
+								</label>
 							</li>
-							@endforeach
+							@empty
+							<li>No payment methods are available right now. Please contact us to complete your order.</li>
+							@endforelse
 							</ul>
 							<span id="paymenterror" style="display:none; color:red;">Select Payment Method!</span>
 						</div>
 					</div>				
 					
 					<div class="row">
+						@if($paymentmethods->isNotEmpty())
 						<div class="col-md-6 col-sm-12">
 							<button type="submit" name="button" class="ord-btn">Place Order</button>
 						</div>
+						@endif
 						<div class="col-md-6 col-sm-12">
 							@if($ordertype == 1)
-							<button type="button" name="button" class="ord-btn" onclick="window.location='quotation';">Convert to Quotation</button>
+							{{-- Submits #quotationfrm (below, outside the payment form), so no payment method is needed. --}}
+							<button type="submit" form="quotationfrm" class="ord-btn">Convert to Quotation</button>
 							@endif
 						</div>
 					</div>
@@ -64,9 +71,9 @@
 												<div class="row">
 													<div class="col-md-3">
 														@if($cart['image'] != '')															
-															<img src="{{ url('/uploads/product/'.$cart['image']) }}" alt="{{ $cart['productName'] }}" width="100%">
+															<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ url('/uploads/product/'.$cart['image']) }}" alt="{{ $cart['productName'] }}" width="100%">
 														@else
-															<img src="{{ url('/images/noimage.png') }}" alt="{{ $cart['productName'] }}" width="100%">
+															<img loading="lazy" src="{{ config('shop.fallback_img') }}" alt="{{ $cart['productName'] }}" width="100%">
 														@endif
 													</div>
 													<div class="col-md-9 no-pm">
@@ -75,8 +82,6 @@
 														@if($cart['productoption'])
 															<p class="hint">Option: {{ $cart['productoption'] }}</p>
 														@endif
-													
-														
 													</div>
 												</div>
 											</div>
@@ -96,16 +101,14 @@
 										<li class="subtot" style="border-top: 1px solid #e5e5e5; padding-top:12px;">Shipping ({{ $deliverytype }}) <span>S${{ number_format(str_replace(',','',$deliverycost), 2) }}</span></li>
 
 										@if($fuelcharges >0)
-											<li>{{env('FUEL_SUBCHARGE')}}% Fuel Surcharges<span>S${{ number_format(str_replace(',','',$fuelcharges), 2) }}</span></li>
+											<li>{{ rtrim(rtrim(number_format((float) $fuelchargePercentage, 2), '0'), '.') }}% Fuel Surcharges<span>S${{ number_format(str_replace(',','',$fuelcharges), 2) }}</span></li>
 										@endif
 										@if($handlingfee >0)
 											<li>Handling Fee<span>S${{ number_format(str_replace(',','',$handlingfee), 2) }}</span></li>
 										@endif
-
 										<li>Packaging Fee <span>S${{ number_format($packingfee,2) }}</span></li>
 										@if($discount != 0 && $discounttext != '')<li id="dis">Discount({{ $discounttext }})<span>S${{ number_format(str_replace(',','',$discount), 2) }}</span></li>@endif
 										<li style="font-size: 29px;font-weight: bolder;">Grand Total <span>S${{ number_format(str_replace(',','',$grandtotal),2) }}</span></li>
-
 									</ul>
 								</div>
 							</div>
@@ -115,6 +118,11 @@
 			</div>
 		</div>
 	</form>
+	@if($ordertype == 1)
+	<form action="{{ url('quotation') }}" method="post" id="quotationfrm" onsubmit="return convertToQuotation(this);">
+		@csrf
+	</form>
+	@endif
 </section>
 <!-- End Checkout -->
 @endsection
@@ -130,6 +138,13 @@ function placeordervalidate() {
 
 	document.getElementById('paymenterror').style.display = allowsubmit ? 'none' : 'block';
 	if(allowsubmit == 0) return false;
+}
+
+function convertToQuotation(form) {
+	if (!confirm('Convert this cart to a quotation? Your cart will be emptied and the quotation emailed to you.')) return false;
+	// Block double clicks from creating two quotations.
+	document.querySelectorAll('button[form="quotationfrm"]').forEach(function(btn) { btn.disabled = true; });
+	return true;
 }
 </script>
 @endpush

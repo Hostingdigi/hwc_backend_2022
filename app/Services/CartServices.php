@@ -9,99 +9,224 @@ use App\Models\PaymentSettings;
 use App\Models\ShippingMethods;
 use App\Models\InternationalShipping;
 use App\Models\LocalShipping;
-use App\Models\CategoryShippingCharge;
+use App\Models as HWCModel;
+use Illuminate\Support\Facades\Auth;
+use App\Models\CartDetail;
 use App\Models\Product;
-use App\Models\Category;
-use Illuminate\Support\Facades\Session;
 
 class CartServices
 {
     public function cartItems($countryCode = null)
     {
         $allowCust = 0;
-        if (auth()->check()){
-            if(empty($countryCode)){
-                $allowCust = 1;
-            }/*else if(!Session::has('billinginfo')){
-                $allowCust = 1;
-            }*/
+        if (Auth::check()) if(empty($countryCode)) $allowCust = 1;
+
+		$billinginfo = session()->get('billinginfo',[]);
+        $countryCode = $countryCode ?? 'SG';
+        $countryCode = $billinginfo['ship_country'] ?? $countryCode;
+        $countryId = 189;
+        $authUser = auth()->user();
+
+        if(auth()->check()) {
+            if(!empty($authUser->cust_country))
+            {
+                $countryId = $authUser->cust_country;
+                $countryCode = Country::where('countryid', $countryId)->value('countrycode') ?? $countryCode;
+            }
         }
-        
-        $custToken = Session::get('_token');
+
         $taxvals = [];
-        $subTotal = 0;
         $cartData = [
-            'countryCode' => !empty($countryCode) ? $countryCode : 'SG',
-            'countryId' => 189,
+            'countryCode' => $countryCode,
+            'countryId' => $countryId,
             'cartItems' => [],
             'subTotal' => 0,
-            'taxDetails' => null,
-            'discountDetails' => null,
-            'deliveryDetails' => null,
-            'grandTotal' => 0,
+            'taxDetails' => [],
+            'discountDetails' => [],
+            'deliveryDetails' => [],
+            'grandTotal' => 0
         ];
+
         $cart = new Cart();
+        $price = new \App\Models\Price();					
 
-        $settings = PaymentSettings::where('Id', '1')->select('min_package_fee')->first();
-        $packingFee = $cartData['countryCode'] != 'SG' ? $settings->min_package_fee : 0;
+        $minimumPackageFee = PaymentSettings::where('Id', 1)->select('min_package_fee')->value('min_package_fee');
+        $packingFee = $cartData['countryCode'] != 'SG' ? ($minimumPackageFee ?? 0) : 0;
 
-        if (auth()->check() && $allowCust) {
-            $customer = auth()->user();
-            
-            if (!empty($customer->cust_country)) {
+        // For country code assign
+        if (Auth::check() && $allowCust)
+        {
+            if (!empty($authUser->cust_country)) {
                 
-                $countryCodeCheck = (int) $customer->cust_country;
-                $countryCodeConditions = $countryCodeCheck ? [['countryid', '=', $customer->cust_country]] :
-                [['countrycode', '=', $customer->cust_country]];
-                $countrydata = Country::select('countrycode')->where($countryCodeConditions)->first();
+                $countryCodeCheck = (int) $authUser->cust_country;
+                $countryCodeConditions = $countryCodeCheck ? ['countryid' => $authUser->cust_country] :
+                    ['countrycode' => $authUser->cust_country];
+                $countrydata = Country::select(['countrycode','countryid'])->where($countryCodeConditions)->first();
                 if ($countrydata) {
-                    
                     $cartData['countryCode'] = $countrydata->countrycode;
                     $cartData['countryId'] = $countrydata->countryid;
                 }
             }
-
         }
 
         $cartData['deliveryDetails'] = $this->deliveryDetails();
         $deliveryTotal = $boxFees = $totalWeight = 0;
-        $cartData['cartItems'] = Session::has('cartdata') ? Session::get('cartdata')[$custToken] : [];
 
-        foreach ($cartData['cartItems'] as $key => $val) {
-            $subTotal += $val['total'];
-        }
-
-        //Apply default shipping charges by category
-        $defaultDeliveryCharges = [];
-        $tempDeliveryMethodID = $cartData['deliveryDetails']['deliverymethod'];
-        if(!in_array($tempDeliveryMethodID,[1,3,10]))
+        if(Auth::check())
         {
-            foreach ($cartData['cartItems'] as $key => $val) {
-                $product = Product::where('Id',$val['productId'])->first();
-                if($product){
-                    $category = Category::where('TypeId',$product->Types)->first();
-                    if($category){
-                        $existsCategoryShippingCharge = CategoryShippingCharge::where('status',1)
-                            ->whereRaw('FIND_IN_SET(?, category_ids)', [$product->Types])
-                            ->first();
-                        if($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id,$defaultDeliveryCharges)) 
-                            $defaultDeliveryCharges[] = $existsCategoryShippingCharge->id;
-                    }
-                }
-            }
+            $cartItems = CartDetail::where('user_id', $authUser->cust_id)->get()
+                ->map(fn($item) => [
+                    'row_key' => $item->detail_id,
+                    'productId' => $item->prod_id,
+                    'productName' => null,
+                    'qty' => $item->prod_quantity,
+                    'price' => 0,
+                    'total' => 0,
+                    'image' => null,
+                    'productoption' => null,
+                    'option_id' => $item->prod_option_id,
+                    'weight' => 0,
+                    'productWeight' => 0,
+                    'productcode' => null,
+                    'color' => null,
+                    'size' => null,
+                    'shippingbox' => null
+                ])->toArray();
+            
+            // foreach($cartdetails as $cartItem)
+            // {
+            //     $product = $cartItem->product()->where('ProdStatus',1)->first();
+                
+            //     if(!$product || empty($product->Quantity)){
+            //         CartDetail::where('detail_id', $cartItem->detail_id)->delete();
+            //         continue;
+            //     }
+
+            //     $productId = $cartItem->prod_id;
+            //     $productQty = $cartItem->prod_quantity;
+            //     $variantName = null;
+            //     $productPrice =  $price->getDiscountPrice($productId);
+            //     $shippingBox = $product->ShippingBox;
+            //     $productWeight = $product->Weight;
+            //     $optionId = $cartItem->prod_option_id;
+            //     $optionPrice = 0;
+
+            //     if(!empty($optionId)) {
+            //         $options = $product->variants()->where('Id', $optionId)->first();
+            //         $optionPrice = $price->getOptionPrice($productId, $optionId);
+            //         $variantName = $options->Title;
+            //         $shippingBox = $options->ShippingBox;
+            //         $productWeight = $options->Weight;
+            //     }
+                
+            //     $productPrice = $productPrice + $optionPrice;
+                
+            //     $totalPrice = $productQty * $productPrice;
+            //     $cartItems[] = [
+            //         'row_key' => $cartItem->detail_id,
+            //         'productId' => $productId,
+            //         'productName' => $product->EnName,
+            //         'qty' => $productQty,
+            //         'price' => $productPrice,
+            //         'total' => $totalPrice,
+            //         'image' => $product->Image,
+            //         'productoption' => $variantName,
+            //         'option_id' => $optionId,
+            //         'weight' => $productWeight,
+            //         'productWeight' => $productWeight,
+            //         'productcode' => $product->Code,
+            //         'color' => $product->Color,
+            //         'size' => $product->Size,
+            //         'shippingbox' => $shippingBox
+            //     ];
+            // }
+
+        }else{
+            $cartItems = $cartData['cartItems'] = session()->get('cartdata',[]);
         }
+
+        // update cart items with latest product details and price
+        foreach($cartItems as $ik => $item)
+        {
+            $productId = $item['productId'];
+            $product = Product::where(['ProdStatus' => 1, 'Id' => $productId])->first();
+
+            if(!$product || empty($product->Quantity)){
+                unset($cartItems[$ik]);
+                if($authUser) CartDetail::where('detail_id', $item['row_key'])->delete();
+                continue;
+            }
+
+            $productQty = $item['qty'];
+            $variantName = null;
+            $productPrice =  $price->getDiscountPrice($productId);
+            $shippingBox = $product->ShippingBox;
+            $productWeight = $product->Weight ?? 0;
+            $optionId = $item['option_id'];
+            $optionPrice = 0;
+
+            if(!empty($optionId))
+            {
+                $options = $product->variants()->where('Id', $optionId)->first();
+                if(!$options)
+                {
+                    unset($cartItems[$ik]);
+                    if($authUser) CartDetail::where('detail_id', $item['row_key'])->delete();
+                    continue;
+                }
+
+                $optionPrice = $price->getOptionPrice($productId, $optionId);
+                $variantName = $options->Title;
+                $productWeight = $options->Weight ?? 0;
+                $shippingBox = $options->ShippingBox;
+            }
+            
+            // $productprice = $roundObj->roundDecimal($productprice + $optionprice);
+            $productPrice = ($productPrice + $optionPrice);
+
+            $cartItems[$ik] = array_merge($item, [
+                'productName' => $product->EnName,
+                'price' => $productPrice,
+                'total' => $productPrice * $productQty,
+                'image' => $product->Image,
+                'productoption' => $variantName,
+                'weight' => $productWeight,
+                'productWeight' => $productWeight,
+                'productcode' => $product->Code,
+                'color' => $product->Color,
+                'size' => $product->Size,
+                'shippingbox' => $shippingBox
+            ]);
+        }
+
+        $cartItemsUpdatedKeys = array_values($cartItems);
+
+        if(!$authUser){
+            if(empty($cartItemsUpdatedKeys)){
+                session()->forget('cartdata');
+            }else{
+                session()->put('cartdata',$cartItemsUpdatedKeys);
+            }
+        }else{
+            session()->forget('cartdata');
+        }
+
+        $cartData['cartItems'] = $cartItemsUpdatedKeys;
+
+        $subTotal = array_sum(array_column($cartData['cartItems'], 'total'));
 
         //Exclude default tax amount
-        $countryDetails = Country::where('countrycode', $cartData['countryCode'])->first();
-        $taxAmount = round((($subTotal * $countryDetails->taxpercentage) / (100 + $countryDetails->taxpercentage)), 2);
-        $subTotal = round($subTotal - $taxAmount, 2);
+        if($taxPercentage = Country::where('countrycode', $cartData['countryCode'])->value('taxpercentage'))
+        {
+            $taxAmount = round(($subTotal * $taxPercentage) / (100 + $taxPercentage), 2);
+            $subTotal = round($subTotal - $taxAmount, 2);
+        }
 
         $cartData['subTotal'] = $subTotal;
         $cartData['taxDetails'] = $this->getTax($subTotal, $cartData['countryCode']);
-        //$subTotal = $cartData['subTotal'] = round(($subTotal - $cartData['taxDetails']['taxTotal']), 2);
         $shippingbox = '';
         $quantity= 0 ;
-        foreach ($cartData['cartItems'] as $key => $val) {
+        foreach ($cartData['cartItems'] as $val) {
 
             $totalWeight += $val['weight'];
             $quantity = $val['qty'];
@@ -110,25 +235,20 @@ class CartServices
                 (!empty($cartData['deliveryDetails']['deliverymethod']) ? $cartData['deliveryDetails']['deliverymethod'] : 0), $shippingbox, $quantity);
         }
 
-        if (!empty($cartData['deliveryDetails']['deliverymethod'])) {
-            $deliveryTotal = $this->getShippingCost($cartData['countryCode'], $cartData['deliveryDetails']['deliverymethod'], $shippingbox, $quantity, $subTotal, $cartData['taxDetails']['taxTotal'], $totalWeight);
-            // $deliveryTotal = $cart->shippingCost($cartData['countryCode'], $cartData['deliveryDetails']['deliverymethod'], $shippingbox, $quantity, $subTotal, $cartData['taxDetails']['taxTotal'], $totalWeight);
-        }
+        if (!empty($cartData['deliveryDetails']['deliverymethod'])) $deliveryTotal = $this->getShippingCost($cartData['countryCode'], $cartData['deliveryDetails']['deliverymethod'], 
+            $shippingbox, $quantity, $subTotal, $cartData['taxDetails']['taxTotal'], $totalWeight);
+
         $packingFee += $boxFees;
         $packingFee = round($packingFee, 2);
 
-        if(!empty($defaultDeliveryCharges)) $deliveryTotal = CategoryShippingCharge::where('status',1)
-            ->whereIn('id',$defaultDeliveryCharges)->sum('amount');
-
         $cartData['deliveryDetails']['deliveryTotal'] = $deliveryTotal;
-        $cartData['fuelcharges'] = $this->getFuelCharges($deliveryTotal, $cartData['countryCode']);
+        $cartData['fuelcharges'] = $cartData['countryCode'] == 'SG' ? 0 : $this->getFuelCharges($deliveryTotal);
         $cartData['handlingfee'] = $this->getHandlingFee($totalWeight, $cartData['countryCode']);
         $cartData['packingFees'] = $packingFee;
-        $cartData['discountDetails'] = $this->getDiscount($subTotal, $cartData['taxDetails']['taxTotal'], $deliveryTotal, $packingFee);
+        $cartData['discountDetails'] = $this->getDiscount(array_sum([$subTotal, $cartData['taxDetails']['taxTotal'], $deliveryTotal, $packingFee]));
         $cartData['grandTotal'] = $this->getGrandTotal($subTotal, $cartData['taxDetails']['taxTotal'], $deliveryTotal, $packingFee, $cartData['discountDetails']['discountTotal'], $cartData['fuelcharges'],$cartData['handlingfee']);
-        
-        return $cartData;
 
+        return $cartData;
     }
 
     public function deliveryDetails()
@@ -136,10 +256,10 @@ class CartServices
         $deliveryTotal = $deliverymethod = 0;
         $deliverytype = '';
 
-        if (Session::has('deliverymethod')) {
-            $deliverydata = ShippingMethods::where('Id', Session::get('deliverymethod'))->first();
-            $deliverytype = $deliverydata->EnName;
-            $deliverymethod = Session::get('deliverymethod');
+        if (session()->has('deliverymethod')) {
+            $deliveryMothodName = ShippingMethods::where('Id', session()->get('deliverymethod'))->value('EnName');
+            $deliverytype = $deliveryMothodName ?? '';
+            $deliverymethod = session()->get('deliverymethod');
         }
 
         return [
@@ -149,26 +269,17 @@ class CartServices
         ];
     }
 
-    public function getDiscount($subTotal = 0, $taxTotal = 0, $shippingcost = 0, $packingfee = 0)
+    public function getDiscount($amount)
     {
-        $discounttype = $disamount = 0;
-        $discountTitle = '';
-        if (Session::has('couponcode')) {
-            $discounttype = Session::get('discounttype');
-            $disamount = Session::get('discount');
-            $discountTitle = Session::get('discounttext');
-            $tmptotal = $subTotal + $taxTotal + $shippingcost + $packingfee;
-            if ($discounttype == 1) {
-                $disamount = ($tmptotal * $disamount) / 100;
-            } elseif ($discounttype == 2) {
-                //$disamount = $tmptotal - $disamount;
-                $disamount = $disamount;
-            }
-        }
+        $discountType = session()->get('discounttype', 0);
+        $discountAmount = session()->get('discount', 0);
+
+        if ($discountType == 1) $discountAmount = ($amount * $discountAmount) / 100;
+        if ($discountType == 2) $discountAmount = $discountAmount;
 
         return [
-            'title' => $discountTitle,
-            'discountTotal' => round($disamount, 2),
+            'title' => session()->get('discounttext', ''),
+            'discountTotal' => round($discountAmount, 2),
         ];
     }
 
@@ -182,9 +293,8 @@ class CartServices
 
     public function getTax($subTotal = 0, $countryCode = '')
     {
-
         $countryDetails = Country::where('countrycode', $countryCode)->first();
-        $taxPercentage = Session::has('punchout') ? 0 : $countryDetails->taxpercentage;
+        $taxPercentage = $countryDetails->taxpercentage;
         $taxLabelOnly = !empty($countryDetails->taxtitle) ? $countryDetails->taxtitle : 'Tax';
 
         return [
@@ -195,33 +305,16 @@ class CartServices
         ];
     }
 
-    public function getFuelCharges($shipping_charges = 0, $countrycode = '')
+    public function getFuelCharges($shipping_charges = 0)
     {
-       
         $subtotal_with_tax = $shipping_charges;
-
-        if ($countrycode == 'SG') {
-            $fuelcharges = 0;
-        }
-        else{
-            $settings = PaymentSettings::where('Id', '1')->select('fuelcharge_percentage')->first();
-
-            $fuelcharges = ($subtotal_with_tax /100) * $settings->fuelcharge_percentage;
-        }
-        return $fuelcharges;
+        $settings = PaymentSettings::where('Id', 1)->select('fuelcharge_percentage')->first();
+        return ($subtotal_with_tax /100) * ($settings->fuelcharge_percentage ?? 0);
     }
 
     public function getHandlingFee($total_weight = 0, $countrycode = '')
     {
-       
-        if ($countrycode == 'SG') {
-            $handlingfee = 0;
-        }
-        else{
-            $handlingfee = $total_weight * config('shop.handling_per_kg');
-        }
-        
-        return $handlingfee;
+        return $countrycode == 'SG' ? 0 : $total_weight * env('HANDLING_PER', 0);
     }
 
     public function getShippingCost($countrycode = '', $deliverymethod = 0, $shippingbox = '', $quantity = 1, $subtotal = 0, $gst = 0, $totalweight = 0)
@@ -232,10 +325,9 @@ class CartServices
         $countryid = $countrydata ? $countrydata->countryid : 0;
         $freeshippingcost = $subtotal + $gst;
 
-        if ($countrycode == 'SG') {
-
-
-            $zones = LocalShipping::where('Status', 1)->orderBy('DisplayOrder', 'asc')->first();
+        if ($countrycode == 'SG')
+        {
+            $zones = LocalShipping::where('Status', 1)->orderBy('DisplayOrder')->first();
             $shippingmethods = ShippingMethods::where('Id', $deliverymethod)->first();
 
             if (($freeshippingcost >= $zones->FreeShipCost || ($shippingmethods->shipping_type == 0 && strpos($shippingmethods->EnName, 'Ninja Van Delivery') === false))) {
@@ -256,7 +348,8 @@ class CartServices
         } else {
 
             $weight = $totalweight;
-            $zones = \App\Services\ShippingZones::forCountryId($countryid);
+            $zones = InternationalShipping::where('Status', 1)
+                ->whereRaw("concat(',',CountriesList,',') LIKE '%," . $countryid . "%,'")->first();
 
             if ($zones) {
                 $freeshipcost = $zones->FreeShippingCost;
@@ -307,10 +400,5 @@ class CartServices
         }
 
         return $shipamt;
-    }
-
-    public static function excludeItemPriceGst($itemPrice, $gstPercent)
-    {
-        return round(($itemPrice - (($itemPrice * $gstPercent) / (100 + $gstPercent))), 2);
     }
 }

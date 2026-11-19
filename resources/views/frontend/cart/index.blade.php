@@ -42,11 +42,8 @@
 									<td class="t-pro d-flex">
 										<div class="t-img">
 											<a href="{{ url('prod/'.$product->UniqueKey) }}">
-												@if($cart['image'] != '')															
-												<img src="{{ url('uploads/product/'.$cart['image']) }}" alt="{{ $productName }}" width="100" title="{{ $productName }}">
-												@else
-												<img src="{{ url('images/noimage.png') }}" alt="{{ $productName }}" title="{{ $productName }}" width="100">
-												@endif
+												<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" 
+													width="100" src="{{ trim($cart['image']) != '' ? url('uploads/product/'.$cart['image']) : config('shop.fallback_img')}}" alt="{{ $productName }}">
 											</a>
 										</div>
 										<div class="t-content">
@@ -60,9 +57,9 @@
 									<td class="t-qty" style="width:14%;">
 										<div class="qty-box">
 											<div class="quantity buttons_added">
-												<input type="button" value="-" class="minus" onclick="updateqty('minus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">
+												<input type="button" value="-" class="minus" onclick="updateQty('minus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">
 												<input type="number" step="1" min="1" max="10" value="{{ $cart['qty'] }}" class="qty text" id="qty{{ $cart['productId'] }}_{{ $variantId }}" size="4" readonly name="qty{{ $cart['productId'] }}">
-												<input type="button" value="+" class="plus" onclick="updateqty('plus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">
+												<input type="button" value="+" class="plus" onclick="updateQty('plus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">
 												<input type="hidden" name="cartitems[]" value="{{ $cart['productId'] }}">
 											</div>
 										</div>
@@ -95,7 +92,7 @@
 						<li class="mt-3" style="font-size: 18px;color:#000;font-weight: 900 !important;">Grand Total <span id="grandtotal" style="color:#000 !important;">S${{ number_format(($subtotal+$gst),2) }}</span></li>
 					</ul>
 					<div class="cart-btns text-right">
-						<a href="{{url('checkout')}}" class="chq-out btn">Checkout</a>
+						<a href="{{ session()->has('punchout') ? url('punchout/checkout') : url('checkout') }}" class="chq-out btn">Checkout</a>
 					</div>
 				</div>
 				
@@ -142,8 +139,9 @@
 		window.location.href = "{{url('clearcart')}}";
 	});
 	
-	$(document).ready(function() {
 	
+	$(document).ready(function() {
+
 	$('#updatecart').click(function() {
 		$('#updatecartfrm').submit();
 	});
@@ -266,8 +264,8 @@
 		@endif	
 	@endif
 });
-	
-function updateqty(action, productid, maxqty, prodname, optionid, thisObj)
+
+function updateQty(action, productid, maxqty, prodname, optionid, thisObj)
 {
 	let rowId = thisObj.dataset.rowid;
 	let qty = $('#qty'+productid+"_"+optionid).val();
