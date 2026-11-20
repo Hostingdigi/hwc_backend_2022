@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Route;
 use App\Services\CartServices;
+use App\Services\SiteLayout;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -77,7 +78,7 @@ class AppServiceProvider extends ServiceProvider
                     if(!empty($seourl)) $seo = HWCModel\Brand::where($uniqueKeyCondition)->select($selectFields)->first();				
                 } elseif(request()->is('type/*') || request()->is('category/*')) {
                     if(!empty($seourl)) $seo = HWCModel\Category::where($uniqueKeyCondition)->select($selectFields)->first();
-                } elseif(strpos($actionname, '@staticpages') !== false) {
+                } elseif(str_contains((string) $actionname, '@staticpages')) { // no route (e.g. 404) => null
                     if(!empty($seourl)) $seo = HWCModel\PageContent::where($uniqueKeyCondition)->select($selectFields)->first();
                 }
 
@@ -88,46 +89,8 @@ class AppServiceProvider extends ServiceProvider
                 }
             }
 
-            $announcements = HWCModel\Announcements::where('status', 1)->orderBy('display_order')
-                ->get()->map(fn($i) => trim(strip_tags($i->message)))->toArray();
-            
-			$settings = HWCModel\Settings::select('company_phone','admin_email')->first();
-                        
-            $mainMenus = HWCModel\PageContent::select(['UniqueKey', 'EnTitle'])
-                ->whereIn('menu_type', [2, 4])
-                ->where(['parent_id' => 0, 'display_status' => 1])
-                ->orderBy('display_order')
-                ->get();
-
-	        $categories = HWCModel\Category::selectRaw('TypeId,LOWER(UniqueKey) as UniqueKey,EnName')->where(['TypeStatus' => 1, 'ParentLevel' => 0])->orderBy('DisplayOrder')->get()
-            ->map(function($category) {
-                $subcategories = HWCModel\Category::selectRaw('TypeId,LOWER(UniqueKey) as UniqueKey,EnName')->where(['TypeStatus' => 1, 'ParentLevel' => $category->TypeId])
-                    ->orderBy('DisplayOrder')->get()
-                    ->map(function($subcategory) {
-                        $subSubCategories = HWCModel\Category::selectRaw('TypeId,LOWER(UniqueKey) as UniqueKey,EnName')->where(['ParentLevel' => $subcategory->TypeId, 'TypeStatus' => 1])->orderBy('DisplayOrder')->get();
-                        return [
-                            'id' => $subcategory->TypeId,
-                            'name' => $subcategory->EnName,
-                            'unique_key' => $subcategory->UniqueKey,
-                            'subcategories' => $subSubCategories->map(function($subSubCategory) {
-                                return [
-                                    'id' => $subSubCategory->TypeId,
-                                    'name' => $subSubCategory->EnName,
-                                    'unique_key' => $subSubCategory->UniqueKey,
-                                ];
-                            }),
-                        ];
-                    });
-
-                return [
-                    'id' => $category->TypeId,
-                    'name' => $category->EnName,
-                    'unique_key' => $category->UniqueKey,
-                    'subcategories' => $subcategories
-                ];
-            });
-
-            $brands = HWCModel\Brand::selectRaw('Image,LOWER(UniqueKey) as UniqueKey,EnName')->where(['BrandStatus' => 1, 'ParentLevel' => 0, 'PopularBrand' => 1])->orderBy('DisplayOrder')->get();
+            // Menus, header and footer are the same for everyone: cached (App\Services\SiteLayout).
+            $header = SiteLayout::header();
             $cartCount = 0;
             
             if(auth()->check()) {
@@ -142,45 +105,32 @@ class AppServiceProvider extends ServiceProvider
                 }
             }
 
-            $footerMenus = HWCModel\PageContent::where([
-                'menu_type' => 5,
-                'display_status' => 1,
-                'parent_id' => 0
-            ])
-            ->orderBy('display_order')->get()->map(function($menu) {
-
-                $subMenus = HWCModel\PageContent::select('Id','UniqueKey as url','EnTitle as title')->where([
-                    'display_status' => 1,
-                    'parent_id' => $menu->Id
-                ])->orderBy('display_order')->get()->toArray();
-                return [
-                    'id' => $menu->Id,
-                    'title' => $menu->EnTitle,
-                    'sub_menus' => $subMenus
-                ];
-            });
-
             $topBar = [
-                'settings' => [
-                    'company_phone' => $settings->company_phone ?? '',
-                    'admin_email' => $settings->admin_email ?? '',
-                ],
-                'announcements' => implode('',$announcements),
-                'main_menus' => $mainMenus,
-                'brands' => $brands,
-                'categories' => $categories,
+                'settings' => $header['settings'],
+                'announcements' => $header['announcements'],
+                'main_menus' => $header['main_menus'],
+                'brands' => $header['brands'],
+                'categories' => SiteLayout::categories(),
                 'cart_count' => $cartCount > 0 ? $cartCount : null,
             ];
 
             $view->with([
                 'meta' => $metaData,
-                'topBar' => $topBar, 
+                'topBar' => $topBar,
                 'footerBar' => [
-                    'socialMedia' => HWCModel\Socialmedia::where('status', 1)->orderBy('display_order')->get(),
-                    'menus' => $footerMenus,
+                    'socialMedia' => $header['social_media'],
+                    'menus' => SiteLayout::footerMenus(),
                 ]
             ]);
         });
+
+        // Saving one of these models directly (e.g. the catalogue sync API) also refreshes the cached
+        // menus. The admin screens use bulk updates (no events): FlushSiteLayoutCache covers those.
+        foreach ([HWCModel\Category::class, HWCModel\Brand::class, HWCModel\PageContent::class, HWCModel\Announcements::class,
+            HWCModel\Settings::class, HWCModel\Socialmedia::class] as $model) {
+            $model::saved(fn () => SiteLayout::flush());
+            $model::deleted(fn () => SiteLayout::flush());
+        }
 
         // Carried over unchanged from Laravel 8's RouteServiceProvider. Note there is
         // no ->by(...), so this is ONE shared bucket of 60 requests/minute for the

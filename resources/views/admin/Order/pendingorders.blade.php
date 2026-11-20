@@ -221,7 +221,7 @@
 											<td>@if($deliveryin != '') {{ $deliveryin }} @elseif($order->delivery_times == 1) Single Delivery @else Multiple Delivery @endif</td>
 											<td>
 											@if($order->order_type == 1)
-												@if($order->order_status == 0) Payment Pending @elseif($order->order_status == 1) Paid, Shipping Pending @elseif($order->order_status == 2) Shipped @elseif($order->order_status == 3) Shipped @elseif($order->order_status == 5) On the Way To You @elseif($order->order_status == 6) Partially Delivered @elseif($order->order_status == 7) Partially Refund @elseif($order->order_status == 8) Fully Refund @elseif($order->order_status == 9) Ready For Collection @endif
+												@if($order->order_status == 0) Payment Pending @elseif($order->order_status == 1) Paid, Shipping Pending @elseif($order->order_status == 2) Shipped @elseif($order->order_status == 3) Shipped @elseif($order->order_status == 4) Delivered @elseif($order->order_status == 5) On the Way To You @elseif($order->order_status == 6) Partially Delivered @elseif($order->order_status == 7) Partially Refund @elseif($order->order_status == 8) Fully Refund @elseif($order->order_status == 9) Ready For Collection @endif
 											@else
 												@if($order->quotation_status == 0) New @elseif($order->quotation_status == 1) Converted (Invoice) @elseif($order->quotation_status == 2) Expired @endif
 											@endif	

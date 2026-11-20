@@ -65,7 +65,7 @@
 							</td>
 							<td width="50%" class="float-right">
 								<table>
-									<tr><td>Date: {{ $orders->created_at ? $orders->created_at->format('d/m/Y') : '' }}</td></tr>
+									<tr><td>Date: {{ optional($orders->placedAt())->format('d/m/Y') }}</td></tr>
 									<tr><td>Status: {{ $statusLabels[(int) $orders->order_status] ?? '' }}</td></tr>
 									<tr><td>Delivery Method: {{ $deliveryMethod }}</td></tr>
 									<tr><td>If item(s) unavailable: {{ $unavailableLabels[(int) $orders->if_items_unavailabel] ?? '-' }}</td></tr>
@@ -139,7 +139,7 @@
 									@endforeach
 									<tr><td colspan="4">&nbsp;</td></tr>
 									<tr>
-										<td colspan="2"></td><td>Sub Total</td>
+										<td colspan="2"></td><td>{{ $orders->subtotalLabel() }}</td>
 										<td style="text-align:right">{{ $money(($orders->payable_amount + $orders->discount_amount) - ($orders->shipping_cost + $orders->packaging_fee + $orders->tax_collected + $orders->fuelcharges + $orders->handlingfee)) }}</td>
 									</tr>
 									<tr>

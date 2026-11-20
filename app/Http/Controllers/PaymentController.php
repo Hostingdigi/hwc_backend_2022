@@ -8,7 +8,6 @@ use App\Models\Couponcode;
 use App\Models\CouponCodeUsage;
 use App\Models\Customer;
 use App\Models\EmailTemplate;
-use App\Models\GrabPayFunctions;
 use App\Models\OrderDetails;
 use App\Models\OrderMaster;
 use App\Models\Paymentlog;
@@ -52,69 +51,203 @@ class PaymentController extends Controller
      *
      * @return \Illuminate\Contracts\Support\Renderable
      */
-    public function stripe()
+    /**
+     * GET /stripe: card payment page (Stripe Payment Element + PaymentIntent).
+     *
+     * Card details go from the browser straight to Stripe; this server never sees them.
+     * The order is created (or the customer's unpaid one reused) here, and the intent is for
+     * its stored total, so the amount shown is the amount charged. 3D Secure is handled by
+     * Stripe.js, which then sends the customer to GET /stripe/return.
+     * Test or live: StripeConfig (STRIPE_MODE; default live only in production).
+     */
+    public function stripe(Request $request, \App\Services\Payments\StripePayments $stripe)
     {
+        $user = $request->user();
 
-        if (auth()->id() == 30548 || 1 == 1) {
-            $cust_id = auth()->id();
-            $SesCartObj = SessionCart::where('cust_id', $cust_id)->first();
-            $billinginfo = json_decode($SesCartObj->billinginfo, true);
-            $paymentmethod = ($SesCartObj->paymentmethod != '') ? $SesCartObj->paymentmethod : 0;
-            $deliverymethod = $SesCartObj->deliverymethod;
-            $if_items_unavailabel = $SesCartObj->if_unavailable;
-            $delivery_instructions = $SesCartObj->delivery_instructions;
-            $fuelcharge_percentage = $SesCartObj->fuelcharge_percentage;
-            $fuelcharges = $SesCartObj->fuelcharges;
-            $handlingfee = $SesCartObj->handlingfee;
-            $gst = $SesCartObj->gst;
-            $taxtitle = $SesCartObj->taxtitle;
-            $taxLabelOnly = $SesCartObj->taxLabelOnly;
-            $deliverytype = $SesCartObj->deliverytype;
-            $packingfee = $SesCartObj->packingfee;
-            $deliverycost = $SesCartObj->deliverycost;
-            $discount = $SesCartObj->discount;
-            $discounttext = $SesCartObj->discounttext;
+        // Paying a quotation (from /makepayment): the quotation itself, not the cart.
+        if ($request->filled('quote')) return $this->stripeForQuotation($request, $stripe, (int) $request->query('quote'));
 
-        } else {
-            $billinginfo = Session::get('billinginfo');
-            $paymentmethod = Session::has('paymentmethod') ? Session::get('paymentmethod') : 0;
-            if (Session::has('deliverymethod')) {
-                $deliverymethod = Session::get('deliverymethod');
-            }
-            $if_items_unavailabel = Session::get('if_unavailable');
-            $delivery_instructions = Session::get('delivery_instructions');
+        if (! $user->cartDetails()->exists()) return redirect('cart');
 
+        $sessionCart = SessionCart::where('cust_id', $user->cust_id)->first();
+        if (! $sessionCart || ! Session::has('billinginfo')) return redirect('checkout');
+
+        $problems = \App\Services\Payments\StripeConfig::problems();
+        if ($problems) {
+            Log::error('STRIPE NOT CONFIGURED', ['mode' => \App\Services\Payments\StripeConfig::mode(), 'problems' => $problems]);
+            return redirect('placeorder')->with('error', 'Card payments are temporarily unavailable. Please choose another payment method.');
         }
 
-        //$billinginfo = Session::has('billinginfo') ? Session::get('billinginfo') : [];
+        // Creates the order, or reuses this customer's unpaid one (refresh / retry); lines follow the cart.
+        $orderCreate = $this->orderServices->createOrder();
+        if (! $orderCreate['status']) return redirect('placeorder')->with('error', 'We could not create your order. Please try again.');
+
+        $order = OrderMaster::where('order_id', $orderCreate['orderId'])->first();
+
+        try {
+            $intent = $stripe->intentForOrder($order, $order->trans_id);
+        } catch (\Throwable $e) {
+            Log::error('STRIPE INTENT FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            return redirect('placeorder')->with('error', 'Card payments are temporarily unavailable. Please choose another payment method.');
+        }
+
+        // Remember the intent on the order, so a retry reuses it and the payment can be verified.
+        OrderMaster::where('order_id', $order->order_id)->update(['trans_id' => $intent['id']]);
+
+        $billinginfo = json_decode($sessionCart->billinginfo, true) ?: [];
         $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
-        $cartdata = $cartItems['cartItems'];
-        $subtotal = $cartItems['subTotal'];
+        if (empty($cartItems['cartItems'])) return redirect('cart');
 
-        if (empty($cartdata)) return redirect('cart');
+        return view('frontend.payment.stripe', [
+            'cartdata' => $cartItems['cartItems'],
+            'subtotal' => $cartItems['subTotal'],
+            'taxtitle' => $sessionCart->taxtitle,
+            'taxLabelOnly' => $sessionCart->taxLabelOnly,
+            'gst' => $sessionCart->gst,
+            'deliverytype' => $sessionCart->deliverytype,
+            'deliverycost' => $sessionCart->deliverycost,
+            'packingfee' => $sessionCart->packingfee,
+            'fuelcharges' => $sessionCart->fuelcharges,
+            'handlingfee' => $sessionCart->handlingfee,
+            'discount' => $sessionCart->discount,
+            'discounttext' => $sessionCart->discounttext,
+            'grandtotal' => $order->payable_amount, // exactly what the intent charges
+            // The card form does not ask for the address (country / postal code); these go to Stripe instead.
+            'billingDetails' => \App\Services\Payments\StripePayments::billingDetails($billinginfo),
+            'stripeKey' => \App\Services\Payments\StripeConfig::publishableKey(),
+            'stripeTestMode' => ! \App\Services\Payments\StripeConfig::isLive(),
+            'clientSecret' => $intent['client_secret'],
+            'returnUrl' => url('stripe/return'),
+            'backUrl' => url('placeorder'),
+        ]);
+    }
 
-        $grandtotal = $subtotal + $gst + $deliverycost + $packingfee + $fuelcharges + $handlingfee;
-        $grandtotal = $grandtotal - $discount;
-        $grandtotal = $this->orderServices->roundDecimal($grandtotal);
-        /*$grandtotal = $cartItems['grandTotal'];
-        $gst = $cartItems['taxDetails']['taxTotal'];
-        $taxtitle = $cartItems['taxDetails']['taxLabel'];
-        $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
-        $deliverytype = $cartItems['deliveryDetails']['title'];
-        $packingfee = $cartItems['packingFees'];
-        $deliverycost = $cartItems['deliveryDetails']['deliveryTotal'];
-        $discount = $cartItems['discountDetails']['discountTotal'];
-        $discounttext = $cartItems['discountDetails']['title'];
-        $fuelcharges = isset($cartItems['fuelcharges'])?$cartItems['fuelcharges']:0.00;
-        $handlingfee = isset($cartItems['handlingfee'])?$cartItems['handlingfee']:0.00;
-         */
-        $orderincid = 0;
+    /**
+     * Card payment for a quotation, at its quoted prices and totals (no cart, no new order):
+     * the intent is for the quotation's own payable_amount, so the amount shown is the amount charged.
+     */
+    private function stripeForQuotation(Request $request, \App\Services\Payments\StripePayments $stripe, int $quoteId)
+    {
+        $user = $request->user();
+        $order = OrderMaster::where('order_id', $quoteId)->where('order_type', 2)->first();
 
-        // Stripe Key
-        $paymentmethod = PaymentMethods::where('id', 3)->orWhere('payment_name', 'LIKE', '%stripe')->first();
-        $stripekey = $paymentmethod ? ($paymentmethod->payment_mode == 'live' ? $paymentmethod->api_key : $paymentmethod->test_api_key) : '';
+        $reason = \App\Services\Quotations::whyNotPayable($user, $order);
+        if ($reason) return redirect($order ? 'quotations/' . $order->order_id : 'quotations')->with('error', $reason);
 
-        return view('public/Payment.stripe', compact('cartdata', 'orderincid', 'taxLabelOnly', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'stripekey', 'billinginfo', 'deliverycost', 'deliverytype', 'packingfee', 'discounttext', 'discount', 'fuelcharges', 'handlingfee'));
+        $backUrl = url('quotations/' . $order->order_id . '/pay'); // choose another payment method
+
+        $problems = \App\Services\Payments\StripeConfig::problems();
+        if ($problems) {
+            Log::error('STRIPE NOT CONFIGURED', ['mode' => \App\Services\Payments\StripeConfig::mode(), 'problems' => $problems]);
+            return redirect($backUrl)->with('error', 'Card payments are temporarily unavailable. Please contact us to pay this quotation.');
+        }
+
+        try {
+            $intent = $stripe->intentForOrder($order, $order->trans_id);
+        } catch (\Throwable $e) {
+            Log::error('STRIPE INTENT FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            return redirect($backUrl)->with('error', 'Card payments are temporarily unavailable. Please try again later.');
+        }
+
+        // pay_method tells PaymentVerifier this is a card payment; trans_id lets a retry reuse the intent.
+        $cardMethodName = (string) PaymentMethods::where('Id', \App\Services\Payments\GatewayCredentials::STRIPE)->value('payment_name');
+        OrderMaster::where('order_id', $order->order_id)->update(['trans_id' => $intent['id'], 'pay_method' => $cardMethodName ?: 'Debit / Credit Card']);
+
+        // The quotation's own lines and totals, shaped like cart lines for the card page.
+        $lines = OrderDetails::where('order_id', $order->order_id)->get();
+        $images = Product::whereIn('Id', $lines->pluck('prod_id'))->pluck('Image', 'Id');
+        $cartdata = $lines->map(fn ($line) => [
+            'productName' => $line->prod_name,
+            'productoption' => $line->prod_option,
+            'qty' => $line->prod_quantity,
+            'price' => $line->prod_unit_price,
+            'total' => $line->prod_unit_price * $line->prod_quantity,
+            'image' => $images[$line->prod_id] ?? '',
+        ])->all();
+
+        $fees = (float) $order->shipping_cost + (float) $order->packaging_fee + (float) $order->tax_collected
+            + (float) $order->fuelcharges + (float) $order->handlingfee;
+
+        return view('frontend.payment.stripe', [
+            'cartdata' => $cartdata,
+            'subtotal' => (float) $order->payable_amount + (float) $order->discount_amount - $fees,
+            'taxtitle' => $order->tax_label ?: 'Tax',
+            'taxLabelOnly' => '',
+            'gst' => $order->tax_collected,
+            'deliverytype' => (string) ShippingMethods::where('Id', $order->ship_method)->value('EnName'),
+            'deliverycost' => $order->shipping_cost,
+            'packingfee' => $order->packaging_fee,
+            'fuelcharges' => $order->fuelcharges,
+            'handlingfee' => $order->handlingfee,
+            'discount' => $order->discount_amount,
+            'discounttext' => (float) $order->discount_amount != 0 ? 'Coupon' : '',
+            'grandtotal' => $order->payable_amount,
+            'billingDetails' => \App\Services\Payments\StripePayments::billingDetails($order->only([
+                'bill_fname', 'bill_lname', 'bill_email', 'bill_mobile', 'bill_ads1', 'bill_ads2', 'bill_city', 'bill_state', 'bill_zip', 'bill_country',
+            ])),
+            'stripeKey' => \App\Services\Payments\StripeConfig::publishableKey(),
+            'stripeTestMode' => ! \App\Services\Payments\StripeConfig::isLive(),
+            'clientSecret' => $intent['client_secret'],
+            'returnUrl' => url('stripe/return'),
+            'backUrl' => $backUrl,
+            'quotationNumber' => $order->displayNumber(),
+        ]);
+    }
+
+    /**
+     * GET /stripe/return?payment_intent=pi_...: where Stripe.js sends the customer after paying
+     * (and after 3D Secure). The intent is checked with Stripe, never trusted from the URL.
+     */
+    public function stripeReturn(Request $request, \App\Services\Payments\StripePayments $stripe,
+        \App\Services\OrderPayments $payments, PaymentVerifier $verifier)
+    {
+        $intentId = (string) $request->query('payment_intent', '');
+        if (! str_starts_with($intentId, 'pi_')) return redirect('placeorder');
+
+        try {
+            $intent = $stripe->retrieveIntent($intentId);
+        } catch (\Throwable $e) {
+            Log::error('STRIPE RETURN: intent not found', ['intent' => $intentId, 'error' => $e->getMessage()]);
+            return redirect('stripe')->with('pay_error', 'We could not confirm your payment. Please try again.');
+        }
+
+        // Only the customer's own order, or a quotation of their group (a group admin may pay it).
+        $user = $request->user();
+        $order = OrderMaster::where('order_id', (int) ($intent->metadata->order_id ?? 0))->first();
+        if ($order && (int) $order->user_id !== (int) $user->cust_id && ! \App\Services\Quotations::canView($user, $order)) {
+            $order = null;
+        }
+        if (! $order) {
+            Log::warning('STRIPE RETURN: order not matched', ['intent' => $intentId, 'user' => $request->user()->cust_id]);
+            return redirect('placeorder');
+        }
+
+        if ($intent->status === 'succeeded') {
+            // Same checks as everywhere else: status, amount, intent not used by another order.
+            $result = $verifier->verify($order, ['payment_intent' => $intentId]);
+            if (! $result['verified']) {
+                Log::warning('STRIPE RETURN: verification failed', ['order_id' => $order->order_id, 'reason' => $result['reason']]);
+                return view('frontend.payment.pendingverification', ['orderid' => $order->order_id]);
+            }
+
+            // Idempotent (the webhook may get there first): paid, cart emptied, confirmation emailed.
+            $payments->markPaid($order, $intentId);
+
+            return redirect('success?orderid=' . $order->order_id);
+        }
+
+        if ($intent->status === 'processing') {
+            // Settles shortly; the webhook marks it paid.
+            return view('frontend.payment.pendingverification', ['orderid' => $order->order_id]);
+        }
+
+        // Declined / 3D Secure failed or cancelled: back to the card page to try again (same order).
+        $message = $intent->last_payment_error->message ?? 'Your payment was not completed. Please try again.';
+        OrderPayment::where('order_id', $order->order_id)->latest('id')->limit(1)->update(['error_reason' => $message]);
+
+        $retryUrl = (int) $order->order_type === 2 ? 'stripe?quote=' . $order->order_id : 'stripe';
+
+        return redirect($retryUrl)->with('pay_error', $message);
     }
 
     public function paymentLogUpdate($orderId, $status, $errorMessage = null)
@@ -131,1035 +264,144 @@ class PaymentController extends Controller
         }
     }
 
-    private function handleStripeError($orderid, $e)
+    /**
+     * Cart checkout: the order for the current cart (created, or the customer's unpaid one reused,
+     * by OrderServices::createOrder(), which also writes its lines and stock), or a redirect.
+     *
+     * @return array{0: ?OrderMaster, 1: mixed}
+     */
+    private function cartOrder(Request $request): array
     {
-        $defaultErrorMessage = 'Payment failed. Please try again.';
+        $user = $request->user();
+        if (! $user->cartDetails()->exists()) return [null, redirect('cart')];
+        if (! SessionCart::where('cust_id', $user->cust_id)->exists() || ! Session::has('billinginfo')) return [null, redirect('checkout')];
 
-        // Stripe-specific error
-        if (method_exists($e, 'getError') && $e->getError()) {
-            $errorMessage = $e->getError()->message ?? $defaultErrorMessage;
-        } else {
-            $errorMessage = $e->getMessage() ?? $defaultErrorMessage;
-        }
-
-        OrderMaster::where('order_id', $orderid)->update(['is_fulfilled' => 1, 'error_reason' => $errorMessage]);
-
-        // update payment log
-        $this->paymentLogUpdate($orderid, 2, $errorMessage);
-
-        return redirect("cancelpayment?orderid=$orderid");
-    }
-
-    public function stripePaymentProcess(Request $request)
-    {
-        if (!Session::has('billinginfo')) {
-            return redirect('cancelpayment');
-        }
-
-        if (auth()->id() == 30548 || 1 == 1) {
-            $cust_id = auth()->id();
-            $SesCartObj = SessionCart::where('cust_id', $cust_id)->first();
-            $billinginfo = json_decode($SesCartObj->billinginfo, true);
-            $paymentmethod = ($SesCartObj->paymentmethod != '') ? $SesCartObj->paymentmethod : 0;
-            $deliverymethod = $SesCartObj->deliverymethod;
-            $if_items_unavailabel = $SesCartObj->if_unavailable;
-            $delivery_instructions = $SesCartObj->delivery_instructions;
-            $fuelcharge_percentage = $SesCartObj->fuelcharge_percentage;
-            $fuelcharges = $SesCartObj->fuelcharges;
-            $handlingfee = $SesCartObj->handlingfee;
-            $gst = $SesCartObj->gst;
-            $taxtitle = $SesCartObj->taxtitle;
-            $taxLabelOnly = $SesCartObj->taxLabelOnly;
-            $deliverytype = $SesCartObj->deliverytype;
-            $packingfee = $SesCartObj->packingfee;
-            $deliverycost = $SesCartObj->deliverycost;
-            $discount = $SesCartObj->discount;
-            $discounttext = $SesCartObj->discounttext;
-
-        }
-
-        //$billinginfo = Session::has('billinginfo') ? Session::get('billinginfo') : [];
-        $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
-        $cartdata = $cartItems['cartItems'];
-        $subtotal = $cartItems['subTotal'];
-
-        $grandtotal = $subtotal + $gst + $deliverycost + $packingfee + $fuelcharges + $handlingfee;
-        $grandtotal = $grandtotal - $discount;
-        $grandtotal = $grandtotal;
-
-        //$grandtotal = $cartItems['grandTotal'];
-        /*$gst = $cartItems['taxDetails']['taxTotal'];
-        $taxtitle = $cartItems['taxDetails']['taxLabel'];
-        $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
-        $deliverytype = $cartItems['deliveryDetails']['title'];
-        $packingfee = $cartItems['packingFees'];
-        $deliverycost = $cartItems['deliveryDetails']['deliveryTotal'];
-        $discount = $cartItems['discountDetails']['discountTotal'];
-        $discounttext = $cartItems['discountDetails']['title']; */
-
-        $paymethodname = $emailsubject = $emailcontent = $companyname = $adminemail = $ccemail = '';
-        $paymentmethod = 0;
-        $sesid = Session::get('_token');
-
-        //Create order
         $orderCreate = $this->orderServices->createOrder();
-
-        if ($orderCreate['status'] == false) {
-            return redirect('cancelpayment');
+        if (! $orderCreate['status']) {
+            return [null, redirect('placeorder')->with('error', 'We could not create your order. Please try again.')];
         }
 
-        $userid = $orderCreate['userId'];
-        // DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-
-        $paysettings = PaymentSettings::where('id', 1)->select('currency_type')->first();
-        $currency = $paysettings ? $paysettings->currency_type : 'SGD';
-
-        $paymentmethod = PaymentMethods::where('id', '3')->orWhere('payment_name', 'LIKE', '%stripe')->first();
-        $stripesignature = $paymentmethod ? ($paymentmethod->payment_mode == 'live' ? $paymentmethod->api_signature : $paymentmethod->test_api_signature) : '';
-
-        Stripe\Stripe::setApiKey($stripesignature);
-
-        $source = \Stripe\Source::create([
-            "type" => "card",
-            "currency" => $currency,
-            "card" => [
-                "number" => $request->cardnumber,
-                "cvc" => $request->cvc,
-                "exp_month" => $request->exp_month,
-                "exp_year" => $request->exp_year,
-            ],
-            "owner" => [
-                "email" => $billinginfo['bill_email'],
-            ],
-        ]);
-
-        $shippingAddress = [
-            'line1' => $billinginfo['ship_ads1'],
-            'city' => $billinginfo['ship_city'],
-            'state' => $billinginfo['ship_state'],
-            'postal_code' => $billinginfo['ship_zip'],
-            'country' => $billinginfo['ship_country'],
-        ];
-
-        $stripecustomer = \Stripe\Customer::create([
-            'name' => $billinginfo['ship_fname'] . ' ' . $billinginfo['ship_lname'],
-            'email' => $billinginfo['bill_email'],
-            'address' => $shippingAddress,
-        ]);
-
-        $couponid = 0;
-        if (Session::has('couponcode')) {
-            $couponcode = Session::get('couponcode');
-            $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-            if ($coupondata) {
-                $couponid = $coupondata->id;
-            }
-        }
-
-        $orderid = $orderCreate['orderId'];
-
-        if ($stripecustomer) {
-            
-            $defaultErrorMessage = 'Something went wrong.please contact administrator.';
-            
-            try
-            {
-                $response = Stripe\Charge::create([
-                    "amount" => $grandtotal * 100,
-                    "currency" => $currency,
-                    "source" => $request->stripeToken,
-                    "description" => "Payment from hardwarecity.com.sg",
-                    "metadata" => ["order_id" => $orderCreate['orderId']],
-                    "source" => $source['id'],
-                    "customer" => $stripecustomer['id'],
-                    "shipping" => [
-                        'name' => $billinginfo['ship_fname'] . ' ' . $billinginfo['ship_lname'],
-                        'address' => $shippingAddress,
-                    ],
-                ]);
-
-                \Log::info("STRIPE RESPONSE :: " . json_encode($response));
-    
-                if ($response) {
-                    $transid = $response['id'];
-                    OrderMaster::where('order_id', $orderCreate['orderId'])->update(['trans_id' => $transid, 'order_status' => '1', 'is_fulfilled' => 1]);
-
-                    // payment succeeded, update payment log status
-                    $this->paymentLogUpdate($orderid, 1);
-    
-                    if (!empty($discounttext) && !empty($discount)) CouponCodeUsage::insert(['coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $orderCreate['orderId']]);
-                }
-                
-            } catch (\Stripe\Exception\CardException $e) {
-                return $this->handleStripeError($orderid, $e);
-			} catch (\Stripe\Exception\RateLimitException $e) {
-				return $this->handleStripeError($orderid, $e);
-			} catch (\Stripe\Exception\InvalidRequestException $e) {
-				return $this->handleStripeError($orderid, $e);
-			} catch (\Stripe\Exception\AuthenticationException $e) {
-				return $this->handleStripeError($orderid, $e);
-			} catch (\Stripe\Exception\ApiConnectionException $e) {
-				return $this->handleStripeError($orderid, $e);
-			} catch (\Stripe\Exception\ApiErrorException $e) {
-				return $this->handleStripeError($orderid, $e);
-			} catch (\Throwable $e) {
-                return $this->handleStripeError($orderid, $e);
-			}
-
-            return redirect('success?orderid=' . $orderCreate['orderId']);
-        }
-
-        return redirect("cancelpayment?orderid=$orderid");
+        return [OrderMaster::where('order_id', $orderCreate['orderId'])->first(), null];
     }
 
-    public function paypal()
+    /** The signed-in customer's own cart order a gateway sent them back for (?order=ID). */
+    private function returnedOrder(Request $request): ?OrderMaster
     {
-
-        $authtoken = $username = $password = $paymenturl = $apikey = $apisignature = $billcountryname = $shipcountryname = '';
-
-        $billinginfo = [];
-        $paymethodname = $deliverytype = $emailsubject = $emailcontent = $companyname = $adminemail = $ccemail = $taxtitle = '';
-        $paymentmethod = $packingfee = $deliverycost = $deliverymethod = 0;
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-        }
-
-        //$billinginfo = Session::get('billinginfo');
-        if (auth()->id() == 30548 || 1 == 1) {
-            $cust_id = auth()->id();
-            $SesCartObj = SessionCart::where('cust_id', $cust_id)->first();
-            $billinginfo = json_decode($SesCartObj->billinginfo, true);
-            $paymentmethod = ($SesCartObj->paymentmethod != '') ? $SesCartObj->paymentmethod : 0;
-            $deliverymethod = $SesCartObj->deliverymethod;
-            $if_items_unavailabel = $SesCartObj->if_unavailable;
-            $delivery_instructions = $SesCartObj->delivery_instructions;
-            $fuelcharge_percentage = $SesCartObj->fuelcharge_percentage;
-            $fuelcharges = $SesCartObj->fuelcharges;
-            $handlingfee = $SesCartObj->handlingfee;
-            $gst = $SesCartObj->gst;
-            $taxPercentage = $SesCartObj->taxPercentage;
-            $taxtitle = $SesCartObj->taxtitle;
-            $taxLabelOnly = $SesCartObj->taxLabelOnly;
-            $deliverytype = $SesCartObj->deliverytype;
-            $packingfee = $SesCartObj->packingfee;
-            $deliverycost = $SesCartObj->deliverycost;
-            $discount = $SesCartObj->discount;
-            $discounttext = $SesCartObj->discounttext;
-        }
-
-        $paymentmethod = 6; // for paypal payment method
-        $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
-        $cartdata = $cartItems['cartItems'];
-
-        if(empty($cartdata)) return redirect('/cart')->with('error', 'Your cart is empty. Please add items to cart before proceeding to payment.');
-
-        $subtotal = $cartItems['subTotal'];
-        $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
-        $taxPercentage = $cartItems['taxDetails']['taxPercentage'] ?? 0;
-        //$fuelcharges = isset($cartItems['fuelcharges']) ? $cartItems['fuelcharges'] : 0.00;
-        //$handlingfee = isset($cartItems['handlingfee']) ? $cartItems['handlingfee'] : 0.00;
-        /*$grandtotal = $cartItems['grandTotal'];
-        $gst = $cartItems['taxDetails']['taxTotal'];
-        $taxtitle = $cartItems['taxDetails']['taxLabel'];
-
-        $deliverytype = $cartItems['deliveryDetails']['title'];
-        $packingfee = $cartItems['packingFees'];
-        $deliverycost = $cartItems['deliveryDetails']['deliveryTotal'];
-        $discount = $cartItems['discountDetails']['discountTotal'];
-        $discounttext = $cartItems['discountDetails']['title'];*/
-
-        $cart = new Cart();
-        //$subtotal = $cart->getSubTotal();
-
-        $orderid = $countryid = $orderincid = 0;
-        $country = '';
-
-        $country = $billinginfo['ship_country'];
-
-        // Shipping Cost
-
-        $deliverytype = $cart->getDeliveryMethod($deliverymethod);
-
-        $totalweight = 0;
-
-        $taxes = $cart->getGST($subtotal, $country);
-
-        if ($country != '') {
-            $taxvals = @explode("|", $taxes);
-            $taxtitle = $taxvals[0];
-            $gst = $taxvals[1];
-        } else {
-            $gst = $taxes;
-        }
-
-        $settings = PaymentSettings::where('Id', '=', '1')->select('min_package_fee')->first();
-        if ($country != 'SG') {
-            $packingfee = $settings->min_package_fee;
-        }
-        $boxfees = 0;
-
-        foreach ($cartdata as $key => $val) {
-            if (is_array($val)) {
-                $x = 0;
-                $totalweight = 0;
-                foreach ($val as $datakey => $dataval) {
-                    $product_weight = $dataval['weight'] * $dataval['qty'];
-                    $totalweight += $dataval['weight'];
-                    $shippingbox = $dataval['shippingbox'];
-                    $quantity = $dataval['qty'];
-                    $boxfees = $cart->getPackagingFee($country, $totalweight, $subtotal, $gst, $deliverymethod, $shippingbox, $quantity);
-
-                }
-                // $deliverycost = $cart->shippingCost($country, $deliverymethod, $shippingbox, $quantity, $subtotal, $gst, $totalweight);
-            }
-        }
-
-        $packingfee = number_format(($packingfee + $boxfees), 2);
-
-        $discounttype = $disamount = 0;
-        $discounttext = '';
-        if (Session::has('couponcode')) {
-            $discounttype = Session::get('discounttype');
-            $disamount = Session::get('discount');
-            $discounttext = Session::get('discounttext');
-        }
-
-        $discount = $cart->getDiscount($subtotal, $gst, $deliverycost, $packingfee, $discounttype, $disamount);
-
-        $grandtotal = $cart->getGrandTotal($subtotal, $gst, $deliverycost, $packingfee, $discount, $fuelcharges, $handlingfee);
-
-        $subtotal = str_replace(',', '', $subtotal);
-        $deliverycost = str_replace(',', '', $deliverycost);
-        $packingfee = str_replace(',', '', $packingfee);
-        $gst = str_replace(',', '', $gst);
-        $grandtotal = str_replace(',', '', $grandtotal);
-        $discount = str_replace(',', '', $discount);
-
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-        }
-
-        $paymethod = PaymentMethods::where('id', '=', $paymentmethod)->first();
-        if ($paymethod) {
-            $paymethodname = $paymethod->payment_name;
-        }
-
-        if ($cartdata) {
-
-            $couponid = 0;
-            $userid = 0;
-            if (auth()->check()) {
-                $userid = auth()->id();
-            } else {
-                $chkcustomer = Customer::where('cust_email', '=', $billinginfo['bill_email'])->select('cust_id')->first();
-                if (!$chkcustomer) {
-                    Customer::insert(array('cust_firstname' => $billinginfo['bill_fname'], 'cust_lastname' => $billinginfo['bill_lname'], 'cust_email' => $billinginfo['bill_email'], 'cust_address1' => $billinginfo['bill_ads1'], 'cust_address2' => $billinginfo['bill_ads2'], 'cust_city' => $billinginfo['bill_city'], 'cust_state' => $billinginfo['bill_state'], 'cust_country' => $countryid, 'cust_zip' => $billinginfo['bill_zip'], 'cust_phone' => $billinginfo['bill_mobile'], 'cust_status' => 0));
-                    $cust = Customer::where('cust_id', '>', '0')->orderBy('cust_id', 'desc')->select('cust_id')->first();
-                    if ($cust) {
-                        $userid = $cust->cust_id;
-                    }
-                } else {
-                    $userid = $chkcustomer->cust_id;
-                }
-            }
-
-            if (Session::has('couponcode')) {
-                $couponcode = Session::get('couponcode');
-                $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-                if ($coupondata) {
-                    $couponid = $coupondata->id;
-                }
-            }
-            $grandtotal = $this->orderServices->roundDecimal($grandtotal);
-
-            $fuelSettings = PaymentSettings::where('Id', '1')->select('fuelcharge_percentage')->first();
-
-            $isUnFulfilledOrderExist = OrderMaster::where(['user_id' => $userid,'is_fulfilled' => 0])->latest()->first();
-
-            $orderData = [
-                'shipping_cost' => $deliverycost,
-                'fuelcharge_percentage' => $billinginfo['ship_country'] != 'SG' ? ($fuelSettings ? $fuelSettings->fuelcharge_percentage : 0) : 0,
-                'fuelcharges' => $fuelcharges,
-                'handlingfee' => $handlingfee,
-                'packaging_fee' => $packingfee,
-                'ship_method' => $deliverymethod,
-                'tax_label' => $taxLabelOnly,
-                'tax_percentage' => $taxPercentage,
-                'tax_collected' => $gst,
-                'payable_amount' => $grandtotal,
-                'discount_amount' => $discount,
-                'discount_id' => $couponid,
-                'pay_method' => $paymethodname,
-                'ship_fname' => $billinginfo['ship_fname'],
-                'ship_lname' => $billinginfo['ship_lname'],
-                'ship_email' => $billinginfo['ship_email'],
-                'ship_mobile' => $billinginfo['ship_mobile'],
-                'ship_ads1' => $billinginfo['ship_ads1'],
-                'ship_ads2' => $billinginfo['ship_ads2'],
-                'ship_country' => $billinginfo['ship_country'],
-                'ship_city' => $billinginfo['ship_city'],
-                'ship_state' => $billinginfo['ship_state'],
-                'ship_zip' => $billinginfo['ship_zip'],
-                'bill_compname' => $billinginfo['bill_compname'],
-                'bill_fname' => $billinginfo['bill_fname'],
-                'bill_lname' => $billinginfo['bill_lname'],
-                'bill_email' => $billinginfo['bill_email'],
-                'bill_mobile' => $billinginfo['bill_mobile'],
-                'bill_ads1' => $billinginfo['bill_ads1'],
-                'bill_ads2' => $billinginfo['bill_ads2'],
-                'bill_city' => $billinginfo['bill_city'],
-                'bill_state' => $billinginfo['bill_state'],
-                'bill_zip' => $billinginfo['bill_zip'],
-                'bill_country' => $billinginfo['bill_country'],
-                'if_items_unavailabel' => $if_items_unavailabel,
-                'delivery_instructions' => $delivery_instructions,
-            ];
-
-            if ($isUnFulfilledOrderExist) {
-                $orderid = $orderincid = $isUnFulfilledOrderExist->order_id;
-                $ordermaster = OrderMaster::where('order_id', $orderid)->update($orderData + [
-                    'is_fulfilled' => 0,
-                    'user_id' => $userid,
-                    'order_status' => 0,
-                    'date_entered' => now()
-                ]);
-                if (!$ordermaster) return redirect('cart')->with('error', 'Unable to process your order. Please try again.');
-            }else{
-
-                $ordermaster = OrderMaster::create($orderData + [
-                    'is_fulfilled' => 0,
-                    'user_id' => $userid,
-                    'order_status' => 0,
-                    'date_entered' => now()
-                ]);
-                if (!$ordermaster) return redirect('cart')->with('error', 'Unable to process your order. Please try again.');
-                $orderid = $orderincid = $ordermaster->id;
-            }
-
-            //payment log
-            OrderPayment::create($orderData + [
-                'order_id' => $orderid,
-                'payment_status' => 0
-            ]);
-
-            foreach ($cartdata[$sesid] as $cart) {
-                $orderdetails = new OrderDetails;
-                $orderdetails['order_id'] = $orderid;
-                $orderdetails['prod_id'] = $cart['productId'];
-                $orderdetails['prod_name'] = $cart['productName'];
-                $orderdetails['prod_quantity'] = $cart['qty'];
-                $orderdetails['prod_unit_price'] = $cart['price'];
-                $orderdetails['prod_option'] = $cart['productoption'];
-                //$orderdetails['option_id'] = $cart['option_id'];
-                $orderdetails['Weight'] = $cart['weight'];
-                $orderdetails['prod_code'] = $cart['productcode'];
-                if (!Session::has('old_order_id')) {
-                    $orderdetails->save();
-                }
-
-                $desc = $image = '';
-
-                $qty = 0;
-                $product = Product::where('Id', '=', $cart['productId'])->select('Quantity', 'Image', 'EnShortDesc')->first();
-                if ($product->Quantity > $cart['qty']) {
-                    $qty = $product->Quantity - $cart['qty'];
-                    $desc = $product->EnShortDesc;
-                    if ($desc == '') {
-                        $desc = $cart['productName'];
-                    }
-                    $image = url('/') . '/uploads/product/' . $product->Image;
-                }
-                Product::where('Id', '=', $cart['productId'])->update(array('Quantity' => $qty));
-
-                $sku = $ean = "";
-                if ($cart['productcode']) {
-                    $sku = $cart['productcode'];
-                    $ean = $cart['productcode'];
-                }
-
-            }
-
-            $countrydata = Country::where('countrycode', '=', $billinginfo['bill_country'])->select('countryid', 'countryname')->first();
-            if ($countrydata) {
-                $countryid = $countrydata->countryid;
-                $billcountryname = $countrydata->countryname;
-            }
-
-            $shipcountrydata = Country::where('countrycode', '=', $billinginfo['ship_country'])->select('countryid', 'countryname')->first();
-            if ($shipcountrydata) {
-                $shipcountryname = $shipcountrydata->countryname;
-            }
-
-            Customer::where('cust_id', '=', $userid)->update(array('cust_firstname' => $billinginfo['bill_fname'], 'cust_lastname' => $billinginfo['bill_lname'], 'cust_address1' => $billinginfo['bill_ads1'], 'cust_address2' => $billinginfo['bill_ads2'], 'cust_city' => $billinginfo['bill_city'], 'cust_state' => $billinginfo['bill_state'], 'cust_country' => $countryid, 'cust_zip' => $billinginfo['bill_zip'], 'cust_phone' => $billinginfo['bill_mobile']));
-
-            $setting = Settings::where('id', '=', '1')->first();
-            if ($setting) {
-                $companyname = $setting->company_name;
-                $adminemail = $setting->admin_email;
-                $ccemail = $setting->cc_email;
-            }
-
-            // DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-
-            $currency = 'SGD';
-            $paysettings = PaymentSettings::where('id', '=', '1')->select('currency_type')->first();
-            if ($paysettings) {
-                $currency = $paysettings->currency_type;
-            }
-
-            $paymode = 'live';
-            $payenv = 'production';
-            $paymentmethod = PaymentMethods::where('id', '=', '6')->orWhere('payment_name', 'LIKE', '%Paypal')->first();
-
-            if ($paymentmethod) {
-                $paymode = $paymentmethod->payment_mode;
-                if ($paymode == 'live') {
-                    $apikey = $paymentmethod->api_key;
-                    $apisignature = $paymentmethod->api_signature;
-                    $paymenturl = $paymentmethod->live_url;
-                    $payenv = 'production';
-                } else {
-                    $apikey = $paymentmethod->test_api_key;
-                    $apisignature = $paymentmethod->test_api_signature;
-                    $paymenturl = $paymentmethod->testing_url;
-                    $payenv = 'sandbox';
-                }
-            }
-            
-            // Clear sessions
-            // Session::forget(['cartdata', 'deliverymethod', 'if_unavailable','billinginfo','paymentmethod','discount','discounttext','couponcode',
-            //     'discounttype','old_order_id']);
-
-            return view('public/Payment.paypal', compact('cartdata', 'sesid', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'apikey', 'apisignature', 'paymenturl', 'billinginfo', 'deliverycost', 'deliverytype', 'packingfee', 'discounttext', 'discount', 'currency', 'payenv', 'orderincid', 'taxLabelOnly', 'handlingfee', 'fuelcharges'));
-        }
+        return OrderMaster::where('order_id', (int) $request->query('order'))
+            ->where('user_id', $request->user()->cust_id)->where('order_type', 1)->first();
     }
 
-    public function atome()
+    /**
+     * GET /paypal (from paymentform): PayPal Orders v2 for the order's stored total; the customer
+     * approves at PayPal and comes back to GET /paypal/return, where the payment is captured.
+     * Test or live: PAYMENT_MODE (GatewayCredentials).
+     */
+    public function paypal(Request $request, \App\Services\Payments\PayPalCheckout $paypal)
     {
+        [$order, $redirect] = $this->cartOrder($request);
+        if ($redirect) return $redirect;
 
-        $paymenturl = $username = $password = $paymenturl = $apikey = $apisignature = $billcountryname = $shipcountryname = '';
-        $billinginfo = [];
-        $paymethodname = $deliverytype = $emailsubject = $emailcontent = $companyname = $adminemail = $ccemail = $taxtitle = '';
-        $paymentmethod = $packingfee = $deliverycost = $deliverymethod = 0;
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
+        $back = 'paypal/return?order=' . $order->order_id;
+
+        try {
+            $created = $paypal->createOrder($order, url($back), url($back . '&cancelled=1'));
+            if (! $created['approve_url']) throw new \RuntimeException('PayPal returned no approval link.');
+        } catch (\Throwable $e) {
+            Log::error('PAYPAL START FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            return redirect('placeorder')->with('error', 'PayPal is not available right now. Please choose another payment method.');
         }
 
-        if (auth()->id() == 30548 || 1 == 1) {
-            $cust_id = auth()->id();
-            $SesCartObj = SessionCart::where('cust_id', $cust_id)->first();
-            $billinginfo = json_decode($SesCartObj->billinginfo, true);
-            $paymentmethod = ($SesCartObj->paymentmethod != '') ? $SesCartObj->paymentmethod : 0;
-            $deliverymethod = $SesCartObj->deliverymethod;
-            $if_items_unavailabel = $SesCartObj->if_unavailable;
-            $delivery_instructions = $SesCartObj->delivery_instructions;
-            $fuelcharge_percentage = $SesCartObj->fuelcharge_percentage;
-            $fuelcharges = $SesCartObj->fuelcharges;
-            $handlingfee = $SesCartObj->handlingfee;
-            $gst = $SesCartObj->gst;
-            $taxPercentage = $SesCartObj->taxPercentage;
-            $taxtitle = $SesCartObj->taxtitle;
-            $taxLabelOnly = $SesCartObj->taxLabelOnly;
-            $deliverytype = $SesCartObj->deliverytype;
-            $packingfee = $SesCartObj->packingfee;
-            $deliverycost = $SesCartObj->deliverycost;
-            $discount = $SesCartObj->discount;
-            $discounttext = $SesCartObj->discounttext;
-
-        }
-
-        $paymentmethod = 7;
-
-        $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
-
-        $cart = new Cart();
-        //$subtotal = $cart->getSubTotal();
-        $subtotal = $cartItems['subTotal'];
-
-        $orderid = $countryid = $orderincid = 0;
-        $country = '';
-
-        $country = $billinginfo['ship_country'];
-
-        // Shipping Cost
-
-        $deliverytype = $cart->getDeliveryMethod($deliverymethod);
-
-        $totalweight = 0;
-
-        /*$taxes = $cart->getGST($subtotal, $country);// hidded for DB
-
-        if($country != '') {
-        $taxvals = @explode("|", $taxes);
-        $taxtitle = $taxvals[0];
-        $gst = $taxvals[1];
-        } else {
-        $gst = $taxes;
-        }
-
-        //$gst = $cartItems['taxDetails']['taxTotal'];
-         */
-
-        $settings = PaymentSettings::where('Id', '=', '1')->select('min_package_fee')->first();
-        if ($country != 'SG') {
-            $packingfee = $settings->min_package_fee;
-        }
-        $boxfees = 0;
-
-        foreach ($cartdata as $key => $val) {
-            if (is_array($val)) {
-                $x = 0;
-                foreach ($val as $datakey => $dataval) {
-                    $totalweight = $totalweight + $dataval['weight'];
-                    $shippingbox = $dataval['shippingbox'];
-                    $quantity = $dataval['qty'];
-                    $boxfees = $cart->getPackagingFee($country, $totalweight, $subtotal, $gst, $deliverymethod, $shippingbox, $quantity);
-                }
-                // $deliverycost = $cart->shippingCost($country, $deliverymethod, $shippingbox, $quantity, $subtotal, $gst, $totalweight);
-            }
-        }
-
-        //$packingfee = number_format(($packingfee + $boxfees), 2); // hidded for DB
-
-        /*$discounttype = $disamount = 0;// hidded for DB
-        $discounttext = '';
-        if(Session::has('couponcode')) {
-        $discounttype = Session::get('discounttype');
-        $disamount = Session::get('discount');
-        $discounttext = Session::get('discounttext');
-        }
-         */
-        //$discount = $cart->getDiscount($subtotal, $gst, $deliverycost, $packingfee, $discounttype, $disamount);
-        //$discount = $cartItems['discountDetails']['discountTotal'];
-        //$grandtotal = $cart->getGrandTotal($subtotal, $gst, $deliverycost, $packingfee, $discount);
-
-        //$grandtotal = $cartItems['grandTotal']; //// hidded for DB
-        $subtotal = str_replace(',', '', $subtotal);
-
-        $grandtotal = $subtotal + $gst + $deliverycost + $packingfee + $fuelcharges + $handlingfee;
-        $grandtotal = $grandtotal - $discount;
-        $grandtotal = $grandtotal;
-
-        /*$subtotal = str_replace(',', '', $subtotal);
-        $deliverycost = str_replace(',', '', $deliverycost);
-        $packingfee = str_replace(',', '', $packingfee);
-        $gst = str_replace(',', '', $gst);
-        $grandtotal = str_replace(',', '', $grandtotal);
-        $discount = str_replace(',', '', $discount);
-         */
-
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-        }
-
-        $paymethod = PaymentMethods::where('id', '=', $paymentmethod)->first();
-        if ($paymethod) {
-            $paymethodname = $paymethod->payment_name;
-        }
-
-        if ($cartdata) {
-
-            $couponid = 0;
-            $userid = 0;
-            if (auth()->check()) {
-                $userid = auth()->id();
-            } else {
-                $chkcustomer = Customer::where('cust_email', '=', $billinginfo['bill_email'])->select('cust_id')->first();
-                if (!$chkcustomer) {
-                    Customer::insert(array('cust_firstname' => $billinginfo['bill_fname'], 'cust_lastname' => $billinginfo['bill_lname'], 'cust_email' => $billinginfo['bill_email'], 'cust_address1' => $billinginfo['bill_ads1'], 'cust_address2' => $billinginfo['bill_ads2'], 'cust_city' => $billinginfo['bill_city'], 'cust_state' => $billinginfo['bill_state'], 'cust_country' => $countryid, 'cust_zip' => $billinginfo['bill_zip'], 'cust_phone' => $billinginfo['bill_mobile'], 'cust_status' => 0));
-                    $cust = Customer::where('cust_id', '>', '0')->orderBy('cust_id', 'desc')->select('cust_id')->first();
-                    if ($cust) {
-                        $userid = $cust->cust_id;
-                    }
-                } else {
-                    $userid = $chkcustomer->cust_id;
-                }
-            }
-
-            if (Session::has('couponcode')) {
-                $couponcode = Session::get('couponcode');
-                $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-                if ($coupondata) {
-                    $couponid = $coupondata->id;
-                }
-            }
-            $fuelSettings = PaymentSettings::where('Id', '1')->select('fuelcharge_percentage')->first();
-
-            $isUnFulfilledOrderExist = OrderMaster::where(['user_id' => $userid,'is_fulfilled' => 0])->latest()->first();
-
-            $orderData = [
-                'shipping_cost' => $deliverycost,
-                'fuelcharge_percentage' => $billinginfo['ship_country'] != 'SG' ? ($fuelSettings ? $fuelSettings->fuelcharge_percentage : 0) : 0,
-                'fuelcharges' => $fuelcharges,
-                'handlingfee' => $handlingfee,
-                'packaging_fee' => $packingfee,
-                'ship_method' => $deliverymethod,
-                'tax_label' => $taxLabelOnly,
-                'tax_percentage' => $taxPercentage,
-                'tax_collected' => $gst,
-                'payable_amount' => $this->orderServices->roundDecimal($grandtotal),
-                'discount_amount' => $discount,
-                'discount_id' => $couponid,
-                'pay_method' => $paymethodname,
-                'ship_fname' => $billinginfo['ship_fname'],
-                'ship_lname' => $billinginfo['ship_lname'],
-                'ship_email' => $billinginfo['ship_email'],
-                'ship_mobile' => $billinginfo['ship_mobile'],
-                'ship_ads1' => $billinginfo['ship_ads1'],
-                'ship_ads2' => $billinginfo['ship_ads2'],
-                'ship_country' => $billinginfo['ship_country'],
-                'ship_city' => $billinginfo['ship_city'],
-                'ship_state' => $billinginfo['ship_state'],
-                'ship_zip' => $billinginfo['ship_zip'],
-                'bill_compname' => $billinginfo['bill_compname'],
-                'bill_fname' => $billinginfo['bill_fname'],
-                'bill_lname' => $billinginfo['bill_lname'],
-                'bill_email' => $billinginfo['bill_email'],
-                'bill_mobile' => $billinginfo['bill_mobile'],
-                'bill_ads1' => $billinginfo['bill_ads1'],
-                'bill_ads2' => $billinginfo['bill_ads2'],
-                'bill_city' => $billinginfo['bill_city'],
-                'bill_state' => $billinginfo['bill_state'],
-                'bill_zip' => $billinginfo['bill_zip'],
-                'bill_country' => $billinginfo['bill_country'],
-                'if_items_unavailabel' => $if_items_unavailabel,
-                'delivery_instructions' => $delivery_instructions,
-            ];
-
-            if ($isUnFulfilledOrderExist) {
-                $orderid = $orderincid = $isUnFulfilledOrderExist->order_id;
-                $ordermaster = OrderMaster::where('order_id', $orderid)->update($orderData + [
-                    'is_fulfilled' => 0,
-                    'user_id' => $userid,
-                    'order_status' => 0,
-                    'date_entered' => now()
-                ]);
-                if (!$ordermaster) return redirect('cart')->with('error', 'Unable to process your order. Please try again.');
-            }else{
-
-                $ordermaster = OrderMaster::create($orderData + [
-                    'is_fulfilled' => 0,
-                    'user_id' => $userid,
-                    'order_status' => 0,
-                    'date_entered' => now()
-                ]);
-                if (!$ordermaster) return redirect('cart')->with('error', 'Unable to process your order. Please try again.');
-                $orderid = $orderincid = $ordermaster->id;
-            }
-
-            //payment log
-            OrderPayment::create($orderData + [
-                'order_id' => $orderid,
-                'payment_status' => 0
-            ]);
-
-            $atomeitems = [];
-
-            foreach ($cartdata[$sesid] as $cart) {
-                $orderdetails = new OrderDetails;
-                $orderdetails['order_id'] = $orderid;
-                $orderdetails['prod_id'] = $cart['productId'];
-                $orderdetails['prod_name'] = $cart['productName'];
-                $orderdetails['prod_quantity'] = $cart['qty'];
-                $orderdetails['prod_unit_price'] = $cart['price'];
-                $orderdetails['prod_option'] = $cart['productoption'];
-                //$orderdetails['option_id'] = $cart['option_id'];
-                $orderdetails['Weight'] = $cart['weight'];
-                $orderdetails['prod_code'] = $cart['productcode'];
-                if (!Session::has('old_order_id')) {
-                    $orderdetails->save();
-                }
-
-                $desc = $image = '';
-
-                $qty = 0;
-                $product = Product::where('Id', '=', $cart['productId'])->select('Quantity', 'Image', 'EnShortDesc')->first();
-                if ($product->Quantity > $cart['qty']) {
-                    $qty = $product->Quantity - $cart['qty'];
-                    $desc = $product->EnShortDesc;
-                    if ($desc == '') {
-                        $desc = $cart['productName'];
-                    }
-                    $image = url('/') . '/uploads/product/' . $product->Image;
-                }
-                Product::where('Id', '=', $cart['productId'])->update(array('Quantity' => $qty));
-
-                $productname = $cart['productName'];
-
-                $sku = $ean = "";
-                if ($cart['productcode']) {
-                    $sku = $cart['productcode'];
-                    $ean = $cart['productcode'];
-                }
-
-
-                $atomeitems = array("itemId" => $cart['productId'], "name" => $productname, "price" => $cart['price'] * 100, "quantity" => $cart['qty'], "originalPrice" => $cart['price'] * 100);
-
-            }
-
-            $countrydata = Country::where('countrycode', '=', $billinginfo['bill_country'])->select('countryid', 'countryname')->first();
-            if ($countrydata) {
-                $countryid = $countrydata->countryid;
-                $billcountryname = $countrydata->countryname;
-            }
-
-            $shipcountrydata = Country::where('countrycode', '=', $billinginfo['ship_country'])->select('countryid', 'countryname')->first();
-            if ($shipcountrydata) {
-                $shipcountryname = $shipcountrydata->countryname;
-            }
-
-            Customer::where('cust_id', '=', $userid)->update(array('cust_firstname' => $billinginfo['bill_fname'], 'cust_lastname' => $billinginfo['bill_lname'], 'cust_address1' => $billinginfo['bill_ads1'], 'cust_address2' => $billinginfo['bill_ads2'], 'cust_city' => $billinginfo['bill_city'], 'cust_state' => $billinginfo['bill_state'], 'cust_country' => $countryid, 'cust_zip' => $billinginfo['bill_zip'], 'cust_phone' => $billinginfo['bill_mobile']));
-
-            // DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-
-            $currency = 'SGD';
-            $paysettings = PaymentSettings::where('id', '=', '1')->select('currency_type')->first();
-            if ($paysettings) {
-                $currency = $paysettings->currency_type;
-            }
-
-            $paymode = 'live';
-            $paymentmethod = PaymentMethods::where('id', '=', '7')->orWhere('payment_name', 'LIKE', '%Atome')->first();
-
-            if ($paymentmethod) {
-                $paymode = $paymentmethod->payment_mode;
-                if ($paymode == 'live') {
-                    $apikey = $paymentmethod->api_key;
-                    $apisignature = $paymentmethod->api_signature;
-                    $paymenturl = $paymentmethod->live_url;
-                } else {
-                    $apikey = $paymentmethod->test_api_key;
-                    $apisignature = $paymentmethod->test_api_signature;
-                    $paymenturl = $paymentmethod->testing_url;
-                }
-            }
-
-            $url = $paymenturl . "/auth";
-            $ch = curl_init($url);
-            $auth = base64_encode($apikey . ':' . $apisignature);
-            $header_str = "Authorization: Basic " . $auth;
-            $payload = json_encode(array("callbackUrl" => "https://hardwarecity.asia/atomecallback", "countryCode" => "SG"));
-            curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, array(
-                "Content-Type: application/json",
-                "Accept: application/json",
-                $header_str,
-            ));
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            $result = curl_exec($ch);
-            curl_close($ch);
-            
-            // Session::forget('cartdata');
-            // Session::forget('deliverymethod');
-            // Session::forget('if_unavailable');
-            // Session::forget('billinginfo');
-            // Session::forget('paymentmethod');
-            // Session::forget('discount');
-            // Session::forget('discounttext');
-            // Session::forget('couponcode');
-            // Session::forget('discounttype');
-            // Session::forget('old_order_id');
-
-            if ($result) {
-                $response = json_decode($result);
-
-                $authtoken = $response->code;
-
-                if ($authtoken == 'SUCCESS') {
-
-                    $url = $paymenturl . "/payments";
-
-                    $billmobile = $billinginfo['bill_mobile'];
-
-                    if (strlen($billmobile) > 8) {
-                        $billmobile = substr($billmobile, -8);
-                    }
-
-                    $billadd2 = $shipadd2 = "";
-                    if ($billinginfo['bill_ads2']) {
-                        $billadd2 = $billinginfo['bill_ads2'];
-                    }
-
-                    if ($billinginfo['ship_ads2']) {
-                        $shipadd2 = $billinginfo['ship_ads2'];
-                    }
-
-                    $closeurl = url('/') . '/cancelpayment?orderid=' . $orderincid;
-                    $returnurl = url('/') . '/success?orderid=' . $orderincid;
-
-                    $ch = curl_init($url);
-                    # Setup request to send json via POST.
-
-                    $payload = json_encode(array(
-                        "referenceId" => $orderincid,
-                        "currency" => $currency,
-                        "amount" => $grandtotal * 100,
-                        "callbackUrl" => url('/') . "/atomecallback",
-                        "paymentResultUrl" => $returnurl,
-                        "paymentCancelUrl" => $closeurl,
-                        "merchantReferenceId" => $orderincid,
-                        "customerInfo" => [
-                            "mobileNumber" => $billmobile,
-                            "fullName" => $billinginfo['bill_fname'] . ' ' . $billinginfo['bill_lname'],
-                            "email" => $billinginfo['bill_email'],
-                        ],
-                        "shippingAddress" => [
-                            "countryCode" => $billinginfo['ship_country'],
-                            "lines" => [
-                                $billinginfo['ship_ads1'],
-                            ],
-                            "postCode" => $billinginfo['ship_zip'],
-                        ],
-                        "billingAddress" => [
-                            "countryCode" => $billinginfo['bill_country'],
-                            "lines" => [
-                                $billinginfo['bill_ads1'],
-                            ],
-                            "postCode" => $billinginfo['bill_zip'],
-                        ],
-                        "taxAmount" => $gst * 100,
-                        "shippingAmount" => $deliverycost * 100,
-                        "originalAmount" => $grandtotal * 100,
-                        "items" => [$atomeitems],
-                    ));
-
-                    $url = $paymenturl . '/payments';
-                    $ch = curl_init($url);
-                    # Setup request to send json via POST.
-
-                    $auth = base64_encode($apikey . ':' . $apisignature);
-                    $header_str = "Authorization: Basic " . $auth;
-                    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-                    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
-                        "Content-Type: application/json",
-                        "Accept: application/json",
-                        $header_str,
-                    ));
-                    # Return response instead of printing.
-                    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                    # Send request.
-                    $result = curl_exec($ch);
-                    curl_close($ch);
-
-                    if ($result) {
-                        $response = json_decode($result);
-
-                        $apiPaymentUrl = $response->appPaymentUrl;
-
-                        if ($apiPaymentUrl) {
-                            if ($discounttext != '' && $discount != 0) {
-                                CouponCodeUsage::insert(array('coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $orderincid));
-                            }
-                            return redirect()->away($apiPaymentUrl);
-                        }
-                    }
-                }
-            }
-        }
+        return redirect()->away($created['approve_url']);
     }
 
-    public function commonCurl($data)
+    /** GET /paypal/return?order=ID&token=...: capture, then success (or back to the payment choice). */
+    public function paypalReturn(Request $request, \App\Services\Payments\PayPalCheckout $paypal, \App\Services\OrderPayments $payments)
     {
-        $cURLConnection = curl_init();
-        curl_setopt($cURLConnection, CURLOPT_HTTPHEADER, $data['header']);
-        curl_setopt($cURLConnection, CURLOPT_POST, 1);
-        curl_setopt($cURLConnection, CURLOPT_URL, $data['url']);
-        curl_setopt($cURLConnection, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($cURLConnection, CURLOPT_SSL_VERIFYHOST, false);
-        curl_setopt($cURLConnection, CURLOPT_SSL_VERIFYPEER, false);
-        curl_setopt($cURLConnection, CURLOPT_POSTFIELDS, json_encode($data['payload']));
-        $output = curl_exec($cURLConnection);
-        $httpCode = curl_getinfo($cURLConnection, CURLINFO_HTTP_CODE);
-        curl_close($cURLConnection);
-        return ['status_code' => $httpCode,'output' => $output];
-    }
-    
-    public function grabpayInquire(Request $request){
-        if($request->filled('order_id'))
-        {
-            $orderId = trim($request->order_id);
-            $gpay = new GrabPayFunctions;
-            $dateTime = gmdate("D, d M Y H:i:s \G\M\T");
-            $response = $this->commonCurl([
-                'url' => 'https://partner-api.grab.com/grabpay/partner/v2/one-time-charge/$orderId/status?currency=SGD',
-                'header' => [
-                    'Content-Type: application/json',
-                    'Authorization: Bearer ' . $access_token,
-                    'X-GID-AUX-POP: ' . $gpay->generatePopSignature($clientSec, $access_token, $dateTime),
-                    'Date: ' . $dateTime,
-                ],
-                'payload' => [
-                    'partnerTxID' => 'ORD_'.$orderId,
-                ],
-            ]);
-            
-            print_r(json_decode($response));
-        }else{
-            echo "Order ID is must";
-        }
-    }
-    
-    public function grabpayComplete(){
-        
-        $clientId = $clientSec = '';
-        $paymentmethod = PaymentMethods::where('id', '5')->first();
-        if ($paymentmethod){
-            $clientId = $paymentmethod->test_api_signature;
-            $clientSec = $paymentmethod->api_signature;
-        }
-        echo $clientSec;
-        $access_token = 'eyJhbGciOiJSUzI1NiIsImtpZCI6Il9kZWZhdWx0IiwidHlwIjoiSldUIn0.eyJhdWQiOiI2Y2RjNGU1ODJlMTE0OWM5YWI1ZGI4ZGJkMjdiZmUwOSIsImF1dGhfdGltZSI6MTc1MDIyNzI5NSwiZXhwIjoxNzgxNzYzMzExLCJpYXQiOjE3NTAyMjczMTEsImludF9zdmNfYXV0aHpfY3R4IjoiYTA4OWFlMDA4NDE3NGYwMzljMDUzZmQ1NmUzM2FiNzQiLCJpc3MiOiJodHRwczovL2lkcC5ncmFiLmNvbSIsImp0aSI6ImxRc29XZW5vVDd1ejJZWWFvaTR3cWciLCJuYmYiOjE3NTAyMjcxMzEsInBpZCI6IjVlMzE1YjE4LTdiYmYtNDg1OS04YmEwLTM2Njk3MGQ4MjI2YiIsInNjcCI6IltcIjhiYTAzMDBhNWZhNTRlOGNiYTNkZWJmY2QxNTgzZjIwXCJdIiwic3ViIjoiM2hCX0ZmWF9kbnpqNHc0MFU4TkwxZy0ydFlZaEdNczg1TGpQU2NKUllsMlNRIiwic3ZjIjoiUEFTU0VOR0VSIiwidGtfdHlwZSI6ImFjY2VzcyJ9.MQCqgjFGLxQy-X39ZA25bWPrN3det1rmxlRou9I9ZOdI_KYsVb5sTHi58KvnpWlWLHpPyWVb1pVCVhv05bFk-sjv7gTNBvDcFebBysWuaZhtI-KL3PjIX-HV1DUocoVu2_DE_I_xngiYcC-6fnnluhJ0-lfC8uYszIuSbfNlfQCucWHwnYEEIDSnRFyhN7U7ABz4gEF_gDm2rkM4VfLA6K8gqe2ZYEAhzuzkrlHdP7IN2DExPdOt7XFBCQZj6uT4ROtf2s1cI5taAtm_yT7bwwftaD-lMyV2CwCSsZ6ziy5ukHrai6jf1U9ciHeN8CaNcBSd_e_NpfCoF6pHDQUr7g';
-        $gpay = new GrabPayFunctions;
-        $dateTime = gmdate("D, d M Y H:i:s \G\M\T");
-        try{
-            $postRequest = array(
-                'partnerTxID' => $_COOKIE['partnerTxID']
-            );
-            
-            
-            $cURLConnection = curl_init('https://partner-api.grab.com/grabpay/partner/v2/charge/complete');
-            curl_setopt($cURLConnection, CURLOPT_POST, 1);
-            curl_setopt($cURLConnection, CURLOPT_POSTFIELDS, json_encode($postRequest));
-            curl_setopt($cURLConnection, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($cURLConnection, CURLOPT_HTTPHEADER, array(
-                'Content-Type: application/json',
-                'Authorization: Bearer ' . $access_token,
-                'X-GID-AUX-POP: ' . $gpay->generatePopSignature($clientSec, $access_token, $dateTime),
-                'Date: ' . $dateTime,
-            ));
-            $apiResponse = curl_exec($cURLConnection);
-            curl_close($cURLConnection);
-            
-            // $apiResponse - available data from the API request
-            $jsonArrayResponse = json_decode($apiResponse);
+        $order = $this->returnedOrder($request);
+        if (! $order) return redirect('placeorder');
+        if ((int) $order->order_status !== 0) return redirect('success?orderid=' . $order->order_id); // already paid (refresh)
 
-            /*$completeGrabpayPayment = $this->commonCurl([
-                'url' => 'https://partner-api.grab.com/grabpay/partner/v2/charge/complete',
-                'header' => [
-                    'Content-Type: application/json',
-                    'Authorization: Bearer ' . $access_token,
-                    'X-GID-AUX-POP: ' . $gpay->generatePopSignature($clientSec, $access_token, $dateTime),
-                    'Date: ' . $dateTime,
-                ],
-                'payload' => [
-                    'partnerTxID' => $_COOKIE['partnerTxID'],
-                ],
-            ]);*/
-            
-            print_r($jsonArrayResponse);
-        }catch(Exception $e){
-            echo $e->getMessage();
+        if ($request->boolean('cancelled')) {
+            return redirect('placeorder')->with('error', 'The PayPal payment was cancelled. You have not been charged.');
         }
-        
-        print_r([
-                'partnerTxID' => $_COOKIE['partnerTxID'],
-            ]);
 
-        // print_r($completeGrabpayPayment);
+        $captureId = null;
+        $paypalOrderId = (string) $request->query('token', '');
+        if ($paypalOrderId !== '') {
+            try {
+                // Captures, then checks it belongs to this order and paid its full total.
+                $captureId = $paypal->capture($order, $paypalOrderId);
+            } catch (\Throwable $e) {
+                Log::error('PAYPAL CAPTURE FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            }
+        }
+
+        if (! $captureId) {
+            return redirect('placeorder')->with('error', 'Your PayPal payment was not completed. You have not been charged; please try again.');
+        }
+
+        // Paid, cart emptied, confirmation emailed (idempotent).
+        $payments->markPaid($order, $captureId);
+
+        return redirect('success?orderid=' . $order->order_id);
+    }
+
+    /**
+     * GET /atome (from paymentform): Atome payment for the order's stored total; the customer pays at
+     * Atome and comes back to GET /atome/return, where the result is checked with Atome.
+     * Test or live: PAYMENT_MODE (GatewayCredentials).
+     */
+    public function atome(Request $request, \App\Services\Payments\AtomeCheckout $atome)
+    {
+        $billinginfo = Session::get('billinginfo', []);
+        if (! \App\Services\Payments\AtomeCheckout::isEligible($billinginfo['bill_country'] ?? '', $billinginfo['bill_mobile'] ?? '')) {
+            return redirect('placeorder')->with('error', 'Invalid Country / Phone Number');
+        }
+
+        [$order, $redirect] = $this->cartOrder($request);
+        if ($redirect) return $redirect;
+
+        $back = 'atome/return?order=' . $order->order_id;
+
+        try {
+            // A new reference per attempt (Atome refuses a reused one; the cart order is reused on retry).
+            $reference = \App\Services\Payments\AtomeCheckout::newReference($order);
+            $url = $atome->createPayment($order, url($back), url($back . '&cancelled=1'), true, $reference);
+            OrderMaster::where('order_id', $order->order_id)->update(['trans_id' => $reference]);
+        } catch (\Throwable $e) {
+            Log::error('ATOME START FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            return redirect('placeorder')->with('error', 'Atome is not available right now. Please choose another payment method.');
+        }
+
+        return redirect()->away($url);
+    }
+
+    /** GET /atome/return?order=ID: ask Atome whether it is paid, then success / pending / back to the choice. */
+    public function atomeReturn(Request $request, PaymentVerifier $verifier, \App\Services\OrderPayments $payments)
+    {
+        $order = $this->returnedOrder($request);
+        if (! $order) return redirect('placeorder');
+        if ((int) $order->order_status !== 0) return redirect('success?orderid=' . $order->order_id);
+
+        if ($request->boolean('cancelled')) {
+            return redirect('placeorder')->with('error', 'The Atome payment was cancelled. You have not been charged.');
+        }
+
+        // GET /payments/{reference} at Atome: status PAID and the full order amount.
+        $result = $verifier->verify($order);
+        if ($result['verified']) {
+            $payments->markPaid($order, (string) $result['transaction_id']);
+
+            return redirect('success?orderid=' . $order->order_id);
+        }
+
+        Log::warning('ATOME NOT CONFIRMED', ['order_id' => $order->order_id, 'reason' => $result['reason']]);
+
+        if (str_contains(strtoupper($result['reason']), 'PROCESSING')) {
+            return view('frontend.payment.pendingverification', ['orderid' => $order->order_id]);
+        }
+
+        return redirect('placeorder')->with('error', 'Your Atome payment was not completed. Please try again or choose another payment method.');
     }
 
     public function clearAllSession()
@@ -1171,126 +413,24 @@ class PaymentController extends Controller
 
     public function success(Request $request)
     {
-        // Clear sessions
-        $this->clearAllSession();
-            
         $orderid = $request->orderid;
 
-        // GrabPay Starts
-        if($request->has('code') || $request->has('error'))
-        {
-            $paymentLog = Paymentlog::create([
-                'order_id' => $orderid,
-                'received_values' => serialize($request->all()),
-                'status' => $request->has('error') ? 'failure' : 'success',
-            ]);
-            
-            if($request->has('code')) OrderMaster::where('order_id', '=', $orderid)->update([
-                'oauth_token' => $request->code
-            ]);
-    
-            if ($request->has('error')){ 
-                $this->paymentLogUpdate($orderid, 2);
-                return redirect("cancelpayment?orderid=$orderid");
-            }
-            
-            if($request->has('code') && isset($_COOKIE['code_verifier'])) 
-            {
-                //Step 1 - get token
-                try
-                {
-                    $paymentmethod = PaymentMethods::where('id', '5')->first();
-                    $clientId = $paymentmethod->test_api_signature ?? '';
-                    $clientSec = $paymentmethod->api_signature ?? '';
-                    
-                    if(empty($paymentmethod)){
-                        Log::alert('ORDER ID : ' . $orderid . ' grabpay payment gateway is not available.');
-                        $this->paymentLogUpdate($orderid, 2, 'Grabpay payment gateway is not available.');
-                        return redirect("cancelpayment?orderid=$orderid");
-                    }
-                    
-                    $oAuthTokenResult = $this->commonCurl([
-                        'url' => 'https://partner-api.grab.com/grabid/v1/oauth2/token',
-                        'header' => [
-                            'Content-Type: application/json',
-                        ],
-                        'payload' => [
-                            'code' => $request->code,
-                            'client_id' => $clientId,
-                            'grant_type' => 'authorization_code',
-                            'redirect_uri' => url('success?orderid='.$orderid),
-                            'code_verifier' => $_COOKIE['code_verifier'] ?? '',
-                            'client_secret' => $clientSec,
-                        ],
-                    ]);
-    
-                    if ($oAuthTokenResult['status_code'] != 200) {
-                        Log::alert('ORDER ID : ' . $orderid . ' grabpay oauth token api curl error. RESPONSE = '.serialize($oAuthTokenResult));
-                        $this->paymentLogUpdate($orderid, 2, 'Grabpay oauth token api curl error.');
-                        return redirect("cancelpayment?orderid=$orderid");
-                    }
-                    
-                    $resultObj = json_decode($oAuthTokenResult['output']);
-        
-                    //Step 2 - Complete charge
-                    if (isset($resultObj->access_token))
-                    {
-                        $gpay = new GrabPayFunctions;
-                            
-                        $completeGrabpayPayment = $this->commonCurl([
-                            'url' => 'https://partner-api.grab.com/grabpay/partner/v2/charge/complete',
-                            'header' => [
-                                'Content-Type: application/json',
-                                'Authorization: Bearer ' . $resultObj->access_token,
-                                'X-GID-AUX-POP: ' . $gpay->generatePopSignature($clientSec, $resultObj->access_token),
-                                'Date: ' . gmdate("D, d M Y H:i:s \G\M\T"),
-                            ],
-                            'payload' => [
-                                'partnerTxID' => 'ORD_'.$orderid,
-                            ],
-                        ]);
-                        
-                        $completeResultObj = json_decode($completeGrabpayPayment['output']);
-                        Paymentlog::where('order_id',$orderid)->update([
-                            'received_values' => serialize($completeResultObj),
-                            'status' => $completeGrabpayPayment['status_code'] == 200 ? 'success' : 'failure'
-                            ]
-                        );
-                        
-                        if ($completeGrabpayPayment['status_code'] != 200) {
-                            Log::alert('ORDER ID : ' . $orderid . ' grabpay complete api curl error. RESPONSE = '.serialize($completeGrabpayPayment));
-                            $this->paymentLogUpdate($orderid, 2, 'Grabpay complete api curl error. RESPONSE = '.serialize($completeGrabpayPayment));
-                            return redirect("cancelpayment?orderid=$orderid");
-                        }
-
-                    } else {
-                        Log::alert('ORDER ID : ' . $orderid . ' grabpay oauth token api not return access_token key.');
-                        $this->paymentLogUpdate($orderid, 2, 'Grabpay oauth token api not return access_token key.');
-                        return redirect("cancelpayment?orderid=$orderid");
-                    }
-    
-                } catch (Exception $th) {
-                    Log::alert('ORDER ID : ' . $orderid . ' grabpay trycatch hit. so payment is not completed. ERROR = '.serialize($th->getMessage()));
-                    $this->paymentLogUpdate($orderid, 2, $th->getMessage());
-                    return redirect("cancelpayment?orderid=$orderid");
-                }
-                
-            }else{
-                Log::alert('ORDER ID : ' . $orderid . ' Cookie verifier missing :'.(isset($_COOKIE['code_verifier'])?$_COOKIE['code_verifier']:''));
-                Log::alert('ORDER ID : ' . $orderid . ' Code missing :'.($request->has('code')?$request->code:''));
-                $this->paymentLogUpdate($orderid, 2, 'Missing code or cookie verifier in grabpay callback. '.($request->has('code')?$request->code:''));
-                return redirect("cancelpayment?orderid=$orderid");
-            }
-    
+        // GrabPay sends the customer back to this URL (the redirect URI registered with Grab):
+        // ?orderid=..&code=..&state=.. when approved, ?orderid=..&error=.. when not.
+        if ($request->has('code') || $request->has('error')) {
+            $grabResult = $this->completeGrabPay($request, (int) $orderid);
+            if ($grabResult !== true) return $grabResult;
         }
-        // Grabpay Ends
+
+        // Clear sessions (after GrabPay: a failed GrabPay goes back to the payment choice, which needs them)
+        $this->clearAllSession();
 
         // Non-GrabPay returns (PayPal, Atome, Hoolah, Stripe) must be confirmed with the gateway
         if (!$request->has('code')) {
             $paymentVerifier = app(PaymentVerifier::class);
             $verification = $paymentVerifier->verify(OrderMaster::where('order_id', '=', $orderid)->first(), $request->all());
             if (!$paymentVerifier->allowsMarkingPaid($verification, $orderid)) {
-                return view('public/Payment.pendingverification', compact('orderid'));
+                return view('frontend.payment.pendingverification', compact('orderid'));
             }
         }
 
@@ -1459,187 +599,28 @@ class PaymentController extends Controller
             }
         }
         
-        return view('public/Payment.success');
+        return view('frontend.payment.success', $this->successPageData($request));
     }
 
-    public function cancelpayment(Request $request)
+    /**
+     * Order number and links for the success page: only a paid order the signed-in customer may see
+     * (their own, or a quotation of their group). The order id comes from the URL, so anything
+     * else gets the plain "order completed" message without details.
+     */
+    private function successPageData(Request $request): array
     {
-        // Clear sessions
-        $this->clearAllSession();
+        $user = $request->user();
+        $order = OrderMaster::where('order_id', (int) $request->query('orderid', $request->input('orderid')))->where('order_status', '>', 0)->first();
 
-        $orderid = $request->orderid;
-
-        // Payment failed, update order fulfillment status and payment details
-        $this->paymentLogUpdate($orderid, 2);
-
-        $order = OrderMaster::where('order_id', '=', $orderid)->first();
-        if ($order) {
-            if ($order->order_type == 2) {
-                OrderMaster::where('order_id', '=', $orderid)->update(array('quotation_status' => '1'));
-            }
-            $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
-
-            $logo = url('/') . '/front/img/logo.png';
-            $logo = '<img src="' . $logo . '">';
-
-            $itemdetails = '<table style="width:100%;" border="0" cellpadding="5" cellspacing="0">';
-            $itemdetails .= '<tr><th width="40%" style="text-align:left; border:1px solid #dee2e6;">Item</th><th width="15%" style="text-align:center; border:1px solid #dee2e6;">Quantity</th><th width="25%" style="text-align:right; border:1px solid #dee2e6;">Price</th><th width="20%" style="text-align:right; border:1px solid #dee2e6;">Total</th></tr>';
-
-            $orderid = $order->order_id;
-            if (strlen($orderid) == 3) {
-                $orderid = date('Ymd', strtotime($order->date_entered)) . '0' . $orderid;
-            } elseif (strlen($orderid) == 2) {
-                $orderid = date('Ymd', strtotime($order->date_entered)) . '00' . $orderid;
-            } elseif (strlen($orderid) == 1) {
-                $orderid = date('Ymd', strtotime($order->date_entered)) . '000' . $orderid;
-            } else {
-                $orderid = date('Ymd', strtotime($order->date_entered)) . $orderid;
-            }
-
-            $tax = '';
-            $taxes = Country::where('countrycode', '=', $order->ship_country)->first();
-            if ($taxes) {
-                $tax = $taxes->taxtitle . ' - ' . $taxes->taxpercentage;
-            }
-
-            if ($orderdetails) {
-                foreach ($orderdetails as $orderdetail) {
-                    $itemdetails .= '<tr><td style="border:1px solid #dee2e6;">' . $orderdetail->prod_name;
-                    if ($orderdetail->prod_option != '') {
-                        $itemdetails .= '<span style="color: #6c757d !important">Option: ' . $orderdetail->prod_option . '</span>';
-                    }
-                    $itemdetails .= '</td><td style="text-align:center; border:1px solid #dee2e6;">' . $orderdetail->prod_quantity . '</td>';
-                    $itemdetails .= '<td style="text-align:right; border:1px solid #dee2e6;">S$' . $orderdetail->prod_unit_price . '</td>';
-                    $itemdetails .= '<td style="text-align:right; border:1px solid #dee2e6;">S$' . number_format(($orderdetail->prod_quantity * $orderdetail->prod_unit_price), 2) . '</td></tr>';
-                }
-            }
-
-            $itemdetails .= '<tr><td colspan="4" style="border:1px solid #dee2e6;">&nbsp;</td></tr>';
-            $itemdetails .= '<tr><td colspan="2" style="border:1px solid #dee2e6;">&nbsp;</td><td style="border:1px solid #dee2e6;">Sub Total</td><td style="text-align:right; border:1px solid #dee2e6;">S$' . number_format($order->payable_amount - ($order->shipping_cost + $order->packaging_fee + $order->tax_collected), 2) . '</td></tr>';
-            $itemdetails .= '<tr><td colspan="2" style="border:1px solid #dee2e6;">&nbsp;</td><td style="border:1px solid #dee2e6;">Tax (' . $tax . '%)</td><td style="text-align:right; border:1px solid #dee2e6;">S$' . number_format($order->tax_collected, 2) . '</td></tr>';
-            $itemdetails .= '<tr><td colspan="2" style="border:1px solid #dee2e6;">&nbsp;</td><td style="border:1px solid #dee2e6;">Shipping</td><td style="text-align:right; border:1px solid #dee2e6;">S$' . number_format($order->shipping_cost, 2) . '</td></tr>';
-            $itemdetails .= '<tr><td colspan="2" style="border:1px solid #dee2e6;">&nbsp;</td><td style="border:1px solid #dee2e6;">Packaging Fee</td><td style="text-align:right; border:1px solid #dee2e6;">S$' . number_format($order->packaging_fee, 2) . '</td></tr>';
-            if ($order->discount_amount != '0.00') {
-                $itemdetails .= '<tr><td colspan="2" style="border:1px solid #dee2e6;">&nbsp;</td><td style="border:1px solid #dee2e6;">Discount</td><td style="text-align:right; border:1px solid #dee2e6;">S$' . number_format($order->discount_amount, 2) . '</td></tr>';
-            }
-            $itemdetails .= '<tr><td colspan="2" style="border:1px solid #dee2e6;">&nbsp;</td><td style="border:1px solid #dee2e6;"><b>Grand Total</b></td><td style="text-align:right; border:1px solid #dee2e6;"><b>S$' . number_format($order->payable_amount, 2) . '</b></td></tr>';
-
-            $emailsubject = $emailcontent = '';
-
-            $companyname = $adminemail = $ccemail = $customername = $customeremail = $companydetails = $statusdetails = '';
-            $shippinginfo = $billinginfo = '';
-            $shipmethod = '';
-
-            $setting = Settings::where('id', '=', '1')->first();
-            if ($setting) {
-                $companyname = $setting->company_name;
-                $adminemail = $setting->admin_email;
-                $ccemail = $setting->cc_email;
-
-                $companydetails .= '<table><tr><td>' . nl2br($setting->company_address) . '</td></tr>';
-                $companydetails .= '<tr><td>Fax: ' . $setting->company_fax . '</td></tr>';
-                $companydetails .= '<tr><td>GST No: ' . $setting->GST_res_no . '</td></tr></table>';
-
-                $statusdetails .= '<table><tr><td style="vertical-align:top">Date: ' . date("d/m/Y", strtotime($order->date_entered)) . '</td></tr>';
-
-                if ($order->order_status == 0) {
-                    $statusdetails .= '<tr><td>Status: Payment Pending</td></tr>';
-                } elseif ($order->order_status == 1) {
-                    $statusdetails .= '<tr><td>Status: Paid, Shipping Pending</td></tr>';
-                }
-
-                $shipping = ShippingMethods::where('Id', '=', $order->ship_method)->select('EnName')->first();
-                if ($shipping) {
-                    $statusdetails .= '<tr><td>Delivery Method: ' . $shipping->EnName . '</td></tr>';
-                    $shipmethod = $shipping->EnName;
-                }
-
-                if ($order->if_items_unavailabel == 1) {
-                    $statusdetails .= '<tr><td>If item(s) unavailable: Call Me</td></tr>';
-                } elseif ($order->if_items_unavailabel == 2) {
-                    $statusdetails .= '<tr><td>If item(s) unavailable: Do Not Replace</td></tr>';
-                } else {
-                    $statusdetails .= '<tr><td>If item(s) unavailable: Replace</td></tr>';
-                }
-
-                if (stripos($shipmethod, 'Self Collect') !== false) {
-                    $shippinginfo .= '<table><tr><td>' . $shipmethod . '</td></tr></table>';
-                } else {
-                    $shippinginfo .= '<table><tr><td>' . $order->ship_fname . ' ' . $order->ship_lname . '</td></tr>';
-                    $shippinginfo .= '<tr><td>' . $order->ship_ads1 . '</td></tr>';
-                    if ($order->ship_ads2) {
-                        $shippinginfo .= '<tr><td>' . $order->ship_ads2 . '</td></tr>';
-                    }
-                    $shippinginfo .= '<tr><td>' . $order->ship_city . '</td></tr>';
-                    $shippinginfo .= '<tr><td>' . $order->ship_state . ' - ' . $order->ship_zip . '</td></tr>';
-                    $shippinginfo .= '<tr><td>Email: ' . $order->ship_email . '</td></tr>';
-                    $shippinginfo .= '<tr><td>Mobile: ' . $order->ship_mobile . '</td></tr>';
-                    $shippinginfo .= '</table>';
-                }
-                $billinginfo .= '<table><tr><td>' . $order->bill_fname . ' ' . $order->bill_lname . '</td></tr>';
-                $billinginfo .= '<tr><td>' . $order->bill_ads1 . '</td></tr>';
-                if ($order->bill_ads2) {
-                    $billinginfo .= '<tr><td>' . $order->bill_ads2 . '</td></tr>';
-                }
-                $billinginfo .= '<tr><td>' . $order->bill_city . '</td></tr>';
-                $billinginfo .= '<tr><td>' . $order->bill_state . ' - ' . $order->bill_zip . '</td></tr>';
-                $billinginfo .= '<tr><td>Email: ' . $order->bill_email . '</td></tr>';
-                $billinginfo .= '<tr><td>Mobile: ' . $order->bill_mobile . '</td></tr>';
-                $billinginfo .= '</table>';
-
-                $emailtemplate = EmailTemplate::where('template_type', '=', '2')->where('status', '=', '1')->first();
-                if ($emailtemplate) {
-                    $emailsubject = $emailtemplate->subject;
-                    $emailcontent = $emailtemplate->content;
-                }
-
-                $customer = Customer::where('cust_id', '=', $order->user_id)->first();
-                if ($customer) {
-                    $customername = $customer->cust_firstname . ' ' . $customer->cust_lastname;
-                    $customeremail = $customer->cust_email;
-                }
-
-                $emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
-                $emailsubject = str_replace('{status}', 'payment not successful', $emailsubject);
-                $emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
-                $emailcontent = str_replace('{customername}', $customername, $emailcontent);
-                $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-                $emailcontent = str_replace('{email}', $adminemail, $emailcontent);
-                $emailcontent = str_replace('{orderid}', $orderid, $emailcontent);
-                $emailcontent = str_replace('{companyaddress}', $companydetails, $emailcontent);
-                $emailcontent = str_replace('{statusdetails}', $statusdetails, $emailcontent);
-                $emailcontent = str_replace('{billinginfo}', $billinginfo, $emailcontent);
-                $emailcontent = str_replace('{shippinginfo}', $shippinginfo, $emailcontent);
-                $emailcontent = str_replace('{paymentmethod}', $order->pay_method, $emailcontent);
-                $emailcontent = str_replace('{orderdetails}', $itemdetails, $emailcontent);
-
-                $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-                $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-                $headers .= 'X-Mailer: PHP/' . phpversion();
-                $headers .= "MIME-Version: 1.0\r\n";
-                $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-
-                #@mail($customeremail, $emailsubject, $emailcontent, $headers);
-                #@mail($adminemail, $emailsubject, $emailcontent, $headers);
-                try{
-                    // Mail::send([], [], function ($message) use ($adminemail, $customeremail, $emailsubject, $emailcontent) {
-                    //     $message->to([$customeremail, $adminemail])
-                    //         ->subject($emailsubject)
-                    //         ->from(env('MAIL_USERNAME'), env('APP_NAME'))
-                    //         ->html($emailcontent);
-                    // });
-                }catch(Exception $e){
-                    Log::error('ORDER ID : ' . $order->order_id . ' email is not works.');
-                }
-            }
+        if (! $order || ! $user || ((int) $order->user_id !== (int) $user->cust_id && ! \App\Services\Quotations::canView($user, $order))) {
+            return [];
         }
 
-        return view('public/Payment.cancelpayment', compact('order'));
-    }
-
-    public function atomecallback()
-    {
-        //echo "hai";
+        // Only what the page shows: the number, the email it went to, and links to the order / invoice.
+        return [
+            'order' => $order,
+            'orderNumber' => $order->displayNumber(),
+        ];
     }
 
     public function grabpaywebhook(Request $request)
@@ -1647,120 +628,97 @@ class PaymentController extends Controller
         Log::info('Grabpay hook : ' . serialize($request->all()));
     }
 
-    public function grabpay()
+    /**
+     * GET /grabpay (from paymentform): charge/init for the order's stored total, then GrabID, where the
+     * customer approves; Grab sends them back to /success?orderid=ID (completeGrabPay()).
+     * Test or live: PAYMENT_MODE; test mode needs GRABPAY_TEST_* (GrabPay is hidden otherwise).
+     */
+    public function grabpay(Request $request, \App\Services\Payments\GrabPayCheckout $grab)
     {
-        $paymentmethod = PaymentMethods::where('id', '5')->first();
-        if (!Session::has('billinginfo') || !$paymentmethod) return redirect('/');
-
-        $cust_id = auth()->id();
-        $SesCartObj = SessionCart::where('cust_id',$cust_id)->first();
-        $billinginfo = json_decode($SesCartObj->billinginfo,true);
-        $fuelcharges =  $SesCartObj->fuelcharges;
-        $handlingfee =  $SesCartObj->handlingfee;
-        $gst = $SesCartObj->gst;
-        $packingfee = $SesCartObj->packingfee;
-        $deliverycost = $SesCartObj->deliverycost;
-        $discount = $SesCartObj->discount;
-
-        $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
-        $cartdata = $cartItems['cartItems'];
-
-        if (empty($cartdata)) return redirect('/');
-
-		$subtotal = $cartItems['subTotal'];
-		$grandtotal = $subtotal + $gst + $deliverycost + $packingfee+ $fuelcharges + $handlingfee;
-		$grandtotal = $this->orderServices->roundDecimal(($grandtotal - $discount));
-
-        //Create order
-        $orderCreate = $this->orderServices->createOrder();
-
-        if ($orderCreate['status'] == false) return redirect('cancelpayment', ['orderid' => ($orderCreate['orderId'] ?? '')]);
-        
-        // session()->put('old_order_id', $orderCreate['orderId']);
-
-        $userid = $orderCreate['userId'];
-        DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-        $orderid = $orderCreate['orderId'];
-
-        $couponid = 0;
-        if (Session::has('couponcode')) {
-            $couponcode = Session::get('couponcode');
-            $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-            if ($coupondata)  $couponid = $coupondata->id;
+        if (! $grab->isConfigured()) {
+            return redirect('placeorder')->with('error', 'GrabPay is not available right now. Please choose another payment method.');
         }
 
-        if (!empty($couponid) && !empty($discount))  CouponCodeUsage::insert(['coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $orderid]);
+        [$order, $redirect] = $this->cartOrder($request);
+        if ($redirect) return $redirect;
+
+        // One partnerTxID per attempt (Grab refuses a reused one; the cart order is reused on retry).
+        $partnerTxId = \App\Services\Payments\GrabPayCheckout::newPartnerTxId($order);
 
         try {
-
-            // Payment gateway details
-            define('CONST_PARTNER_SECRET', $paymentmethod->api_key);
-            define('CONST_CLIENT_SECRET', $paymentmethod->api_signature);
-            define('CONST_CLIENT_ID', $paymentmethod->test_api_signature);
-            define('CONST_PARTNER_ID', $paymentmethod->test_api_key);
-            define('CONST_MERCHANT_ID', $paymentmethod->merchant_id);
-            define('ENDPOINT_URL', 'https://partner-api.grab.com/');
-            define('CONST_REDIRECT_URI', url('success?orderid=' . $orderid));
-
-            //Generate HMAC Signature
-            $date = gmdate("D, d M Y H:i:s \G\M\T");
-            $partnerTxID = "ORD_" . $orderid;
-            setcookie('partnerTxID', $partnerTxID, time() + 36000);
-
-            $gpay = new GrabPayFunctions;
-            $payloadtoSign = json_encode([
-                'partnerTxID' => $partnerTxID,
-                'partnerGroupTxID' => "ORD_" . $orderid,
-                'amount' => $grandtotal * 100,
-                'currency' => 'SGD',
-                'merchantID' => CONST_MERCHANT_ID,
-                'description' => "Order from HardwareCity",
-            ]);
-            $authorizationCode = $gpay->ComputeHMAC($date, $payloadtoSign);
-
-            $cURLConnection = curl_init();
-            curl_setopt($cURLConnection, CURLOPT_HTTPHEADER, [
-                "Content-Type: application/json",
-                "Authorization:$authorizationCode",
-                "Date:$date",
-            ]);
-            $api_url = ENDPOINT_URL . 'grabpay/partner/v2/charge/init';
-            curl_setopt($cURLConnection, CURLOPT_POST, 1);
-            curl_setopt($cURLConnection, CURLOPT_URL, $api_url);
-            curl_setopt($cURLConnection, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($cURLConnection, CURLOPT_SSL_VERIFYHOST, false);
-            curl_setopt($cURLConnection, CURLOPT_SSL_VERIFYPEER, false);
-            curl_setopt($cURLConnection, CURLOPT_POSTFIELDS, $payloadtoSign);
-
-            $output = curl_exec($cURLConnection);
-
-            //Clear session variables
-            // Session::forget(['cartdata', 'deliverymethod', 'if_unavailable', 'billinginfo',
-            //     'paymentmethod', 'discount', 'discounttext', 'couponcode', 'discounttype'
-            // ]);
-            // , 'old_order_id',
-
-            if ($output === false) {
-                Log::alert('ORDER ID : ' . $orderid . ' grabpay curl error => '.curl_error($cURLConnection));
-                return redirect('cancelpayment', ['orderid' => $orderid]);
-            } else {
-
-                $resultObj = json_decode($output);
-                $returnRequest = $resultObj->request ?? '';
-                if (!empty($returnRequest)) {
-                    $wp_session['request'] = $returnRequest;
-                    setcookie('grabpay_request', $returnRequest, time() + 36000);
-                }
-                
-                curl_close($cURLConnection);
-
-                setcookie('my_order_id', $orderid, time() + 36000);
-                return redirect()->away($gpay->getAuthorizeLink($returnRequest));
-                // header('location:' . $gpay->getAuthorizeLink($returnRequest));
-                // exit;
-            }
-        } catch (Exception $e) {
-            return redirect('cancelpayment', ['orderid' => $orderid]);
+            $grabRequest = $grab->initCharge($order, $partnerTxId);
+        } catch (\Throwable $e) {
+            Log::error('GRABPAY INIT FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            return redirect('placeorder')->with('error', 'GrabPay is not available right now. Please choose another payment method.');
         }
+
+        // PKCE verifier and OAuth state stay on the server (session), not in browser cookies.
+        $codeVerifier = bin2hex(random_bytes(32));
+        $state = bin2hex(random_bytes(16));
+        Session::put('grabpay', ['order_id' => (int) $order->order_id, 'partner_tx_id' => $partnerTxId, 'code_verifier' => $codeVerifier, 'state' => $state]);
+        OrderMaster::where('order_id', $order->order_id)->update(['trans_id' => $partnerTxId]);
+
+        return redirect()->away($grab->authorizeUrl($grabRequest, $this->grabPayRedirectUri($order->order_id), $codeVerifier, $state));
+    }
+
+    /** The redirect URI registered with Grab (it must be identical in authorize and token exchange). */
+    private function grabPayRedirectUri(int $orderId): string
+    {
+        return url('success?orderid=' . $orderId);
+    }
+
+    /**
+     * GrabPay return (from success()): exchange the code, complete the charge, mark the order paid.
+     *
+     * @return true|\Illuminate\Http\RedirectResponse true when the order is paid; otherwise where to go
+     */
+    private function completeGrabPay(Request $request, int $orderId)
+    {
+        $grab = app(\App\Services\Payments\GrabPayCheckout::class);
+        $attempt = Session::get('grabpay');
+
+        // Only the signed-in customer's own order.
+        $order = OrderMaster::where('order_id', $orderId)->where('user_id', $request->user()->cust_id)->first();
+        if (! $order) return redirect('placeorder');
+        if ((int) $order->order_status !== 0) return true; // already paid (refresh)
+
+        $retry = fn (string $message) => redirect('placeorder')->with('error', $message);
+
+        if ($request->has('error')) {
+            Session::forget('grabpay');
+            return $retry('The GrabPay payment was cancelled. You have not been charged.');
+        }
+
+        // This browser must have started this attempt, and the OAuth state must match.
+        if (! $attempt || (int) $attempt['order_id'] !== $orderId
+            || ! hash_equals((string) $attempt['state'], (string) $request->query('state', $attempt['state']))) {
+            Log::warning('GRABPAY RETURN: no matching attempt', ['order_id' => $orderId]);
+            return $retry('Your GrabPay session has expired. Please try again; you have not been charged.');
+        }
+
+        try {
+            $token = $grab->exchangeCode((string) $request->query('code'), $attempt['code_verifier'], $this->grabPayRedirectUri($orderId));
+            $result = $grab->completeCharge($token, $attempt['partner_tx_id']);
+        } catch (\Throwable $e) {
+            Log::error('GRABPAY COMPLETE FAILED', ['order_id' => $orderId, 'error' => $e->getMessage()]);
+            return $retry('Your GrabPay payment could not be completed. Please try again or choose another payment method.');
+        }
+
+        try {
+            Paymentlog::create(['pay_method' => 'GrabPay', 'order_id' => $orderId, 'received_values' => json_encode($result['body']), 'status' => $result['status']]);
+        } catch (\Throwable $e) {
+            Log::info('GRABPAY COMPLETE RESPONSE', ['order_id' => $orderId, 'status' => $result['status'], 'body' => $result['body']]);
+        }
+
+        if (! $result['paid']) {
+            Log::warning('GRABPAY NOT PAID', ['order_id' => $orderId, 'status' => $result['status']]);
+            return $retry('Your GrabPay payment was not completed. Please try again or choose another payment method.');
+        }
+
+        Session::forget('grabpay');
+        // Paid, cart emptied, coupon recorded, confirmation emailed (idempotent).
+        app(\App\Services\OrderPayments::class)->markPaid($order, (string) ($result['tx_id'] ?: $attempt['partner_tx_id']));
+
+        return true;
     }
 }

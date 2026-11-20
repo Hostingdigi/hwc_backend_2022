@@ -24,7 +24,7 @@
         <div class="row">
 			<div class="col-12 col-md-3">
             <!-- Nav -->
-            @includeIf('frontend/Customer.leftnav')
+            @includeIf('frontend.customer.leftnav')
 			</div>
 			
 			<div class="col-12 col-md-9 col-lg-8 offset-lg-1">

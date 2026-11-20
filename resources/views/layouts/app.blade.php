@@ -67,17 +67,19 @@
         </script>
         @endif
 
-        @if($meta['seo_url'] == 'success')
-            @php
-                $billemail = '';
-                if(isset($_REQUEST['orderid'])) {
-                    $lastorderid = $_REQUEST['orderid'];
-                    $ordermastertbl = \App\Models\OrderMaster::where('order_id', '=', $lastorderid)->select('order_id','payable_amount','bill_email')->first();
-                    if($ordermastertbl) $billemail = $ordermastertbl->bill_email;
-                }
-            @endphp
+        @php
+            // Success page conversion data: only the signed-in customer's own, paid order
+            // (the order id comes from the URL, so never show another customer's email or amount).
+            $ordermastertbl = null;
+            if ($meta['seo_url'] == 'success' && request()->filled('orderid') && auth()->check()) {
+                $ordermastertbl = \App\Models\OrderMaster::where('order_id', (int) request('orderid'))
+                    ->where('user_id', auth()->id())->where('order_status', '>', 0)
+                    ->select('order_id', 'payable_amount', 'bill_email')->first();
+            }
+        @endphp
+        @if($ordermastertbl)
         <script>
-            var enhanced_conversion_data = {email : "{{$billemail}}"};
+            var enhanced_conversion_data = {email : @json((string) $ordermastertbl->bill_email)};
         </script>
         @endif
         
@@ -92,14 +94,15 @@
         </script>
         @endif
 
-        @if($meta['seo_url'] == 'success')
-        <!-- Event snippet for Purchase conversion page -->
+        @if($ordermastertbl && app()->environment('production'))
+        <!-- Event snippet for Purchase conversion page (gtag is only loaded in production) -->
         <script>
         gtag('event', 'conversion', {
             'send_to': 'AW-762150370/kTlHCKKpqrADEOL7tesC',
-            'value' : '{{ $ordermastertbl->payable_amount }}',
+            'value' : @json((float) $ordermastertbl->payable_amount),
             'currency': 'SGD',
-            'transaction_id': ''
+            // The order id lets Google Ads drop a duplicate when the success page is refreshed.
+            'transaction_id': @json((string) $ordermastertbl->order_id)
         });
         </script>
         @endif

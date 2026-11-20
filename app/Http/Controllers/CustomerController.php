@@ -14,16 +14,14 @@ use App\Models\OrderDeliveryDetails;
 use App\Models\OrderDeliveryInfo;
 use App\Models\OrderDetails;
 use App\Models\OrderMaster;
-use App\Models\PageContent;
-use App\Models\PaymentSettings;
 use App\Models\Product;
 use App\Models\Settings;
 use App\Models\UserLoggedDevices;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
-use Mail;
-use Session;
-use Auth;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Auth;
 
 class CustomerController extends Controller
 {
@@ -327,96 +325,8 @@ class CustomerController extends Controller
         }
     }
 
-    public function orderdetails($orderid)
-    {
-        $id = 'myorders';
-        if (auth()->check()) {
-            $orders = OrderMaster::where('order_id', '=', $orderid)->first();
-            //echo auth()->id();
-            if ($orders->user_id == auth()->id() || auth()->id() == 30197) {
-                $shipCountryData = Country::where('countrycode', $orders->ship_country)->first();
-                $billCountryData = Country::where('countrycode', $orders->bill_country)->first();
-                $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
-                return view('public/Customer.orderdetails', compact('orders', 'id', 'orderdetails', 'shipCountryData', 'billCountryData'));
-            } else {
-                $staticpage = PageContent::where('UniqueKey', '=', 'page-not-found')->first();
-                $bannerads = Bannerads::where('ban_status', '=', '1')->where('PageId', '=', 'page-not-found')->orderBy('display_order', 'asc')->get();
-                return view('public.staticpages', compact('staticpage', 'bannerads'));
-            }
-        } else {
-            return redirect('/login');
-        }
-    }
+    
 
-    public function quotationdetails(Request $request, $orderid)
-    {
-        $user = $request->user();
-        $id = 'quotations';
-        $showapprove = $showproceed = $showbtn = 1;
-        $customerid = $user->cust_id;
-        $groupadmin = $user->group_admin;
-        $customertype = $user->cust_type;
-
-        $orders = OrderMaster::where('order_id', '=', $orderid)->first();
-        if ($orders->user_id == $customerid && $groupadmin == 0) {
-
-            $chkcusttype = Customer::where('cust_type', '=', $customertype)->where('group_admin', '>', '0')->first();
-            if ($chkcusttype) {
-                if ($orders->group_admin_approval == 1) {
-                    $showapprove = 0;
-                    $showproceed = 1;
-                } else {
-                    $showapprove = 0;
-                    $showproceed = 0;
-                }
-            } else {
-                $showapprove = 0;
-                $showproceed = 1;
-            }
-        } elseif ($orders->user_id != $customerid && $groupadmin == 1) {
-            if ($orders->group_admin_approval == 0) {
-                $showapprove = 1;
-                $showproceed = 1;
-            }
-        } else {
-            $showapprove = 0;
-            $showproceed = 1;
-        }
-
-        $quoteexpiry = 0;
-        $settings = PaymentSettings::first();
-        if ($settings) {
-            $quoteexpiry = $settings->quotation_expiry_day;
-        }
-
-        $curdate = date('Y-m-d H:i:s');
-        $expiredate = date('Y-m-d H:i:s', strtotime($orders->created_at . '+' . $quoteexpiry . ' days'));
-
-        if (strtotime($expiredate) < strtotime($curdate)) {
-            $showbtn = 0;
-        } else if (strtotime($orders->created_at) < strtotime('2022-12-31 00:00:01')) {
-            $showbtn = 0;
-        }
-
-        $shipCountryData = Country::where('countrycode', $orders->ship_country)->first();
-        $billCountryData = Country::where('countrycode', $orders->bill_country)->first();
-
-        $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
-        return view('public/Customer.quotationdetails', compact('orders', 'id', 'orderdetails', 'showapprove', 'showproceed', 'showbtn', 'expiredate', 'shipCountryData', 'billCountryData'));
-    }
-
-    public function approvequotation($orderid)
-    {
-        $id = 'quotations';
-        OrderMaster::where('order_id', '=', $orderid)->update(array('group_admin_approval' => 1, 'approved_dt' => date('Y-m-d H:i:s')));
-        return redirect('quotationdetails/' . $orderid)->with('success', 'Quotation Successfully Approved!');
-    }
-
-    public function downloadquotation($orderid)
-    {
-        // Previously rendered public/customsql.php (a DB script, now removed). No quotation PDF exists yet.
-        abort(404);
-    }
 
     public function trackorder($orderid, $trackingno)
     {

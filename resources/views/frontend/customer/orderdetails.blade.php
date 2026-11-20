@@ -23,10 +23,8 @@
           </div>
         </div>
         <div class="row">
-			<div class="col-12 col-md-3">
             <!-- Nav -->
-            @includeIf('frontend/Customer.leftnav')
-			</div>
+            @includeIf('frontend.customer.leftnav')
 			
 			<div class="col-12 col-md-9">
 
@@ -84,7 +82,7 @@
 
                         <!-- Text -->
                         <p class="mb-0 font-size-sm font-weight-bold">
-							@if($orders->order_status == 0) Payment Pending @elseif($orders->order_status == 1) Paid, Shipping Pending @elseif($orders->order_status == 2) Shipped @elseif($orders->order_status == 3) Shipped @elseif($orders->order_status == 5) On the Way To You @elseif($orders->order_status == 6) Partially Delivered @elseif($orders->order_status == 7) Partially Refund @elseif($orders->order_status == 8) Fully Refund @elseif($orders->order_status == 9) Ready For Collection @endif
+							@if($orders->order_status == 0) Payment Pending @elseif($orders->order_status == 1) Paid, Shipping Pending @elseif($orders->order_status == 2) Shipped @elseif($orders->order_status == 3) Shipped @elseif($orders->order_status == 4) Delivered @elseif($orders->order_status == 5) On the Way To You @elseif($orders->order_status == 6) Partially Delivered @elseif($orders->order_status == 7) Partially Refund @elseif($orders->order_status == 8) Fully Refund @elseif($orders->order_status == 9) Ready For Collection @endif
                         </p>
 
                       </div>
@@ -152,14 +150,6 @@
 					  </div>
 					  <div class="col-12 col-md-4">
 					  
-						@php
-							$shippinginfo = '';
-							$shipping = \App\Models\ShippingMethods::where('Id', '=', $orders->ship_method)->select('EnName')->first();
-							if($shipping) {
-								$shippinginfo = $shipping->EnName;
-							}
-						@endphp
-						
 						<!-- Heading -->
 						<p class="mb-1 font-weight-bold">
 						  Shipping Info:
@@ -229,15 +219,10 @@
                 <ul class="list-group list-group-lg list-group-flush-y list-group-flush-x">
 					@foreach($orderdetails as $orderdetail)
 						@php
-							$productimage = $uniquekey = $productcolor = $productsize = $productweight = '';
-							$product = \App\Models\Product::where('Id', '=', $orderdetail->prod_id)->select('Image', 'UniqueKey', 'Color', 'Size', 'Weight', 'Price')->first();
-							if($product) {
-								$productimage = $product->Image;
-								$uniquekey = $product->UniqueKey;
-								$productsize = $product->Size;
-								$productcolor = $product->Color;
-								$productweight = $product->Weight;
-							}
+							// Preloaded in the controller; null when the product has since been deleted.
+							$product = $products[$orderdetail->prod_id] ?? null;
+							$productimage = $product->Image ?? '';
+							$uniquekey = $product->UniqueKey ?? '';
 						@endphp
 						<li class="list-group-item">
 							<div class="row align-items-center">
@@ -265,7 +250,7 @@
 									<!-- Text -->
 									<div class="font-size-sm text-muted">
 										<span>{{ $orderdetail->prod_quantity }} X S${{ $orderdetail->prod_unit_price }}</span>
-										@if($product->Price != $orderdetail->prod_unit_price)
+										@if($product && $product->Price != $orderdetail->prod_unit_price)
 											&nbsp;<span style="color:green;">(Price/ Discount Rate has been adjusted)</span>
 										@endif
 									</div>
@@ -275,22 +260,11 @@
 									<p class="mb-4 font-size-sm font-weight-bold">
 										Total Qty: {{ $orderdetail->prod_quantity }}
 										@php
-											$delivered = $refunded = 0;
-											$deliverydetails = \App\Models\OrderDeliveryDetails::where('order_id', '=', $orders->order_id)->where('prod_id', '=', $orderdetail->prod_id)->where('detail_id', '=', $orderdetail->detail_id)->get();
+											// Preloaded per order line (status 1 = delivered, 2 = refunded).
+											$lineDeliveries = ($deliveries[$orderdetail->detail_id] ?? collect())->where('prod_id', $orderdetail->prod_id);
+											$delivered = $lineDeliveries->where('status', 1)->sum('quantity');
+											$refunded = $lineDeliveries->where('status', 2)->sum('quantity');
 										@endphp
-										@if($deliverydetails)
-											@foreach($deliverydetails as $deliverydetail)											
-												@if($deliverydetail->status == 1)
-													@php 
-														$delivered = $delivered + $deliverydetail->quantity;
-													@endphp	
-												@elseif($deliverydetail->status == 2)
-													@php
-														$refunded = $refunded + $deliverydetail->quantity;
-													@endphp
-												@endif	
-											@endforeach
-										@endif	
 										@if($delivered > 0)
 										<br>Delivered: {{ $delivered }}
 										@endif
@@ -349,11 +323,6 @@
                     <span class="ml-auto">S${{ number_format($orders->packaging_fee, 2) }}</span>
                   </li>
 				  @if($orders->discount_id > 0)
-						@php
-							$coupondata = [];
-							$coupondata = \App\Models\Couponcode::where('id', '=', $orders->discount_id)->first();
-						@endphp
-						
 						@if($coupondata)
 							@if($coupondata->discount_type == 1)
 								<li class="list-group-item d-flex">
@@ -391,8 +360,7 @@
 							 PROCEED PAYMENT 
 						</a>						
 						@else
-							<!--a class="btn btn-lg btn-block btn-outline-dark" href="{{ url('/downloadinvoice/'.$orders->order_id) }}"-->
-						<a href="{{ url('/') }}/pdf/pdf/generatepdf.php?orderid={{ $orders->order_id }}" class="btn btn-lg btn-block btn-outline-dark">
+						<a href="{{ url('orders/'.$orders->order_id.'/pdf') }}" class="btn btn-lg btn-block btn-outline-dark">
 							 DOWNLOAD INVOICE
 						</a>
 						@endif

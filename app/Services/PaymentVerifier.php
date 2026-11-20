@@ -157,23 +157,44 @@ class PaymentVerifier
 
     protected function verifyAtome($order)
     {
+        // Web checkout saves each attempt's reference ("{order_id}-{time}") in trans_id; app orders use order_id
+        return $this->verifyAtomeReference($order, \App\Services\Payments\AtomeCheckout::referenceOf($order));
+    }
+
+    /**
+     * Asks Atome (with our API keys) whether the payment with this reference is PAID for the full
+     * order amount. Used by the return page and by the Atome callback, whose body is never trusted.
+     */
+    public function verifyAtomeReference($order, string $reference)
+    {
+        if (!$order) {
+            return $this->fail('order not found');
+        }
+
         $creds = $this->credentials(self::ATOME);
         if ($creds['url'] === '') {
             return $this->fail('atome url missing');
         }
 
-        // Orders are created with referenceId = order_id
-        $payment = Http::withBasicAuth($creds['key'], $creds['secret'])
-            ->acceptJson()
-            ->get(rtrim($creds['url'], '/') . '/payments/' . urlencode($order->order_id))
-            ->json();
+        try {
+            $response = Http::withBasicAuth($creds['key'], $creds['secret'])->acceptJson()->timeout(20)
+                ->get(rtrim($creds['url'], '/') . '/payments/' . urlencode($reference));
+        } catch (Throwable $e) {
+            return $this->fail('gateway check error: ' . $e->getMessage());
+        }
+
+        // Atome down / erroring: not an answer about the payment ("gateway check error" lets the callback ask for a retry)
+        if ($response->serverError()) {
+            return $this->fail('gateway check error: atome HTTP ' . $response->status());
+        }
+        $payment = $response->json() ?? [];
 
         if (($payment['status'] ?? '') !== 'PAID') {
             return $this->fail('atome status ' . ($payment['status'] ?? 'unknown'));
         }
 
         $amount = isset($payment['amount']) ? $payment['amount'] / 100 : null;
-        return $this->checkAmount($order, $amount, (string) $order->order_id);
+        return $this->checkAmount($order, $amount, $reference);
     }
 
     protected function checkAmount($order, $paid, $transactionId)

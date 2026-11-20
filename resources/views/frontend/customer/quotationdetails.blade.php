@@ -1,16 +1,6 @@
 @extends('layouts.app')
 @section('content')
-
-<section id="breadcrumbs" class="breadcrumbs">
-      <div class="container">
-
-        <ol>
-          <li><a href="{{ url('/') }}">Home</a></li>
-		  <li><div class="pageheading">My Account</div></li>
-        </ol>
-      </div>
-    </section>
-	
+@includeIf('includes.breadcrumb',['page_title' => 'My Account', 'child_page' => 'Quotations'])
  <!-- MyAccount -->
 <section class="pt-7 pb-12">
     <div class="container">
@@ -23,13 +13,8 @@
           </div>
         </div>
         <div class="row">
-			<div class="col-12 col-md-3">
-            <!-- Nav -->
-            @includeIf('frontend/Customer.leftnav')
-			</div>
-			
+            @includeIf('frontend.customer.leftnav')
 			<div class="col-12 col-md-9">
-
             <!-- Order -->
             <div class="card card-lg mb-5 border">
               <div class="card-body pb-0">
@@ -238,15 +223,12 @@
 						<li class="list-group-item">
 							<div class="row align-items-center">
 								<div class="col-4 col-md-3 col-xl-2">
-									@if($product->Image != '')										
-										<a href="{{ url('/prod/'.$product->UniqueKey) }}"><img src="{{ url('/uploads/product/'.$product->Image) }}" alt="{{ $orderdetail->prod_name }}" class="img-fluid"></a>
-									@else
-										<a href="{{ url('/prod/'.$product->UniqueKey) }}"><img src="{{ url('/images/noimage.png') }}" alt="{{ $orderdetail->prod_name }}" class="img-fluid"></a>
-									@endif	
-									
+									<a href="{{ url('prod/'.$product->UniqueKey) }}">
+										<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ trim($product->Image) != '' ? url('uploads/product/'.$product->Image) : config('shop.fallback_img') }}" 
+											alt="{{ $orderdetail->prod_name }}" class="img-fluid">
+									</a>
 								</div>
 								<div class="col">
-
 									<!-- Title -->
 									<p class="mb-4 font-size-sm font-weight-bold">
 										<a class="text-body" href="{{ url('/prod/'.$product->UniqueKey) }}">{{ $orderdetail->prod_name }}</a> <br>
@@ -339,15 +321,18 @@
               </div>
             </div>
 
-			@if($showbtn == 1)	
+			@if(session('success'))<div class="alert alert-success">{{ session('success') }}</div>@endif
+			@if(session('error'))<div class="alert alert-danger">{{ session('error') }}</div>@endif
+			@if($showbtn == 1)
 					
 				<div class="row">
 					
 					<div class="col-12 col-md-4">
 					@if($showapprove == 1 && $orders->group_admin_approval == 0)
-					<a class="btn btn-lg btn-block btn-outline-dark" href="{{ url('/approvequotation/'.$orders->order_id) }}">
-					  APPROVE
-					</a>
+					<form action="{{ url('approvequotation/'.$orders->order_id) }}" method="post" onsubmit="this.querySelector('button').disabled = true;">
+						@csrf
+						<button type="submit" class="btn btn-lg btn-block btn-outline-dark">APPROVE</button>
+					</form>
 					@endif
 					</div>
 					<div class="col-12 col-md-4">
@@ -358,7 +343,7 @@
 					@endif
 					</div>
 					<div class="col-12 col-md-4">					
-					<a href="{{ url('/') }}/pdf/pdf/generatepdf.php?orderid={{ $orders->order_id }}" class="btn btn-lg btn-block btn-outline-dark">
+					<a href="{{ url('orders/'.$orders->order_id.'/pdf') }}" class="btn btn-lg btn-block btn-outline-dark">
 						@if($orders->quotation_status == 0) DOWNLOAD QUOTATION @elseif($orders->quotation_status == 1) DOWNLOAD INVOICE @endif
 					</a>
 					</div>

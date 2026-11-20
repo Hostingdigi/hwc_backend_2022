@@ -271,11 +271,14 @@ class CartServices
 
     public function getDiscount($amount)
     {
-        $discountType = session()->get('discounttype', 0);
-        $discountAmount = session()->get('discount', 0);
+        $discountType = (int) session()->get('discounttype', 0);
+        $discountAmount = (float) session()->get('discount', 0);
 
         if ($discountType == 1) $discountAmount = ($amount * $discountAmount) / 100;
-        if ($discountType == 2) $discountAmount = $discountAmount;
+        if (! in_array($discountType, [1, 2], true)) $discountAmount = 0; // no coupon applied
+
+        // A fixed coupon larger than the order must not make the total negative.
+        $discountAmount = max(0, min($discountAmount, (float) $amount));
 
         return [
             'title' => session()->get('discounttext', ''),

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V2\AtomeCallbackController;
 use App\Http\Controllers\Api\V2\StripeWebhookController;
 use App\Http\Middleware\AuthorizeAdminModule;
 use App\Http\Middleware\BlockPunchoutRoutes;
@@ -29,11 +30,17 @@ return Application::configure(basePath: dirname(__DIR__))
 
             // Gateway webhooks: verified by signature, no rate limit, no session/CSRF
             Route::post('api/webhooks/stripe', StripeWebhookController::class)->middleware(SubstituteBindings::class);
+
+            // Atome server callback (the callbackUrl sent with each payment). No session/CSRF; the body is
+            // only a trigger, the payment is re-checked with Atome. Throttled: anyone can call it.
+            Route::match(['get', 'post'], 'atomecallback', AtomeCallbackController::class)->middleware('throttle:60,1');
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [
             BlockPunchoutRoutes::class,
+            // Clears the cached storefront menus / header / footer after admin saves (App\Services\SiteLayout).
+            \App\Http\Middleware\FlushSiteLayoutCache::class,
         ]);
 
         // Same as Laravel 8's "throttle:api" on the api group. The "api" limiter

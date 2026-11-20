@@ -65,10 +65,58 @@ return [
         'shared_secret' => env('PUNCHOUT_SHARED_SECRET'),
     ],
 
-    // Stripe keys stay in the admin (Payment Methods); only the webhook signing
-    // secret lives here. Stripe dashboard > Developers > Webhooks, event
-    // payment_intent.succeeded, URL https://<your domain>/api/webhooks/stripe
+    // Stripe (App\Services\Payments\StripeConfig).
+    // mode: "test" or "live". Empty = live in production, test everywhere else
+    //       (local, staging). Staging can be switched to live with STRIPE_MODE=live.
+    // Keys: per mode from here; an empty value falls back to the admin
+    //       (Payment Methods > Debit / Credit Card: test_* columns / live columns).
+    // Webhook: Stripe dashboard > Developers > Webhooks, events payment_intent.succeeded and payment_intent.payment_failed,
+    //       URL https://<your domain>/api/webhooks/stripe. Test and live endpoints have
+    //       different signing secrets; STRIPE_WEBHOOK_SECRET is the fallback for both.
+    // Test or live for every payment gateway (Stripe, PayPal, Atome): "test" or "live".
+    // Empty = live in production, test everywhere else. Keys stay in admin > Payment Methods
+    // (test columns in test mode, live columns in live mode). STRIPE_MODE overrides it for Stripe.
+    'payments' => [
+        'mode' => env('PAYMENT_MODE'),
+    ],
+
+    // GrabPay (App\Services\Payments\GrabPayCheckout), mode from PAYMENT_MODE.
+    // live: these values, each falling back to admin > Payment Methods > GrabPay (legacy columns:
+    //       partner id = test_api_key, partner secret = api_key, client id = test_api_signature,
+    //       client secret = api_signature, merchant id = merchant_id).
+    // test: Grab's staging API with the GRABPAY_TEST_* values only (no database fallback, so a copied
+    //       production row is never used). Without them GrabPay is hidden in test mode.
+    'grabpay' => [
+        'live' => [
+            'url' => env('GRABPAY_LIVE_URL', 'https://partner-api.grab.com'),
+            'partner_id' => env('GRABPAY_LIVE_PARTNER_ID'),
+            'partner_secret' => env('GRABPAY_LIVE_PARTNER_SECRET'),
+            'client_id' => env('GRABPAY_LIVE_CLIENT_ID'),
+            'client_secret' => env('GRABPAY_LIVE_CLIENT_SECRET'),
+            'merchant_id' => env('GRABPAY_LIVE_MERCHANT_ID'),
+        ],
+        'test' => [
+            'url' => env('GRABPAY_TEST_URL', 'https://partner-api.stg-myteksi.com'),
+            'partner_id' => env('GRABPAY_TEST_PARTNER_ID'),
+            'partner_secret' => env('GRABPAY_TEST_PARTNER_SECRET'),
+            'client_id' => env('GRABPAY_TEST_CLIENT_ID'),
+            'client_secret' => env('GRABPAY_TEST_CLIENT_SECRET'),
+            'merchant_id' => env('GRABPAY_TEST_MERCHANT_ID'),
+        ],
+    ],
+
     'stripe' => [
+        'mode' => env('STRIPE_MODE'), // empty: StripeConfig falls back to PAYMENT_MODE
+        'test' => [
+            'publishable_key' => env('STRIPE_TEST_PUBLISHABLE_KEY'),
+            'secret_key' => env('STRIPE_TEST_SECRET_KEY'),
+            'webhook_secret' => env('STRIPE_TEST_WEBHOOK_SECRET'),
+        ],
+        'live' => [
+            'publishable_key' => env('STRIPE_LIVE_PUBLISHABLE_KEY'),
+            'secret_key' => env('STRIPE_LIVE_SECRET_KEY'),
+            'webhook_secret' => env('STRIPE_LIVE_WEBHOOK_SECRET'),
+        ],
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
     ],
 

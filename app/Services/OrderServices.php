@@ -169,11 +169,18 @@ class OrderServices
             $orderid = $ordermaster->id;
         }
 
-        //payment log
-        OrderPayment::create($orderData + [
-            'order_id' => $orderid,
-            'payment_status' => 0
-        ]);
+        // Payment log: one row per payment attempt. While the latest row is still pending (0), it is
+        // brought up to date instead of adding a row on every visit to a payment page (refresh, back,
+        // switching method). After a paid (1) or failed (2) attempt, a new row starts the next attempt.
+        $pendingLog = OrderPayment::where('order_id', $orderid)->latest('id')->first();
+        if ($pendingLog && (int) $pendingLog->payment_status === 0) {
+            $pendingLog->update($orderData);
+        } else {
+            OrderPayment::create($orderData + [
+                'order_id' => $orderid,
+                'payment_status' => 0
+            ]);
+        }
 
         OrderLines::sync($orderid, collect($cartdata)->map(fn ($cart) => [
             'prod_id' => $cart['productId'],

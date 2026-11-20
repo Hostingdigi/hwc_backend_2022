@@ -44,11 +44,16 @@ class HomeController extends Controller
 	    $homecategories = HWCModel\Category::select('TypeId','UniqueKey','EnName','Image')
             ->where(['TypeStatus' => 1,'offerCategory' => 1,'ParentLevel' => 0])
             ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])
+            // Sub categories and their sub categories, each with its product count, loaded up front
+            // (the view used to query the third level once per sub category: ~140 queries).
             ->with(['children' => function ($query) {
                     $query->select('TypeId', 'ParentLevel')
                         ->where('TypeStatus', 1)
                         ->orderBy('EnName')
-                        ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)]);
+                        ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])
+                        ->with(['children' => fn ($sub) => $sub->select('TypeId', 'ParentLevel')
+                            ->where('TypeStatus', 1)
+                            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])]);
             }])
             ->orderBy('DisplayOrder')->skip(0)->take(8)->get();
 	    $homebrands = HWCModel\Brand::select('UniqueKey','Image', 'EnName')->where(['BrandStatus' => '1','ParentLevel' => '0','PopularBrand' => '1'])->orderBy('DisplayOrder')->skip(0)->take(18)->get();

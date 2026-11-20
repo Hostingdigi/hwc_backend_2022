@@ -14,6 +14,7 @@ use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductMobileController;
 use App\Http\Controllers\PunchoutController;
+use App\Http\Controllers\QuotationPaymentController;
 use App\Http\Controllers\UserController;
 use App\Http\Middleware\CheckStatus;
 use Illuminate\Support\Facades\Route;
@@ -63,13 +64,6 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::post('/customer/updatepassword', [CustomerController::class, 'updatepassword']);
     
     Route::match(['get', 'post'], '/addtofavorite', [CustomerController::class, 'addtofavorite']);
-    Route::get('/removefavproduct/{id}', [CustomerController::class, 'removefavproduct']);
-    Route::get('/orderdetails/{orderid}', [CustomerController::class, 'orderdetails']);
-    Route::get('/quotationdetails/{orderid}', [CustomerController::class, 'quotationdetails']);
-    Route::get('/approvequotation/{orderid}', [CustomerController::class, 'approvequotation']);
-    Route::get('/downloadquotation/{orderid}', [CustomerController::class, 'downloadquotation']);
-    Route::match(['get', 'post'], '/trackorder/{orderid}/{trackingno}', [CustomerController::class, 'trackorder']);
-    Route::get('/orderdeliveryinfo/{orderid}', [CustomerController::class, 'orderdeliveryinfo']);
     
     Route::get('/encryptpassword', [CustomerController::class, 'encryptpassword']);
     
@@ -101,20 +95,8 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('checkout', [CartController::class, 'checkout']);
     Route::match(['get', 'post'], '/getdeliverymethods', [CartController::class, 'getdeliverymethods']);
     Route::match(['get', 'post'], 'updatecartqty', [CartController::class, 'updateCartQty']);
-    Route::get('/makepayment/{orderid}', [CartController::class, 'makepayment']);
-    Route::post('/applycouponcode', [CartController::class, 'applycouponcode']);
+    Route::post('/applycouponcode', [CartController::class, 'applycouponcode'])->middleware('throttle:20,1');
     Route::get('/cancelcoupon', [CartController::class, 'cancelcoupon']);
-    
-    Route::match(['get', 'post'], '/stripe', [PaymentController::class, 'stripe']);
-    Route::match(['get', 'post'], '/stripePaymentProcess', [PaymentController::class, 'stripePaymentProcess']);
-    Route::match(['get', 'post'], '/success', [PaymentController::class, 'success']);
-    Route::match(['get', 'post'], '/paypal', [PaymentController::class, 'paypal']);
-    Route::match(['get', 'post'], '/atomecallback', [PaymentController::class, 'atomecallback']);
-    Route::match(['get', 'post'], '/atome', [PaymentController::class, 'atome']);
-    Route::match(['get', 'post'], '/grabpay', [PaymentController::class, 'grabpay']);
-    Route::get('/cancelpayment', [PaymentController::class, 'cancelpayment']);
-    Route::match(['get', 'post'], '/grabpaywebhook', [PaymentController::class, 'grabpaywebhook']);
-    Route::match(['get', 'post'], '/grabpay-complete', [PaymentController::class, 'grabpayComplete']);
 
     Route::middleware('auth')->group(function(){
 
@@ -130,6 +112,29 @@ Route::middleware([CheckStatus::class])->group(function(){
         Route::post('quotation', [CartController::class, 'quotation']);
         Route::get('quotation', fn () => redirect('placeorder'));
 
+        // Card payments: Stripe Payment Element on GET /stripe; Stripe.js returns to /stripe/return.
+        // Card details go browser -> Stripe only. The old raw-card endpoint just redirects now.
+        Route::get('stripe', [PaymentController::class, 'stripe']);
+        Route::get('stripe/return', [PaymentController::class, 'stripeReturn']);
+        Route::match(['get', 'post'], 'stripePaymentProcess', fn () => redirect('stripe'));
+        Route::match(['get', 'post'], '/success', [PaymentController::class, 'success']);
+        // PayPal / Atome (from paymentform): start at the gateway, which sends the customer back to .../return.
+        Route::get('paypal', [PaymentController::class, 'paypal']);
+        Route::get('paypal/return', [PaymentController::class, 'paypalReturn']);
+        Route::get('atome', [PaymentController::class, 'atome']);
+        Route::get('atome/return', [PaymentController::class, 'atomeReturn']);
+        // GrabPay (from paymentform): charge/init then GrabID; Grab returns the customer to /success?orderid=ID.
+        // (The old /grabpay-complete test endpoint printed the GrabPay client secret; removed.)
+        Route::get('/grabpay', [PaymentController::class, 'grabpay']);
+        // Old failure page (removed: it marked any ?orderid= as failed / quotations as converted).
+        // Failures now stay on the payment page; old links just go back there.
+        Route::get('/cancelpayment', fn () => redirect('placeorder'));
+        Route::match(['get', 'post'], '/grabpaywebhook', [PaymentController::class, 'grabpaywebhook']);
+
+        Route::get('/removefavproduct/{id}', [CustomerController::class, 'removefavproduct']);
+        Route::match(['get', 'post'], '/trackorder/{orderid}/{trackingno}', [CustomerController::class, 'trackorder']);
+        Route::get('/orderdeliveryinfo/{orderid}', [CustomerController::class, 'orderdeliveryinfo']);
+
         Route::get('invoice/{orderid}', [CartController::class, 'invoice']);
 
         Route::prefix('update')->group(function(){
@@ -138,8 +143,27 @@ Route::middleware([CheckStatus::class])->group(function(){
             Route::post('password', [UserController::class, 'updatePassword']);
         });
         Route::get('orders', [UserController::class, 'myOrders']);
+        Route::get('orders/info/{orderid}', [UserController::class, 'orderdetails']);
+        // Invoice / quotation PDF (replaces /pdf/pdf/generatepdf.php).
+        Route::get('orders/{orderid}/pdf', [UserController::class, 'downloadpdf'])->whereNumber('orderid');
         Route::get('orders/pending', [UserController::class, 'pendingOrders']);
+
         Route::get('quotations', [UserController::class, 'quotations']);
+        // Own quotations, or a group member's for a group admin (checked in the controller).
+        Route::get('quotations/{orderid}', [UserController::class, 'quotationdetails']);
+        // Approving changes data: POST + CSRF only; an old GET link just opens the quotation.
+        Route::post('approvequotation/{orderid}', [CustomerController::class, 'approvequotation']);
+        Route::get('approvequotation/{orderid}', fn ($orderid) => redirect('quotations/' . (int) $orderid));
+        Route::get('downloadquotation/{orderid}', [UserController::class, 'downloadquotation']); // old link -> orders/{id}/pdf
+
+        Route::get('makepayment/{orderid}', [CartController::class, 'makepayment']);
+
+        // Paying a quotation at its quoted prices: choose card / PayPal / Atome, then the gateway returns here.
+        Route::get('quotations/{orderid}/pay', [QuotationPaymentController::class, 'show'])->whereNumber('orderid');
+        Route::post('quotations/{orderid}/pay', [QuotationPaymentController::class, 'choose'])->whereNumber('orderid');
+        Route::get('quotations/{orderid}/pay/paypal/return', [QuotationPaymentController::class, 'paypalReturn'])->whereNumber('orderid');
+        Route::get('quotations/{orderid}/pay/atome/return', [QuotationPaymentController::class, 'atomeReturn'])->whereNumber('orderid');
+
         Route::get('personalinfo', [UserController::class, 'personalInfo']);
         Route::get('favouriteproducts', [CustomerController::class, 'favouriteproducts']);
         Route::get('address', [UserController::class, 'address']);

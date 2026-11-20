@@ -24,6 +24,45 @@ class OrderMaster extends Model
 	// OrderServices::createOrder() reads $order->id after create(). Relationships
 	// therefore name their keys explicitly.
 
+	/**
+	 * When the order was placed: date_entered (checkout reuses an unpaid order and refreshes it, so
+	 * created_at can be the date of an earlier abandoned attempt), else created_at.
+	 */
+	public function placedAt(): ?\Illuminate\Support\Carbon
+	{
+		if ($this->date_entered) {
+			return \Illuminate\Support\Carbon::parse($this->date_entered);
+		}
+
+		return $this->created_at ? \Illuminate\Support\Carbon::parse($this->created_at) : null;
+	}
+
+	/**
+	 * The number customers see, the same as in the emails, the admin and the app: Ymd of placedAt() +
+	 * the id padded to 4 digits. An unpaid quotation gets a "Q" in front.
+	 */
+	public function displayNumber(): string
+	{
+		$isOpenQuotation = (int) $this->order_type === 2 && (int) $this->quotation_status !== 1;
+
+		return ($isOpenQuotation ? 'Q' : '') . app(\App\Services\OrderServices::class)->manipulateOrderNumber($this->order_id, $this->placedAt());
+	}
+
+	/**
+	 * Label for the stored sub total, which excludes tax (item prices include it):
+	 * "Sub Total (excl. GST)". tax_label may carry the rate, e.g. "GST (9.00%)".
+	 */
+	public function subtotalLabel(): string
+	{
+		if ((float) $this->tax_collected <= 0) {
+			return 'Sub Total';
+		}
+
+		$tax = trim(preg_replace('/\s*\(.*\)\s*$/', '', (string) $this->tax_label)) ?: 'Tax';
+
+		return 'Sub Total (excl. ' . $tax . ')';
+	}
+
 	public function customer(): \Illuminate\Database\Eloquent\Relations\BelongsTo
 	{
 		return $this->belongsTo(Customer::class, 'user_id', 'cust_id');

@@ -49,15 +49,7 @@ class CreateTablesMissingFromLocalSchema extends Migration
             $table->nullableTimestamps();
         });
 
-        $this->createIfMissing('paymentlog', function (Blueprint $table) {
-            $table->increments('id');
-            $table->integer('order_id')->nullable();
-            $table->string('pay_method')->nullable();
-            $table->longText('sent_values')->nullable();
-            $table->longText('received_values')->nullable();
-            $table->string('status')->nullable();
-            $table->nullableTimestamps();
-        });
+        // paymentlog: not created here; import the real table from staging / production.
 
         $this->createIfMissing('mobileversions', function (Blueprint $table) {
             $table->increments('id');

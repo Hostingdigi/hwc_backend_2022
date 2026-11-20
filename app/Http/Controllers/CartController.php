@@ -34,6 +34,7 @@ use App\Models\PageContent;
 use Mail;
 use Auth;
 use App\Services\CartServices;
+use App\Services\Coupons;
 use App\Services\OrderServices;
 
 class CartController extends Controller
@@ -58,16 +59,22 @@ class CartController extends Controller
      */
     public function index()
     {
+        // A coupon applied earlier may have expired, hit its limit or no longer match the cart.
+        $couponNotice = Coupons::revalidate(auth()->user()) ?? session('coupon_notice');
+
         $cartItems = $this->cartServices->cartItems();
         $cartdata = $cartItems['cartItems'];
-        $subtotal = $cartItems['subTotal'];
-        $grandtotal = $cartItems['grandTotal'];
-        $couponcode = session()->get('couponcode','');
-        $gst = $cartItems['taxDetails']['taxTotal'];
+        $summary = $this->cartSummary($cartItems);
+        $subtotal = $summary['subtotal'];
+        $gst = $summary['gst'];
+        $grandtotal = $summary['grandtotal'];
+        $discount = $summary['discount'];
+        $discounttext = $summary['discountText'];
+        $couponcode = $summary['couponcode'];
         $taxtitle = $cartItems['taxDetails']['taxLabel'];
         $taxLabelOnly = $cartItems['taxDetails']['taxLabelOnly'];
 
-        return view('frontend.cart.index', compact('cartdata', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'couponcode', 'taxLabelOnly'));
+        return view('frontend.cart.index', compact('cartdata', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'couponcode', 'taxLabelOnly', 'discount', 'discounttext', 'couponNotice'));
     }
 
     public function old_index()
@@ -573,7 +580,7 @@ class CartController extends Controller
 			'message' => null,
 			'data' => [
 				'values' => $itemtotal.'|'.$subtotal.'|'.$gst.'|'.$grandtotal.'|'.$discount
-			]
+			] + $this->cartSummary($cartItems)
 		]);
 	}
 
@@ -696,6 +703,9 @@ class CartController extends Controller
             return redirect('login');
         }
 
+        // Back to the cart (with the reason) when the applied coupon is no longer valid, so the new total is seen.
+        if ($notice = Coupons::revalidate($user)) return redirect('cart')->with('coupon_notice', $notice);
+
         // Details saved by an earlier visit (storeCheckout). Delivery methods follow the saved shipping country.
         $saved = Session::get('billinginfo', []);
 
@@ -805,6 +815,9 @@ class CartController extends Controller
         $billinginfo = Session::get('billinginfo');
         $country = $billinginfo['ship_country'] ?: 'SG';
 
+        // Drop a coupon that is no longer valid before the totals (and the order snapshot) are worked out.
+        if ($notice = Coupons::revalidate($user)) session()->now('error', $notice);
+
         // Reads deliverymethod/billinginfo from the session, so it runs after they are saved.
         $cartItems = $this->cartServices->cartItems($country);
         $tax = $cartItems['taxDetails'];
@@ -847,7 +860,11 @@ class CartController extends Controller
             'discounttext' => $discounttext,
         ])->save();
 
-        $paymentmethods = PaymentMethods::available()->select('Id', 'payment_name', 'payment_logo')->where(['type' => 1, 'status' => 1])->get();
+        $paymentmethods = PaymentMethods::available()->select('Id', 'payment_name', 'payment_logo')->where(['type' => 1, 'status' => 1])->get()
+            // GrabPay only when configured for the current mode (test mode needs GRABPAY_TEST_*).
+            ->reject(fn ($m) => (int) $m->Id === \App\Services\Payments\GrabPayCheckout::PAYMENT_METHOD_ID
+                && ! app(\App\Services\Payments\GrabPayCheckout::class)->isConfigured())
+            ->values();
 
         $oldOrderId = (int) Session::get('old_order_id', 0);
         $ordertype = ($oldOrderId > 0 ? OrderMaster::where('order_id', $oldOrderId)->value('order_type') : null) ?? 1;
@@ -909,9 +926,6 @@ class CartController extends Controller
         ]);
     }
 
-    /** Countries Atome accepts (billing country). */
-    private const ATOME_COUNTRIES = ['SG', 'MY', 'HK', 'ID', 'TH', 'TW', 'VN', 'PH', 'JP', 'KR'];
-
     /**
      * POST /paymentform: the payment choice from the place-order page. Always redirects (to the
      * gateway, or back to GET /placeorder with an error), so there is no page to re-post.
@@ -924,14 +938,15 @@ class CartController extends Controller
         $billinginfo = Session::get('billinginfo');
         if (! $billinginfo || ! Session::has('deliverymethod')) return redirect('checkout');
 
+        // The coupon may have expired or been used up since the place-order page was shown: show the new total first.
+        if ($notice = Coupons::revalidate($request->user())) return redirect('placeorder')->with('error', $notice);
+
         // available() already leaves out Hoolah (gateway removed in Phase 4).
         $paymethod = $request->filled('paymentmethod')
             ? PaymentMethods::available()->where('status', 1)->find((int) $request->paymentmethod)
             : null;
 
-        if (! $paymethod) {
-            return redirect('placeorder')->with('error', 'This payment method is not available. Please choose another.');
-        }
+        if (! $paymethod) return redirect('placeorder')->with('error', 'This payment method is not available. Please choose another.');
 
         Session::put('paymentmethod', $paymethod->Id);
 
@@ -943,10 +958,7 @@ class CartController extends Controller
         if ($is('grap', 5)) return redirect('grabpay');
 
         if ($is('Atome', 7)) {
-            $atomeOk = in_array($billinginfo['bill_country'] ?? '', self::ATOME_COUNTRIES, true)
-                && strlen($billinginfo['bill_mobile'] ?? '') >= 8;
-
-            return $atomeOk
+            return \App\Services\Payments\AtomeCheckout::isEligible($billinginfo['bill_country'] ?? '', $billinginfo['bill_mobile'] ?? '')
                 ? redirect('atome')
                 : redirect('placeorder')->with('error', 'Invalid Country / Phone Number');
         }
@@ -1111,97 +1123,58 @@ class CartController extends Controller
         echo $deliverymethods . '|-|' . $showfreedeliverymsg;
     }
 
-    public function makepayment($orderid)
+    /**
+     * GET /makepayment/{orderid} ("PROCEED PAYMENT"):
+     *  - quotation: paid as it is, at the quoted prices and totals (GET /quotations/{id}/pay: card, PayPal, Atome);
+     *  - unpaid order: its items go back into the cart at today's prices (the order page says prices
+     *    may change) with the checkout details pre-filled, then the normal checkout.
+     */
+    public function makepayment(Request $request, $orderid)
     {
-        $orders = OrderMaster::where('order_id', '=', $orderid)->first();
-        $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
-        $paymentmethods = PaymentMethods::available()->where('status', '=', '1')->get();
+        $user = $request->user();
+        $order = OrderMaster::where('order_id', (int) $orderid)->first();
 
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $optionprice = 0;
-        $prodoption = '';
-        $sesid = Session::get('_token');
+        if ($order && (int) $order->order_type === 2) {
+            $reason = \App\Services\Quotations::whyNotPayable($user, $order);
+            if ($reason) return redirect('quotations/' . $order->order_id)->with('error', $reason);
 
-        Session::put('old_order_id', $orderid);
-
-        if ($orders) {
-            Session::put('deliverymethod', $orders->ship_method);
-            Session::put('if_unavailable', $orders->if_items_unavailabel);
-            Session::put('delivery_instructions', $orders->delivery_instructions);
+            // Choose card / PayPal / Atome; paid at the quoted prices (QuotationPaymentController).
+            return redirect('quotations/' . $order->order_id . '/pay');
         }
 
-        if ($orderdetails) {
-            foreach ($orderdetails as $orderdetail) {
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $prodoption = $orderdetail->prod_option;
-                    //$optionid = $orderdetail->prod_option;
-                    $optionid = '';
-                    //$price = new \App\Models\Price();
-                    //$productprice = $price->getPrice($orderdetail->prod_id);
-
-                    $options = ProductOptions::where('Prod', '=', $productid)->where('Title', '=', $prodoption)->first();
-                    if ($options) {
-                        $optionid = $options->Id;
-                    }
-                    $productprice = $orderdetail->prod_unit_price;
-                    //echo $orders->order_type;
-                    //exit;
-                    /*if($orders->order_type == 1) {
-					
-						$price = new \App\Models\Price();					
-						$productprice =  $price->getDiscountPrice($productid);
-						if($optionid > 0) {
-							$options = ProductOptions::where('Id', '=', $optionid)->first();
-							$optionprice = $options->Price;
-							$optionprice = $price->getOptionPrice($productid, $optionid);
-							$prodoption = $options->Title;
-						}
-						
-						$productprice = $productprice + $optionprice;
-						
-					} else {
-						$productprice = $orderdetail->prod_unit_price;
-					}*/
-
-                    /*if($optionid > 0) {
-						$options = ProductOptions::where('Id', '=', $optionid)->first();
-						$optionprice = $options->Price;
-						$prodoption = $options->Title;
-					}*/
-
-                    //$productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-                    $cart['image'] = $product->Image;
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    $cartdata[$sesid][$cartcount] = $cart;
-                    ++$cartcount;
-                }
-            }
-            Session::put('cartdata', $cartdata);
+        if (! $order || (int) $order->user_id !== (int) $user->cust_id || (int) $order->order_status !== 0) {
+            return redirect('orders');
         }
 
-        return redirect('/cart');
+        // Items still on sale go back into the cart (added to what is already there, no duplicate lines).
+        $lines = OrderDetails::where('order_id', $order->order_id)->get();
+        $available = Product::whereIn('Id', $lines->pluck('prod_id'))->where('ProdStatus', 1)->where('Quantity', '>', 0)->pluck('Id')->all();
+        $items = $lines->filter(fn ($line) => in_array($line->prod_id, $available))->map(fn ($line) => [
+            'productId' => $line->prod_id,
+            'qty' => $line->prod_quantity,
+            'option_id' => $line->prod_option
+                ? ProductOptions::where(['Prod' => $line->prod_id, 'Title' => $line->prod_option, 'Status' => 1])->value('Id')
+                : null,
+        ])->values()->all();
+
+        if (! $items) return redirect('orders/info/' . $order->order_id)->with('error', 'The items in this order are no longer available.');
+
+        HWCModel\CartDetail::saveSessionCart($user->cust_id, $items);
+
+        // Pre-fill checkout with this order's details (checkout reads them from the session).
+        $billinginfo = ['bill_compname' => (string) $order->bill_compname];
+        foreach (['fname', 'lname', 'email', 'mobile', 'ads1', 'ads2', 'city', 'state', 'zip', 'country'] as $field) {
+            $billinginfo["bill_$field"] = $order->{"bill_$field"};
+            $billinginfo["ship_$field"] = $order->{"ship_$field"};
+        }
+        Session::put([
+            'billinginfo' => $billinginfo,
+            'deliverymethod' => $order->ship_method,
+            'if_unavailable' => $order->if_items_unavailabel,
+            'delivery_instructions' => (string) $order->delivery_instructions,
+        ]);
+
+        return redirect('checkout');
     }
 
     /**
@@ -1221,6 +1194,8 @@ class CartController extends Controller
         if ($oldOrderId > 0 && OrderMaster::where('order_id', $oldOrderId)->value('order_type') != 1) {
             return redirect('placeorder');
         }
+
+        if ($notice = Coupons::revalidate($user)) return redirect('placeorder')->with('error', $notice);
 
         $shipCountry = $billinginfo['ship_country'] ?: 'SG';
         $cartItems = $this->cartServices->cartItems($shipCountry);
@@ -1331,9 +1306,11 @@ class CartController extends Controller
     {
         $template = EmailTemplate::where(['template_type' => 10, 'status' => 1])->first();
         $setting = Settings::where('id', 1)->first();
-        if (! $template || ! $setting) return;
+        $quote = OrderMaster::where('order_id', $quotationId)->first();
+        if (! $template || ! $setting || ! $quote) return;
 
-        $money = fn ($amount) => '$' . number_format((float) str_replace(',', '', $amount), 2);
+        // S$ like every other page / email.
+        $money = fn ($amount) => 'S$' . number_format((float) str_replace(',', '', $amount), 2);
         $row = fn (string $label, string $value) => '<tr><td colspan="2"></td><td>' . $label . '</td><td style="text-align:right;">' . $value . '</td></tr>';
 
         $items = '<table style="width:100%; background:#f1f1f142; padding:10px;">'
@@ -1345,9 +1322,9 @@ class CartController extends Controller
                 . '<td style="text-align:right">' . $money($cart['price']) . '</td><td style="text-align:right">' . $money($cart['total']) . '</td></tr>';
         }
         $items .= '<tr><td colspan="4"><hr></td></tr>'
-            . $row('Sub Total', $money($totals['subtotal']))
+            . $row(e($quote->subtotalLabel()), $money($totals['subtotal']))
             . $row(e($totals['taxtitle']), $money($totals['gst']))
-            . $row('Shipping (' . e($totals['deliverytype']) . ')', $money($totals['deliverycost']))
+            . $row('Shipping', $money($totals['deliverycost'])) // the delivery method is shown above
             . $row('Packing Fee', $money($totals['packingfee']))
             . ($totals['fuelcharges'] > 0 ? $row('Fuel Surcharge', $money($totals['fuelcharges'])) : '')
             . ($totals['handlingfee'] > 0 ? $row('Handling Fee', $money($totals['handlingfee'])) : '')
@@ -1355,17 +1332,21 @@ class CartController extends Controller
             . $row('<b>Grand Total</b>', '<b>' . $money($totals['grandtotal']) . '</b>')
             . '</table>';
 
+        $countries = Country::whereIn('countrycode', array_filter([$address['bill_country'] ?? null, $address['ship_country'] ?? null]))->pluck('countryname', 'countrycode');
         $addressHtml = fn (string $p) => collect([
             trim($address["{$p}_fname"] . ' ' . $address["{$p}_lname"]),
+            $p === 'bill' ? ($address['bill_compname'] ?? '') : '',
             $address["{$p}_ads1"],
             $address["{$p}_ads2"],
-            $address["{$p}_city"],
-            $address["{$p}_state"] . ' - ' . $address["{$p}_zip"],
-            $address["{$p}_country"],
-        ])->map(fn ($line) => '<p style="margin:0;">' . e($line) . '</p>')->implode('');
+            trim($address["{$p}_city"] . ' ' . $address["{$p}_state"]),
+            trim(($countries[$address["{$p}_country"]] ?? $address["{$p}_country"]) . ($address["{$p}_zip"] ? ' - ' . $address["{$p}_zip"] : '')),
+        ])->filter(fn ($line) => trim((string) $line) !== '')
+            ->map(fn ($line) => '<p style="margin:0;">' . e($line) . '</p>')->implode('');
 
-        $quotationNo = 'Q' . date('Ymd') . str_pad((string) $quotationId, 4, '0', STR_PAD_LEFT);
-        $date = date('d-M-Y');
+        // Same number and date as the quotation pages, PDF and admin ("Q" + Ymd of the quotation + id).
+        $quotationNo = 'Q' . ltrim($quote->displayNumber(), 'Q');
+        $date = optional($quote->placedAt())->format('d-M-Y') ?? date('d-M-Y');
+        $unavailable = [1 => 'Call Me', 2 => 'Do Not Replace', 3 => 'Replace With Similar Item(s)'][(int) $quote->if_items_unavailabel] ?? '-';
 
         $subject = strtr((string) $template->subject, ['{companyname}' => (string) $setting->company_name, '{date}' => $date]);
         $body = strtr((string) $template->content, [
@@ -1381,6 +1362,7 @@ class CartController extends Controller
             '{billinginfo}' => $addressHtml('bill'),
             '{shippinginfo}' => $addressHtml('ship'),
             '{deliverymethod}' => e($totals['deliverytype']),
+            '{itemnotavailable}' => e($unavailable), // in the template but never filled before
             '{orderdetails}' => $items,
         ]);
 
@@ -1699,197 +1681,67 @@ class CartController extends Controller
 
         // Same number as the emails: Ymd of the order date + id padded to 4; quotations start with "Q".
         $isQuotation = $orders->order_type == 2;
-        $orderNumber = ($isQuotation ? 'Q' : '') . $this->orderServices->manipulateOrderNumber($orders->order_id, $orders->created_at);
+        $orderNumber = $orders->displayNumber(); // same number as the emails / admin ("Q" while an open quotation)
 
         return view('frontend.cart.invoice', compact('orders', 'orderdetails', 'settings', 'bannerads',
             'shipCountryName', 'billCountryName', 'deliveryMethod', 'isQuotation', 'orderNumber'));
     }
 
+    /**
+     * Applies a discount coupon to the signed-in customer's cart. The customer and the cart come from
+     * the server (never from the request), so a coupon can't be used for someone else's account or
+     * against items that aren't really in the cart.
+     */
     public function applycouponcode(Request $request)
     {
-        $customer = $request->customer;
-        $couponcode = $request->couponcode;
-        $cartitemsarr = [];
-        $usage = 0;
-        $countryid = $allowapply = 0;
-        $chkcategory = $chkbrand = 1;
-        $country = $response = '';
-        $cartitems = $request->cartitems;
-        if ($cartitems) {
-            $cartitemsarr = @explode('|', $cartitems);
+        $customer = auth()->user();
+        if (! $customer) {
+            return response()->json(['status' => false, 'message' => 'Please login to use coupon code!'], 401);
         }
 
-        $cust = Customer::where('cust_id', '=', $customer)->first();
-
-        $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-        if (!empty($coupondata)) {
-            $date = date('Y-m-d');
-
-            if (strtotime($coupondata->validity) >= strtotime($date)) {
-
-                if ($cartitemsarr) {
-                    if ($coupondata->category_id > 0) {
-                        foreach ($cartitemsarr as $cartitem) {
-                            $chkproduct = Product::where('Id', '=', $cartitem)->where('Types', '=', $coupondata->category_id)->where('ProdStatus', '=', '1')->first();
-                            if (!$chkproduct) {
-                                $chkcategory = 0;
-                                break;
-                            }
-                        }
-                    }
-                    if ($coupondata->brand_id > 0) {
-                        foreach ($cartitemsarr as $cartitem) {
-                            $chkproduct = Product::where('Id', '=', $cartitem)->where('Brand', '=', $coupondata->brand_id)->where('ProdStatus', '=', '1')->first();
-                            if (!$chkproduct) {
-                                $chkbrand = 0;
-                                break;
-                            }
-                        }
-                    }
-
-                    if ($coupondata->customer_id > 0) {
-                        if ($customer == $coupondata->customer_id) {
-                            if ($coupondata->customer_type == 1) {
-                                $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customer)->count();
-                            } elseif ($coupondata->customer_type == 2) {
-                                $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->count();
-                            }
-                            if ($coupondata->nooftimes > $usage) {
-                                $allowapply = 1;
-                            } else {
-                                $response = 'Coupon Code Usage Limit Exceeded!';
-                            }
-                        } else {
-                            $allowapply = 0;
-                            $response = 'Invalid Coupon Code!';
-                        }
-                    } else {
-                        if ($coupondata->customer_type == 3) {
-                            if ($cust->group_admin == 1) {
-                                $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customer)->count();
-                                if ($coupondata->nooftimes > $usage) {
-                                    $allowapply = 1;
-                                } else {
-                                    $response = 'Coupon Code Usage Limit Exceeded!';
-                                }
-                            } else {
-                                $allowapply = 0;
-                            }
-                        } else {
-                            if ($coupondata->customer_type == 1) {
-                                $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customer)->count();
-                            } elseif ($coupondata->customer_type == 2) {
-                                $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->count();
-                            }
-                            if ($coupondata->nooftimes > $usage) {
-                                $allowapply = 1;
-                            } else {
-                                $response = 'Coupon Code Usage Limit Exceeded!';
-                            }
-                        }
-                    }
-                }
-
-                /*if($coupondata->customer_type == 1) {
-					$usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customer)->count();
-				} elseif($coupondata->customer_type == 2) {
-					$usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->count();
-				} elseif($coupondata->customer_type == 3) {
-					if($cust->group_admin == 1) {
-						$usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->count();
-					}
-				}
-				
-				if($coupondata->customer_id > 0 && $customer == $coupondata->customer_id) {					
-					if($coupondata->nooftimes > $usage) {
-						$allowapply = 1;
-					} else {
-						if($coupondata->customer_type == 3 && $coupondata->nooftimes > $usage) {
-							$allowapply = 1;
-						} else {					
-							$response = 'Coupon Code Usage Limit Exceeded!';
-						}
-					}
-				} elseif($coupondata->customer_id == 0) {
-					if($coupondata->nooftimes > $usage) {
-						$allowapply = 1;
-					} else {
-						$response = 'Invalid Coupon Code!';
-					}
-				}*/
-            } else {
-                $response = 'Coupon Code Expired!';
-            }
-        } else {
-            $response = 'Invalid Coupon Code!';
+        $code = trim((string) $request->input('couponcode', ''));
+        if ($code === '') {
+            return response()->json(['status' => false, 'message' => 'Please enter a coupon code.'], 422);
         }
 
-        if ($allowapply == 1 && $chkbrand == 1 && $chkcategory == 1) {
-            $cart = new Cart();
-            $subtotal = $cart->getSubTotal();
+        $result = Coupons::check($customer, $code);
+        if (! $result['ok']) {
+            Coupons::clear();
 
-            $countryid = $cust->cust_country;
-            $countrydata = Country::where('countryid', '=', $countryid)->select('countrycode')->first();
-            if ($countrydata) {
-                $country = $countrydata->countrycode;
-            }
-            if (Session::has('billinginfo')) {
-                $billinginfo = Session::get('billinginfo');
-                $country = $billinginfo['ship_country'] ?? 'SG';
-            }
-
-            $discounttext = '';
-            if ($coupondata->discount_type == 1) {
-                $discounttext = $coupondata->discount . '%';
-            } else {
-                $discounttext = '$' . $coupondata->discount;
-            }
-
-            Session::put('discounttext', $discounttext);
-            Session::put('discount', $coupondata->discount);
-            Session::put('couponcode', $couponcode);
-            Session::put('discounttype', $coupondata->discount_type);
-
-            $cartItems = $this->cartServices->cartItems($country);
-            $taxes = $cart->getGST($subtotal, $country);
-
-            if ($country != '') {
-                $taxvals = @explode("|", $taxes);
-                $taxtitle = $taxvals[0];
-                $gst = $taxvals[1];
-            } else {
-                $gst = $taxes;
-            }
-
-
-            $discount = $cart->getDiscount($subtotal, 0, 0, 0, $coupondata->discount_type, $coupondata->discount);
-
-
-            $subtotal = $cartItems['subTotal'];
-            $grandtotal = $cartItems['grandTotal'];
-            $gst = $cartItems['taxDetails']['taxTotal'];
-
-            $grandtotal = $cart->getGrandTotal($subtotal, $gst, 0, 0, $discount);
-
-
-
-            $response = $discount . '|' . $subtotal . '|' . $gst . '|' . $grandtotal . '|' . $discounttext;
-        } else {
-            Session::forget('discount');
-            Session::forget('discounttext');
-            Session::forget('couponcode');
-            Session::forget('discounttype');
+            return response()->json(['status' => false, 'message' => $result['error']] + $this->cartSummary(), 422);
         }
 
-        echo $response;
+        Coupons::apply($result['coupon']);
+
+        return response()->json(['status' => true, 'message' => 'Coupon "' . $result['coupon']->coupon_code . '" applied.'] + $this->cartSummary());
     }
 
     public function cancelcoupon()
     {
-        Session::forget('discount');
-        Session::forget('discounttext');
-        Session::forget('couponcode');
-        Session::forget('discounttype');
+        Coupons::clear();
+
         return redirect('/cart');
+    }
+
+    /**
+     * The cart page totals: subtotal + tax - coupon discount (delivery and packing are added at checkout).
+     * Used by the cart page, the quantity update and the coupon box so they always show the same numbers.
+     */
+    private function cartSummary(?array $cartItems = null): array
+    {
+        $cartItems ??= $this->cartServices->cartItems();
+
+        $subtotal = (float) $cartItems['subTotal'];
+        $gst = (float) $cartItems['taxDetails']['taxTotal'];
+        $discount = (float) ($cartItems['discountDetails']['discountTotal'] ?? 0);
+
+        return [
+            'subtotal' => number_format($subtotal, 2, '.', ''),
+            'gst' => number_format($gst, 2, '.', ''),
+            'discount' => number_format($discount, 2, '.', ''),
+            'discountText' => $discount > 0 ? (string) ($cartItems['discountDetails']['title'] ?? '') : '',
+            'couponcode' => $discount > 0 ? (string) session('couponcode', '') : '',
+            'grandtotal' => number_format(max(0, $subtotal + $gst - $discount), 2, '.', ''),
+        ];
     }
 }

@@ -88,11 +88,12 @@
 							@endif
 						</li>						
 						<li>{{ $taxtitle }} <span id="gst">S${{ $gst }}</span></li>						
-						<li id="dis" style="display:none;"></li>
-						<li class="mt-3" style="font-size: 18px;color:#000;font-weight: 900 !important;">Grand Total <span id="grandtotal" style="color:#000 !important;">S${{ number_format(($subtotal+$gst),2) }}</span></li>
+						<li id="dis" @style(['display:none' => $discount <= 0])>Discount (<span id="discounttext">{{ $discounttext }}</span>) <span id="discountamt">- S${{ $discount }}</span></li>
+						<li class="mt-3" style="font-size: 18px;color:#000;font-weight: 900 !important;">Grand Total <span id="grandtotal" style="color:#000 !important;">S${{ $grandtotal }}</span></li>
 					</ul>
 					<div class="cart-btns text-right">
-						<a href="{{ session()->has('punchout') ? url('punchout/checkout') : url('checkout') }}" class="chq-out btn">Checkout</a>
+						<button type="button" class="chq-out">Checkout</button>
+						<!-- <a href="{{ session()->has('punchout') ? url('punchout/checkout') : url('checkout') }}" class="chq-out btn">Checkout</a> -->
 					</div>
 				</div>
 				
@@ -108,13 +109,17 @@
 				<div class="coupon">
 					<h6>Discount Coupon</h6>
 					<p>Enter your coupon code if you have one</p>
-					<div class="alert dancer" id="notlogin" style="display:none;"></div>
-					<div class="alert success" id="applied" style="display:none;"></div>
-					<form action="#">
-						<input type="text" name="couponcode" id="couponcode" value="{{ $couponcode }}" placeholder="Your Coupon">
-						<a type="button" class="redbtn" id="applycoupon">Apply Code</a>
-						<a href="{{ url('/cancelcoupon') }}" class="btn btn-warning" id="cancelcoupon" style="@if($couponcode == '') display:none; @endif float:right;">Cancel Coupon</a>
+					<div class="alert alert-danger" id="couponerror" @style(['display:none' => ! $couponNotice])>{{ $couponNotice }}</div>
+					<div class="alert alert-success" id="applied" @style(['display:none' => $couponcode === ''])>@if($couponcode !== '')Coupon "{{ $couponcode }}" applied.@endif</div>
+					@auth
+					<form id="couponform" action="#" onsubmit="return false;">
+						<input type="text" name="couponcode" id="couponcode" value="{{ $couponcode }}" placeholder="Your Coupon" maxlength="50" autocomplete="off" @if($couponcode !== '') readonly @endif>
+						<a href="javascript:void(0)" role="button" class="redbtn" id="applycoupon" @style(['display:none' => $couponcode !== ''])>Apply Code</a>
+						<a href="{{ url('/cancelcoupon') }}" class="btn btn-warning" id="cancelcoupon" @style(['display:none' => $couponcode === '', 'float:right'])>Cancel Coupon</a>
 					</form>
+					@else
+					<p><a href="{{ url('login') }}">Login</a> to use a coupon code.</p>
+					@endauth
 				</div>
 			</div>
 		</div>
@@ -135,7 +140,7 @@
 	
 	document.getElementById('clearCart').addEventListener('click', function() {
 		this.textContent = "{{__('labels.clearing_cart')}}";
-		document.querySelector('a.chq-out').style.display = 'none';
+		document.querySelector('button.chq-out').style.display = 'none';
 		window.location.href = "{{url('clearcart')}}";
 	});
 	
@@ -146,124 +151,59 @@
 		$('#updatecartfrm').submit();
 	});
 	
-	$('#applycoupon').click(function() {
-		var couponcode = $('#couponcode').val();
-		var customer = '';		
-		
-		var cartitems = $("input[name='cartitems[]']").map(function () {
-			return this.value; // $(this).val()
-		}).get();
-		if(cartitems) {
-			cartitems = cartitems.join('|');
+	// Discount coupon: the server checks the code against the signed-in customer's own cart and returns the new totals.
+	function applyCoupon() {
+		var couponcode = $.trim($('#couponcode').val());
+		if (couponcode === '') {
+			$('#couponerror').text('Please enter a coupon code.').show();
+			return;
 		}
-		
-		@if(Session::has('customer_id'))
-			customer = "{{ Session::get('customer_id') }}";
-		@endif	
-		if(customer != '') {
-			if(couponcode != '') {
-				var token = "{!! csrf_token() !!}";		
-				$.ajax({
-					type: "POST",
-					url: '{{ url("/") }}/applycouponcode',				
-					data: {'customer': customer, 'couponcode': couponcode, 'cartitems': cartitems},
-					headers: {'X-CSRF-TOKEN': token},		
-					success: function(response) {				
-						console.log(response);
-						if(response != '') {
-							if(response == 'Coupon Code Usage Limit Exceeded!' || response == 'Invalid Coupon Code!' || response == 'Coupon Code Expired!') {
-								$('#notlogin').html(response);
-								$('#notlogin').show();
-								$('#cancelcoupon').hide();
-								$('#applycoupon').show();
-							} else {
-								var result = response.split('|');
-								if(result.length > 0) {
-									$('#notlogin').html('');
-									$('#notlogin').hide();
-									$('#subtotal').html('$'+result[1]);
-									$('#gst').html('$'+result[2]);
-									$('#dis').html('Discount ('+result[4]+') <span id="discountamt">$'+result[0]+'</span>');
-									$('#dis').show();
-									$('#grandtotal').html('$'+result[3]);
-									$('#cancelcoupon').show();
-									$('#applycoupon').hide();
-								}
-							}
-						} else {
-							$('#notlogin').html('Invalid Coupon Code!');
-							$('#notlogin').show();
-							$('#cancelcoupon').hide();
-							$('#applycoupon').show();
-						}
-					},error: function(ts) {				
-						console.log("Error:"+ts.responseText);  
-					}
-				});
-			}
-		} else {
-			$('#notlogin').html('Please login to use coupon code!');
-			$('#notlogin').show();
-		}
+
+		var btn = $('#applycoupon');
+		btn.css('pointer-events', 'none').text('Applying...');
+		$('#couponerror').hide();
+
+		$.ajax({
+			type: 'POST',
+			url: @json(url('applycouponcode')),
+			data: {couponcode: couponcode},
+			headers: {'X-CSRF-TOKEN': @json(csrf_token())},
+			dataType: 'json'
+		}).done(function (res) {
+			showCartTotals(res);
+			$('#applied').text(res.message).show();
+			$('#couponcode').val(res.couponcode).prop('readonly', true);
+			$('#cancelcoupon').show();
+			btn.hide();
+		}).fail(function (xhr) {
+			var res = xhr.responseJSON || {};
+			if (res.subtotal !== undefined) showCartTotals(res);
+			$('#couponerror').text(res.message || 'Could not apply the coupon. Please try again.').show();
+			$('#applied').hide();
+		}).always(function () {
+			btn.css('pointer-events', '').text('Apply Code');
+		});
+	}
+
+	$('#applycoupon').on('click', applyCoupon);
+	$('#couponcode').on('keydown', function (e) {
+		if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); }
 	});
-	
-	@if(Session::has('couponcode'))
-		@if(Session::get('couponcode') != '')
-			var couponcode = "{{ Session::get('couponcode') }}";
-			var customer = '';		
-			
-			var cartitems = $("input[name='cartitems[]']").map(function () {
-				return this.value; // $(this).val()
-			}).get();
-			if(cartitems) {
-				cartitems = cartitems.join('|');
-			}
-			
-			@if(Session::has('customer_id'))
-				customer = "{{ Session::get('customer_id') }}";
-			@endif	
-			if(customer != '') {
-				if(couponcode != '') {
-					var token = "{!! csrf_token() !!}";		
-					$.ajax({
-						type: "POST",
-						url: '{{ url("/") }}/applycouponcode',				
-						data: {'customer': customer, 'couponcode': couponcode, 'cartitems': cartitems},
-						headers: {'X-CSRF-TOKEN': token},		
-						success: function(response) {				
-							console.log(response);
-							if(response != '') {
-								if(response == 'Coupon Code Usage Limit Exceeded!' || response == 'Invalid Coupon Code!' || response == 'Coupon Code Expired!') {
-									$('#notlogin').html(response);
-									$('#notlogin').show();
-									$('#cancelcoupon').hide();
-								} else {
-									var result = response.split('|');
-									if(result.length > 0) {
-										$('#notlogin').html('');
-										$('#notlogin').hide();
-										$('#subtotal').html('S$'+result[1]);
-										$('#gst').html('S$'+result[2]);
-										$('#dis').html('Discount ('+result[4]+') <span id="discountamt">S$'+result[0]+'</span>');
-										$('#dis').show();
-										$('#grandtotal').html('S$'+result[3]);
-										$('#cancelcoupon').show();
-									}
-								}
-							} else {
-								$('#notlogin').html('Invalid Coupon Code!');
-								$('#notlogin').show();
-								$('#cancelcoupon').hide();
-							}
-						},error: function(ts) {				
-							console.log("Error:"+ts.responseText);  
-						}
-					});
-				}
-			}
-		@endif	
-	@endif
 });
+
+// Cart summary from the server: {subtotal, gst, discount, discountText, grandtotal}.
+function showCartTotals(t) {
+	$('#subtotal').text('S$' + t.subtotal);
+	$('#gst').text('S$' + t.gst);
+	if (parseFloat(t.discount) > 0) {
+		$('#discounttext').text(t.discountText);
+		$('#discountamt').text('- S$' + t.discount);
+		$('#dis').show();
+	} else {
+		$('#dis').hide();
+	}
+	$('#grandtotal').text('S$' + t.grandtotal);
+}
 
 function updateQty(action, productid, maxqty, prodname, optionid, thisObj)
 {
@@ -294,10 +234,7 @@ function updateQty(action, productid, maxqty, prodname, optionid, thisObj)
 					let result = response.data.values.split('|');
 					if(result.length > 0) {
 						document.getElementById('t-total'+productid+"_"+optionid).innerHTML = 'S$'+result[0];
-						document.getElementById('subtotal').innerHTML = 'S$'+result[1];
-						document.getElementById('gst').innerHTML = 'S$'+result[2];
-						document.getElementById('grandtotal').innerHTML = 'S$'+result[3];
-						$('#discountamt').html('S$'+result[4]);
+						showCartTotals(response.data); // same totals as the page and the coupon box
 					}
 				} else {
 					let alertDivS = document.getElementById('notavailable');
@@ -316,5 +253,12 @@ function updateQty(action, productid, maxqty, prodname, optionid, thisObj)
 		}
 	}
 }
+
+document.querySelectorAll('button.chq-out').forEach(function(btn) {
+	btn.addEventListener('click', function() {
+		window.location.href = @json(session()->has('punchout') ? url('punchout/checkout') : url('checkout'));
+	});
+});
+
 </script>
 @endpush

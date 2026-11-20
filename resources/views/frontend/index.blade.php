@@ -215,30 +215,15 @@
 			</div>
 				<div class="row">
 				@foreach($homecategories as $homecategory)
-					@php 
-						$productscount = 0; 
-						$catproducts = \App\Models\Product::where(['Types' => $homecategory->TypeId,'ProdStatus' => 1])->count();
-						$productscount = $productscount + $catproducts; 
+					@php
+						// Active products in the category and its two sub levels; counts loaded by HomeController.
+						$productscount = $homecategory->products_count
+							+ $homecategory->children->sum(fn ($subcat) => $subcat->products_count + $subcat->children->sum('products_count'));
 						$fallback = config('shop.fallback_img');
 						$image = trim($homecategory->Image) !== ''
 							? config('shop.img_url') . '/uploads/category/' . $homecategory->Image
 							: $fallback;
-
-						$subcats = $homecategory->children;
-					@endphp	
-					@foreach($subcats as $subcat)
-						@php 
-							$productscount = $productscount + $subcat->products_count;							
-							$subsubcats = \App\Models\Category::where(['ParentLevel' => $subcat->TypeId, 'TypeStatus' => 1])
-								->withCount(['products' => fn ($q) => $q->where('ProdStatus', '1')])
-								->orderBy('EnName')->get();
-						@endphp	
-						@foreach($subsubcats as $subsubcat)
-							@php 
-								$productscount = $productscount + $subsubcat->products_count;
-							@endphp
-						@endforeach
-					@endforeach
+					@endphp
 					
 					<div class="col-lg-3 col-md-4 col-sm-6">
 						<div class="">

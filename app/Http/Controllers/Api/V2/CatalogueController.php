@@ -18,6 +18,8 @@ use App\Models\PaymentMethods;
 use App\Models\Product;
 use App\Models\Promotions;
 use App\Models\ShippingMethods;
+use App\Services\Payments\GatewayCredentials;
+use App\Services\Payments\StripeConfig;
 use App\Support\Media;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -167,13 +169,19 @@ class CatalogueController extends Controller
     {
         $methods = PaymentMethods::available()->where('status', 1)->where('Id', '!=', 5)->whereIn('type', [1, 2])->get();
 
-        return response()->json(['data' => $methods->map(fn ($m) => [
-            'id' => (int) $m->Id,
-            'name' => $m->payment_name,
-            'public_key' => (int) $m->Id === 3 || (int) $m->Id === 6
-                ? ($m->payment_mode === 'live' ? $m->api_key : $m->test_api_key)
-                : null,
-            'mode' => $m->payment_mode === 'live' ? 'live' : 'test',
-        ])]);
+        return response()->json(['data' => $methods->map(function ($m) {
+            // Stripe: key and mode from StripeConfig, so the app's key always matches the
+            // server's intents (test intents need a pk_test_ key, live a pk_live_ key).
+            if ((int) $m->Id === GatewayCredentials::STRIPE) {
+                return ['id' => (int) $m->Id, 'name' => $m->payment_name, 'public_key' => StripeConfig::publishableKey(), 'mode' => StripeConfig::mode()];
+            }
+
+            return [
+                'id' => (int) $m->Id,
+                'name' => $m->payment_name,
+                'public_key' => (int) $m->Id === 6 ? ($m->payment_mode === 'live' ? $m->api_key : $m->test_api_key) : null,
+                'mode' => $m->payment_mode === 'live' ? 'live' : 'test',
+            ];
+        })]);
     }
 }

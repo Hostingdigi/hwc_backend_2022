@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -71,6 +72,36 @@ class Customer extends Authenticatable
     public function cartDetails(): HasMany
     {
         return $this->hasMany(CartDetail::class, 'user_id', 'cust_id');
+    }
+
+    /**
+     * Limits an order_master query to the quotations this customer may see: their own, plus, for a
+     * group admin, those of the active customers with the same cust_type (their group).
+     * Uses a subquery, not a list of ids: a group can have tens of thousands of members, which
+     * overflows MySQL's placeholder limit as a whereIn list.
+     */
+    public function limitToVisibleQuotations(Builder $orders): Builder
+    {
+        return $orders->where(function (Builder $q) {
+            $q->where('user_id', $this->cust_id);
+
+            if ((int) $this->group_admin === 1) {
+                $q->orWhereIn('user_id', static::query()->select('cust_id')
+                    ->where('cust_type', $this->cust_type)
+                    ->where('cust_status', 1));
+            }
+        });
+    }
+
+    /** True when the quotation belongs to an active member of this group admin's group (not to the admin). */
+    public function isGroupAdminOf(OrderMaster $order): bool
+    {
+        return (int) $this->group_admin === 1
+            && (int) $order->user_id !== (int) $this->cust_id
+            && static::where('cust_id', $order->user_id)
+                ->where('cust_type', $this->cust_type)
+                ->where('cust_status', 1)
+                ->exists();
     }
 
     public function favouriteProducts(): HasMany

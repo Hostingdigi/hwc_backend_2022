@@ -14,9 +14,41 @@ use RuntimeException;
  */
 class AtomeCheckout
 {
-    /** @return string the URL the app opens to pay */
-    public function createPayment(OrderMaster $order, string $resultUrl, string $cancelUrl): string
+    /** Countries Atome serves (billing country); Atome also needs a mobile number of 8+ digits. */
+    public const COUNTRIES = ['SG', 'MY', 'HK', 'ID', 'TH', 'TW', 'VN', 'PH', 'JP', 'KR'];
+
+    public static function isEligible(?string $billCountry, ?string $mobile): bool
     {
+        return in_array(strtoupper((string) $billCountry), self::COUNTRIES, true)
+            && strlen(preg_replace('/\D/', '', (string) $mobile)) >= 8;
+    }
+
+    /**
+     * A reference for one payment attempt: "{order_id}-{time}". Atome refuses a second payment with
+     * the same reference, so a retry on the same order needs a new one. Saved in order.trans_id;
+     * PaymentVerifier looks the payment up by it.
+     */
+    public static function newReference(OrderMaster $order): string
+    {
+        return $order->order_id . '-' . time();
+    }
+
+    /** The Atome reference of an order: its saved attempt reference, else the order id (app orders). */
+    public static function referenceOf(OrderMaster $order): string
+    {
+        $saved = (string) $order->trans_id;
+
+        return str_starts_with($saved, $order->order_id . '-') ? $saved : (string) $order->order_id;
+    }
+
+    /**
+     * @param  bool  $forBrowser  web checkout: Atome's web page (redirectUrl) instead of the app link
+     * @param  string|null  $reference  this attempt's reference (newReference()); default the order id
+     * @return string the URL to send the customer to
+     */
+    public function createPayment(OrderMaster $order, string $resultUrl, string $cancelUrl, bool $forBrowser = false, ?string $reference = null): string
+    {
+        $reference = $reference ?? (string) $order->order_id;
         $creds = GatewayCredentials::for(GatewayCredentials::ATOME);
         $cents = fn ($v) => (int) round((float) str_replace(',', '', (string) $v) * 100);
         $mobile = substr(preg_replace('/\D/', '', (string) $order->bill_mobile), -8);
@@ -27,8 +59,8 @@ class AtomeCheckout
         ])->all();
 
         $response = Http::withBasicAuth($creds['key'], $creds['secret'])->acceptJson()->post(rtrim($creds['url'], '/') . '/payments', [
-            'referenceId' => (string) $order->order_id,
-            'merchantReferenceId' => (string) $order->order_id,
+            'referenceId' => $reference,
+            'merchantReferenceId' => $reference,
             'currency' => 'SGD',
             'amount' => $cents($order->payable_amount),
             'originalAmount' => $cents($order->payable_amount),
@@ -43,7 +75,9 @@ class AtomeCheckout
             'items' => $items,
         ]);
 
-        $url = $response->json('appPaymentUrl') ?? $response->json('redirectUrl');
+        $url = $forBrowser
+            ? ($response->json('redirectUrl') ?? $response->json('appPaymentUrl'))
+            : ($response->json('appPaymentUrl') ?? $response->json('redirectUrl'));
         if (!$response->successful() || !$url) {
             throw new RuntimeException('Atome payment could not be created.');
         }

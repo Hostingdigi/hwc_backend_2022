@@ -65,7 +65,7 @@
 
 								<!-- Text -->
 								<p class="mb-0 font-size-sm font-weight-bold">
-									@if($order->order_status == 0) Payment Pending @elseif($order->order_status == 1) Paid, Shipping Pending @elseif($order->order_status == 2) Shipped @elseif($order->order_status == 3) Shipped @elseif($order->order_status == 5) On the Way To You @elseif($order->order_status == 6) Partially Delivered @elseif($order->order_status == 7) Partially Refund @elseif($order->order_status == 8) Fully Refund @elseif($order->order_status == 9) Ready For Collection @endif
+									@if($order->order_status == 0) Payment Pending @elseif($order->order_status == 1) Paid, Shipping Pending @elseif($order->order_status == 2) Shipped @elseif($order->order_status == 3) Shipped @elseif($order->order_status == 4) Delivered @elseif($order->order_status == 5) On the Way To You @elseif($order->order_status == 6) Partially Delivered @elseif($order->order_status == 7) Partially Refund @elseif($order->order_status == 8) Fully Refund @elseif($order->order_status == 9) Ready For Collection @endif
 								</p>
 
 							  </div>
@@ -122,7 +122,7 @@
 										@endphp
 										<div class="col-3">								
 											<div class="embed-responsive embed-responsive-1by1 bg-light">
-											  <a class="embed-responsive-item embed-responsive-item-text text-reset" href="{{ url('/orderdetails/'.$order->order_id) }}">
+											  <a class="embed-responsive-item embed-responsive-item-text text-reset" href="{{ url('orders/info/'.$order->order_id) }}">
 												<div class="font-size-xxs font-weight-bold">
 												  +{{ $productcount }} <br> more
 												</div>
@@ -142,7 +142,7 @@
 							  <div  class="col-6">
 
 								<!-- Button -->
-								<a class="btn btn-lg btn-block btn-outline-dark" href="{{ url('/orderdetails/'.$order->order_id) }}">
+								<a class="btn btn-lg btn-block btn-outline-dark" href="{{ url('orders/info/'.$order->order_id) }}">
 								  Order Details
 								</a>
 

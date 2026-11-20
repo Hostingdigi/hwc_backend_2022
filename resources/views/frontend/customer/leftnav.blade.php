@@ -7,12 +7,14 @@
 		'address'        => 'Addresses',
 		'changepassword' => 'Change Password',
 	];
-	$currentUrl = url()->current();
+	// Compare paths, not full URLs: host, http/https, port or a sub-folder install
+	// can differ between the request URL and url(), which broke the match.
+	$currentPath = trim(request()->path(), '/');
 
-	// Only the most specific (longest) matching path is active, so
-	// "orders/pending" does not also highlight "orders".
+	// A page under a menu path is part of it (orders/info/123 -> Orders, quotations/5 -> Quotations).
+	// Only the most specific (longest) match is active, so "orders/pending" does not also highlight "orders".
 	$activePath = collect(array_keys($navLinks))
-		->filter(fn ($path) => $currentUrl === url($path) || str_starts_with($currentUrl, url($path) . '/'))
+		->filter(fn ($path) => $currentPath === $path || str_starts_with($currentPath, $path . '/'))
 		->sortByDesc(fn ($path) => strlen($path))
 		->first();
 @endphp

@@ -26,7 +26,7 @@
           <div class="col-12 col-md-3">
 
             <!-- Nav -->
-            @includeIf('frontend/Customer.leftnav')
+            @includeIf('frontend.customer.leftnav')
 
 
           </div>
