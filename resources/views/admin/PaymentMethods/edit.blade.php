@@ -49,17 +49,24 @@
 													<div class="col-12">
                                                         <div class="form-group row">
                                                             <div class="col-md-4">
-                                                                <span>Payment method</span>
+                                                                <span>Payment Mode</span>
                                                             </div>
                                                             <div class="col-md-8">
                                                                 <select id="payment_mode" class="form-control" name="payment_mode">
 																	 <option value="test" @if($paymentmethods->payment_mode == 'test') selected @endif>Test mode</option>                
 																	<option value="live" @if($paymentmethods->payment_mode == 'live') selected @endif>Live mode</option>
 																</select>
+																@php($forced = (int) $paymentmethods->Id === \App\Services\Payments\GatewayCredentials::STRIPE ? (\App\Services\Payments\StripeConfig::override() ?? \App\Services\Payments\GatewayCredentials::override()) : \App\Services\Payments\GatewayCredentials::override())
+																@if($forced)
+																<small class="text-warning d-block mt-1">This server's .env forces <strong>{{ $forced }}</strong> mode ({{ (int) $paymentmethods->Id === \App\Services\Payments\GatewayCredentials::STRIPE && \App\Services\Payments\StripeConfig::override() ? 'STRIPE_MODE' : 'PAYMENT_MODE' }}), so this setting is ignored here.</small>
+																@else
+																<small class="text-muted d-block mt-1">Live takes real payments with the live keys; Test uses the gateway's test account.</small>
+																@endif
                                                             </div>
                                                         </div>
                                                     </div>
 													
+													@if(empty($gatewaySections))
 													<div class="col-12">
                                                         <div class="form-group row">
                                                             <div class="col-md-4">
@@ -121,6 +128,34 @@
                                                             </div>
                                                         </div>
                                                     </div>
+													@endif
+													@foreach($gatewaySections as $section)
+													<div class="col-12">
+														<h5 class="mt-1 mb-1" style="border-bottom:1px solid #e5e5e5; padding-bottom:6px;">
+															{{ $section['title'] }}
+															@if($paymentmethods->payment_mode === $section['mode'])<span class="badge badge-success ml-1">in use</span>@endif
+														</h5>
+													</div>
+													@foreach($section['fields'] as $field)
+													<div class="col-12">
+														<div class="form-group row">
+															<div class="col-md-4">
+																<span>{{ $field['label'] }}</span>
+															</div>
+															<div class="col-md-8">
+																@if($field['secret'])
+																<input type="password" id="{{ $field['name'] }}" class="form-control @error($field['name']) is-invalid @enderror" name="{{ $field['name'] }}" autocomplete="new-password"
+																	placeholder="{{ $field['value'] !== '' ? 'Saved (ends ' . substr($field['value'], -4) . '). Leave empty to keep it.' : 'Not set' }}">
+																@else
+																<input type="text" id="{{ $field['name'] }}" class="form-control @error($field['name']) is-invalid @enderror" name="{{ $field['name'] }}" value="{{ old($field['name'], $field['value']) }}" autocomplete="off">
+																@endif
+																@error($field['name'])<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+																@if(!empty($field['hint']))<small class="text-muted">{{ $field['hint'] }}</small>@endif
+															</div>
+														</div>
+													</div>
+													@endforeach
+													@endforeach
 													
                                                     <div class="col-12">
                                                         <div class="form-group row">

@@ -3,7 +3,6 @@
 namespace App\Services\Payments;
 
 use App\Models\OrderMaster;
-use App\Models\PaymentMethods;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -11,33 +10,61 @@ use RuntimeException;
  * GrabPay one-time charge (web): init the charge (HMAC-signed), send the customer to GrabID to
  * approve, exchange the returned code for a token (PKCE), then complete the charge (POP-signed).
  *
- * Test or live: GatewayCredentials::mode() (PAYMENT_MODE). Live credentials come from .env or the
- * admin row; test mode uses Grab's staging API with GRABPAY_TEST_* only, so local / staging never
- * charge real GrabPay wallets. See config/services.php "grabpay".
+ * Managed in admin > Payment Methods > GrabPay (Id 5): Payment Mode picks test (Grab's staging API)
+ * or live, and the row holds both sets of keys (see columns()). PAYMENT_MODE in .env overrides the
+ * mode; GRABPAY_{TEST,LIVE}_* in .env are used only for fields left empty in the admin.
+ * The API address is fixed per mode (config/services.php "grabpay"), so test keys never hit the
+ * live API and the other way round.
  */
 class GrabPayCheckout
 {
-    public const PAYMENT_METHOD_ID = 5;
+    public const PAYMENT_METHOD_ID = GatewayCredentials::GRABPAY;
+
+    /**
+     * paymentmethods columns per mode. Live falls back to the legacy columns the old admin form used
+     * (their names do not match their content), so the current live row keeps working unchanged.
+     *
+     * @return array<string, array{0: string, 1?: string}> credential => [column, legacy column]
+     */
+    public static function columns(bool $live): array
+    {
+        return $live
+            ? [
+                'partner_id' => ['partner_id', 'test_api_key'],
+                'partner_secret' => ['partner_secret', 'api_key'],
+                'client_id' => ['client_id', 'test_api_signature'],
+                'client_secret' => ['client_secret', 'api_signature'],
+                'merchant_id' => ['merchant_id'],
+            ]
+            : [
+                'partner_id' => ['test_partner_id'],
+                'partner_secret' => ['test_partner_secret'],
+                'client_id' => ['test_client_id'],
+                'client_secret' => ['test_client_secret'],
+                'merchant_id' => ['test_merchant_id'],
+            ];
+    }
+
+    public static function isLive(): bool
+    {
+        return GatewayCredentials::modeFor(GatewayCredentials::GRABPAY) === GatewayCredentials::LIVE;
+    }
 
     /** @return array{url: string, partner_id: string, partner_secret: string, client_id: string, client_secret: string, merchant_id: string} */
     public function credentials(): array
     {
-        $live = GatewayCredentials::mode() === GatewayCredentials::LIVE;
+        $live = self::isLive();
         $env = config('services.grabpay.' . ($live ? 'live' : 'test'), []);
-        $row = $live ? PaymentMethods::where('Id', self::PAYMENT_METHOD_ID)->first() : null;
-
-        // Legacy admin columns used for the live credentials (their names do not match their content).
-        $fallback = [
-            'partner_id' => $row->test_api_key ?? '',
-            'partner_secret' => $row->api_key ?? '',
-            'client_id' => $row->test_api_signature ?? '',
-            'client_secret' => $row->api_signature ?? '',
-            'merchant_id' => $row->merchant_id ?? '',
-        ];
+        $row = GatewayCredentials::row(self::PAYMENT_METHOD_ID);
 
         $creds = ['url' => rtrim((string) ($env['url'] ?? ''), '/')];
-        foreach ($fallback as $key => $value) {
-            $creds[$key] = trim((string) ($env[$key] ?? '')) ?: trim((string) $value);
+        foreach (self::columns($live) as $key => $columns) {
+            $value = '';
+            foreach ($columns as $column) {
+                $value = trim((string) ($row?->{$column} ?? ''));
+                if ($value !== '') break;
+            }
+            $creds[$key] = $value !== '' ? $value : trim((string) ($env[$key] ?? ''));
         }
 
         return $creds;

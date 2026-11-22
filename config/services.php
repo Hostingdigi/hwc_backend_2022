@@ -65,27 +65,18 @@ return [
         'shared_secret' => env('PUNCHOUT_SHARED_SECRET'),
     ],
 
-    // Stripe (App\Services\Payments\StripeConfig).
-    // mode: "test" or "live". Empty = live in production, test everywhere else
-    //       (local, staging). Staging can be switched to live with STRIPE_MODE=live.
-    // Keys: per mode from here; an empty value falls back to the admin
-    //       (Payment Methods > Debit / Credit Card: test_* columns / live columns).
-    // Webhook: Stripe dashboard > Developers > Webhooks, events payment_intent.succeeded and payment_intent.payment_failed,
-    //       URL https://<your domain>/api/webhooks/stripe. Test and live endpoints have
-    //       different signing secrets; STRIPE_WEBHOOK_SECRET is the fallback for both.
-    // Test or live for every payment gateway (Stripe, PayPal, Atome): "test" or "live".
-    // Empty = live in production, test everywhere else. Keys stay in admin > Payment Methods
-    // (test columns in test mode, live columns in live mode). STRIPE_MODE overrides it for Stripe.
+    // Payment gateways (Stripe, GrabPay, PayPal, Atome) are managed in admin > Payment Methods:
+    // each row's Payment Mode picks test or live, and the row holds the keys for both modes.
+    // PAYMENT_MODE=test|live here forces every gateway into that mode (STRIPE_MODE: Stripe only).
+    // Leave empty to follow the admin. Set PAYMENT_MODE=test on staging/local as a safety lock when
+    // the database is copied from production (rows set to live).
     'payments' => [
         'mode' => env('PAYMENT_MODE'),
     ],
 
-    // GrabPay (App\Services\Payments\GrabPayCheckout), mode from PAYMENT_MODE.
-    // live: these values, each falling back to admin > Payment Methods > GrabPay (legacy columns:
-    //       partner id = test_api_key, partner secret = api_key, client id = test_api_signature,
-    //       client secret = api_signature, merchant id = merchant_id).
-    // test: Grab's staging API with the GRABPAY_TEST_* values only (no database fallback, so a copied
-    //       production row is never used). Without them GrabPay is hidden in test mode.
+    // GrabPay (App\Services\Payments\GrabPayCheckout): keys from admin > Payment Methods > GrabPay.
+    // The API address is fixed per mode here. The key values below are only used for fields left
+    // empty in the admin.
     'grabpay' => [
         'live' => [
             'url' => env('GRABPAY_LIVE_URL', 'https://partner-api.grab.com'),
@@ -106,7 +97,9 @@ return [
     ],
 
     'stripe' => [
-        'mode' => env('STRIPE_MODE'), // empty: StripeConfig falls back to PAYMENT_MODE
+        'mode' => env('STRIPE_MODE'), // empty: PAYMENT_MODE, then the admin's Payment Mode
+        // Keys and webhook secrets come from admin > Payment Methods > Debit / Credit Card; these are
+        // only used for fields left empty there.
         'test' => [
             'publishable_key' => env('STRIPE_TEST_PUBLISHABLE_KEY'),
             'secret_key' => env('STRIPE_TEST_SECRET_KEY'),

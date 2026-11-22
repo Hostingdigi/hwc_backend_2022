@@ -5,39 +5,56 @@ namespace App\Services\Payments;
 use App\Models\PaymentMethods;
 
 /**
- * Credentials for a payment gateway from its paymentmethods row (managed in the
- * admin under Settings > Payment Methods): the test or the live values.
+ * Test or live, and the credentials, for each payment gateway, managed in admin > Payment Methods
+ * (table paymentmethods): the row's "Payment Mode" picks test or live, and the row holds the keys.
  *
- * Test or live comes from the environment, not the row's payment_mode, so a database
- * copied from production to local / staging can never take real payments:
- * PAYMENT_MODE=test|live (services.payments.mode); empty = live in production, test elsewhere.
- * Stripe has its own StripeConfig (STRIPE_MODE, falling back to PAYMENT_MODE).
+ * Optional override from .env: PAYMENT_MODE=test|live forces every gateway into that mode
+ * (STRIPE_MODE does the same for Stripe only). Leave them empty to follow the admin settings.
+ * Setting PAYMENT_MODE=test on staging / local is a safety lock: a database copied from production
+ * (rows set to live) then still can't take real payments.
  */
 class GatewayCredentials
 {
     // paymentmethods.Id values used throughout the app
     public const STRIPE = 3;
+    public const GRABPAY = 5;
     public const PAYPAL = 6;
     public const ATOME = 7;
 
     public const TEST = 'test';
     public const LIVE = 'live';
 
-    /** "test" or "live" for every gateway except Stripe (see StripeConfig). */
-    public static function mode(): string
+    /** "test" or "live" for a gateway: the .env override if set, else the admin row's Payment Mode. */
+    public static function modeFor(int $paymentMethodId): string
+    {
+        return self::override() ?? self::rowMode($paymentMethodId);
+    }
+
+    /** PAYMENT_MODE from .env when it is set to test or live; null = follow the admin settings. */
+    public static function override(): ?string
     {
         $mode = strtolower(trim((string) config('services.payments.mode')));
 
-        if (in_array($mode, [self::TEST, self::LIVE], true)) {
-            return $mode;
-        }
-
-        return app()->isProduction() ? self::LIVE : self::TEST;
+        return in_array($mode, [self::TEST, self::LIVE], true) ? $mode : null;
     }
 
-    public static function modeIsExplicit(): bool
+    /** The row's payment_mode; anything other than "live" (empty, missing row) counts as test. */
+    public static function rowMode(int $paymentMethodId): string
     {
-        return in_array(strtolower(trim((string) config('services.payments.mode'))), [self::TEST, self::LIVE], true);
+        $mode = strtolower(trim((string) self::row($paymentMethodId)?->payment_mode));
+
+        return $mode === self::LIVE ? self::LIVE : self::TEST;
+    }
+
+    /** Where the mode comes from, for diagnostics (preflight). */
+    public static function modeSource(int $paymentMethodId): string
+    {
+        return self::override() !== null ? 'PAYMENT_MODE in .env' : 'admin > Payment Methods';
+    }
+
+    public static function row(int $paymentMethodId): ?PaymentMethods
+    {
+        return PaymentMethods::where('Id', $paymentMethodId)->first();
     }
 
     /** @return array{live: bool, key: string, secret: string, url: string} */
@@ -52,14 +69,14 @@ class GatewayCredentials
             ];
         }
 
-        $pm = PaymentMethods::where('id', $paymentMethodId)->first();
-        $live = self::mode() === self::LIVE;
+        $pm = self::row($paymentMethodId);
+        $live = self::modeFor($paymentMethodId) === self::LIVE;
 
         return [
             'live' => $live,
-            'key' => (string) ($pm ? ($live ? $pm->api_key : $pm->test_api_key) : ''),
-            'secret' => (string) ($pm ? ($live ? $pm->api_signature : $pm->test_api_signature) : ''),
-            'url' => (string) ($pm ? ($live ? $pm->live_url : $pm->testing_url) : ''),
+            'key' => trim((string) ($pm ? ($live ? $pm->api_key : $pm->test_api_key) : '')),
+            'secret' => trim((string) ($pm ? ($live ? $pm->api_signature : $pm->test_api_signature) : '')),
+            'url' => trim((string) ($pm ? ($live ? $pm->live_url : $pm->testing_url) : '')),
         ];
     }
 }

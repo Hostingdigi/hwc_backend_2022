@@ -2,33 +2,27 @@
 
 namespace App\Services\Payments;
 
-use App\Models\PaymentMethods;
-
 /**
- * Which Stripe account mode this server uses, and its keys. The one place that decides it,
- * for the web checkout, API v2, the webhook, payment verification and preflight.
+ * Which Stripe mode this server uses, and its keys. The one place that decides it, for the web
+ * checkout, API v2, the webhook, payment verification and preflight.
  *
- * Mode comes from the environment, not the database: STRIPE_MODE=test|live, and when empty,
- * live in production and test everywhere else. (The database is shared/copied between
- * environments, so a "live" row copied to local or staging must not take real payments.)
+ * Managed in admin > Payment Methods > Debit / Credit Card (Id 3):
+ *  - Payment Mode: test or live;
+ *  - test: test_api_key (pk_test_), test_api_signature (sk_test_), test_webhook_secret;
+ *  - live: api_key (pk_live_), api_signature (sk_live_), webhook_secret.
  *
- * Keys come from config/services.php (STRIPE_TEST_* / STRIPE_LIVE_*), falling back to the
- * admin's Payment Methods row (Id 3): test_api_key / test_api_signature for test,
- * api_key / api_signature for live.
+ * .env can override: STRIPE_MODE=test|live (else PAYMENT_MODE) forces the mode; STRIPE_{TEST,LIVE}_*
+ * keys and STRIPE_*WEBHOOK_SECRET are used only when the admin field is empty.
+ * A key from the other mode (pk_live_ while in test) blocks card payments, see problems().
  */
 class StripeConfig
 {
     public const TEST = 'test';
     public const LIVE = 'live';
 
-    /** STRIPE_MODE, else PAYMENT_MODE (shared with PayPal / Atome), else live only in production. */
     public static function mode(): string
     {
-        if (self::modeIsExplicit()) {
-            return strtolower(trim((string) config('services.stripe.mode')));
-        }
-
-        return GatewayCredentials::mode();
+        return self::override() ?? GatewayCredentials::modeFor(GatewayCredentials::STRIPE);
     }
 
     public static function isLive(): bool
@@ -36,27 +30,39 @@ class StripeConfig
         return self::mode() === self::LIVE;
     }
 
-    /** Whether the mode was set explicitly (STRIPE_MODE) rather than defaulted from APP_ENV. */
-    public static function modeIsExplicit(): bool
+    /** STRIPE_MODE from .env when set to test or live. */
+    public static function override(): ?string
     {
-        return in_array(strtolower(trim((string) config('services.stripe.mode'))), [self::TEST, self::LIVE], true);
+        $mode = strtolower(trim((string) config('services.stripe.mode')));
+
+        return in_array($mode, [self::TEST, self::LIVE], true) ? $mode : null;
+    }
+
+    /** Where the mode comes from, for diagnostics (preflight). */
+    public static function modeSource(): string
+    {
+        if (self::override() !== null) {
+            return 'STRIPE_MODE in .env';
+        }
+
+        return GatewayCredentials::modeSource(GatewayCredentials::STRIPE);
     }
 
     public static function publishableKey(): string
     {
-        return self::value('publishable_key', self::isLive() ? 'api_key' : 'test_api_key');
+        return self::value(self::isLive() ? 'api_key' : 'test_api_key', 'publishable_key');
     }
 
     public static function secretKey(): string
     {
-        return self::value('secret_key', self::isLive() ? 'api_signature' : 'test_api_signature');
+        return self::value(self::isLive() ? 'api_signature' : 'test_api_signature', 'secret_key');
     }
 
     public static function webhookSecret(): string
     {
-        $secret = (string) config('services.stripe.' . self::mode() . '.webhook_secret');
+        $secret = self::value(self::isLive() ? 'webhook_secret' : 'test_webhook_secret', 'webhook_secret');
 
-        return $secret !== '' ? $secret : (string) config('services.stripe.webhook_secret');
+        return $secret !== '' ? $secret : trim((string) config('services.stripe.webhook_secret'));
     }
 
     /**
@@ -96,18 +102,14 @@ class StripeConfig
         return null;
     }
 
-    private static function value(string $configKey, string $column): string
+    /** The admin field, else the .env value (services.stripe.{mode}.{configKey}). */
+    private static function value(string $column, string $configKey): string
     {
-        $value = trim((string) config('services.stripe.' . self::mode() . '.' . $configKey));
+        $value = trim((string) (GatewayCredentials::row(GatewayCredentials::STRIPE)?->{$column} ?? ''));
         if ($value !== '') {
             return $value;
         }
 
-        static $row = false;
-        if ($row === false) {
-            $row = PaymentMethods::where('Id', GatewayCredentials::STRIPE)->first();
-        }
-
-        return trim((string) ($row->{$column} ?? ''));
+        return trim((string) config('services.stripe.' . self::mode() . '.' . $configKey));
     }
 }

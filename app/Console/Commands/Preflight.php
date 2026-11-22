@@ -147,14 +147,9 @@ class Preflight extends Command
                 continue;
             }
 
-            // PayPal / Atome / GrabPay follow PAYMENT_MODE (GatewayCredentials), not the row's payment_mode.
-            if (in_array((int) $method->Id, [GatewayCredentials::PAYPAL, GatewayCredentials::ATOME, \App\Services\Payments\GrabPayCheckout::PAYMENT_METHOD_ID], true)) {
-                $mode = GatewayCredentials::mode();
-                $source = GatewayCredentials::modeIsExplicit() ? 'PAYMENT_MODE='.$mode : $mode.' (default for APP_ENV='.app()->environment().')';
-            } else {
-                $mode = $method->payment_mode ?: '(not set)';
-                $source = 'admin payment_mode='.$mode;
-            }
+            // Admin > Payment Methods "Payment Mode", unless PAYMENT_MODE in .env overrides it.
+            $mode = GatewayCredentials::modeFor((int) $method->Id);
+            $source = $mode.' ('.GatewayCredentials::modeSource((int) $method->Id).')';
             $live = $mode === GatewayCredentials::LIVE;
             $name = $method->payment_name.' mode';
             if ($production) {
@@ -172,23 +167,22 @@ class Preflight extends Command
             if ((int) $method->Id === \App\Services\Payments\GrabPayCheckout::PAYMENT_METHOD_ID) {
                 $ready = app(\App\Services\Payments\GrabPayCheckout::class)->isConfigured();
                 $this->check($ready, 'GrabPay credentials', $ready ? $mode.' credentials set'
-                    : ($live ? 'live credentials missing (GRABPAY_LIVE_* or admin > Payment Methods)' : 'no GRABPAY_TEST_* in .env: GrabPay is hidden at checkout in test mode'), $live ? 'fail' : 'warn');
+                    : ($live ? 'live keys missing (admin > Payment Methods > GrabPay)' : 'test keys missing (admin > Payment Methods > GrabPay): GrabPay is hidden at checkout'), $live ? 'fail' : 'warn');
             }
         }
     }
 
-    /** Stripe's mode comes from STRIPE_MODE / APP_ENV (StripeConfig), not from the database. */
+    /** Stripe's mode: admin > Payment Methods, unless STRIPE_MODE / PAYMENT_MODE in .env override it (StripeConfig). */
     private function stripe(bool $production): void
     {
         $mode = StripeConfig::mode();
         $live = StripeConfig::isLive();
-        $source = StripeConfig::modeIsExplicit() ? 'STRIPE_MODE='.$mode
-            : (GatewayCredentials::modeIsExplicit() ? 'PAYMENT_MODE='.$mode : $mode.' (default for APP_ENV='.app()->environment().')');
+        $source = $mode.' ('.StripeConfig::modeSource().')';
 
         if ($production) {
             $this->check($live, 'Stripe mode', $source.($live ? '' : ': card payments go to the Stripe test account'));
         } else {
-            // Live on staging is allowed on purpose (STRIPE_MODE=live), but flagged so it is not left on by accident.
+            // Live on staging is allowed on purpose, but flagged so it is not left on by accident.
             $this->check(!$live, 'Stripe mode', $source.($live ? ': this server takes REAL card payments' : ''), 'warn');
         }
 
@@ -196,7 +190,7 @@ class Preflight extends Command
         $this->check($problems === [], 'Stripe keys', $problems === [] ? $mode.' publishable and secret key set' : implode('; ', $problems));
 
         $set = StripeConfig::webhookSecret() !== '';
-        $this->check($set, 'Stripe webhook', $set ? $mode.' webhook secret set' : 'STRIPE_'.strtoupper($mode).'_WEBHOOK_SECRET (or STRIPE_WEBHOOK_SECRET) empty: payments confirmed only when the customer returns', $production ? 'fail' : 'warn');
+        $this->check($set, 'Stripe webhook', $set ? $mode.' webhook secret set' : $mode.' webhook signing secret empty (admin > Payment Methods > Debit / Credit Card): payments confirmed only when the customer returns', $production ? 'fail' : 'warn');
     }
 
     private function queue(): void
