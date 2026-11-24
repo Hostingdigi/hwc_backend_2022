@@ -366,7 +366,7 @@ function setfavorite(ProdId) {
 				$('.box-Added-product').delay(5000).fadeOut('fast');				
 			} else {
 				$('#setfaverror'+ProdId).show();
-				$('.box-no-product').delay(5000).fadeOut('fast');	
+				$('#setfaverror'+ProdId).delay(5000).fadeOut('fast');	
 			}
 		},error: function(ts) {				
 			console.log("Error:"+ts.responseText);  

@@ -77,7 +77,8 @@ class SiteLayout
                     'admin_email' => (string) ($settings->admin_email ?? ''),
                 ],
                 'main_menus' => PageContent::select(['UniqueKey', 'EnTitle'])->whereIn('menu_type', [2, 4])
-                    ->where(['parent_id' => 0, 'display_status' => 1])->orderBy('display_order')->get()->toArray(),
+                    // ->where(['parent_id' => 0, 'display_status' => 1])->orderBy('display_order')->get()->toArray(),
+                    ->where('display_status', 1)->orderBy('display_order')->get()->toArray(),
                 'brands' => Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')
                     ->where(['BrandStatus' => 1, 'ParentLevel' => 0, 'PopularBrand' => 1])->orderBy('DisplayOrder')->get()->toArray(),
                 'social_media' => Socialmedia::where('status', 1)->orderBy('display_order')->get()->toArray(),

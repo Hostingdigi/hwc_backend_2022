@@ -16,47 +16,9 @@
 	<div class="container">
 		<div class="row">
 			<div class="col-md-3">
-				<div class="cat-brand">
-					<div class="sec-title">
-						<h6>Brands</h6>
-					</div>
-					<div class="brand-box">
-						<ul class="list-unstyled">
-						@php $brandids = [0]; @endphp
-						@if($bid)
-							@php $brandids = @explode(',', $bid); @endphp
-						@endif	
-						@foreach($brands as $brand)
-							<li><input type="checkbox" id="brand{{ $brand->BrandId }}" value="{{ $brand->BrandId }}" name="brands[]" class="brands" data-value="{{ $brand->BrandId }}" onchange="setbrand(this.value);" @if(in_array($brand->BrandId, $brandids)) checked @endif><label for="{{ $brand->EnName }}">{{ $brand->EnName }}</label></li>
-						@endforeach
-						@if($brands->isEmpty())
-							<li>Nothing found...</li>
-						@endif
-						</ul>
-					</div>
-				</div>
-				<div class="cat-brand">
-					<div class="sec-title">
-						<h6>Categories</h6>
-					</div>
-					<div class="brand-box">
-						<ul class="list-unstyled">
-						@php $categoryids = [0]; @endphp
-						@if($catid)
-							@php $categoryids = @explode(',', $catid); @endphp
-						@endif	
-							@foreach($categories as $category)
-							<li><input type="checkbox" id="category{{ $category->TypeId }}" value="{{ $category->TypeId }}" name="categories[]" class="brands" data-value="{{ $category->TypeId }}" onchange="setcategory(this.value);" @if(in_array($category->TypeId, $categoryids)) checked @endif><label for="{{ $category->EnName }}"> {{ $category->EnName }}</label></li>
-							@endforeach
-						@if($categories->isEmpty())
-							<li>Nothing found...</li>
-						@endif
-						</ul>
-					</div>
-					
-				</div>    
-				
-				<div class="view-all sidelist"><a href="{{ url('search?searchkey='.$searchkey) }}">Clear Filter</a></div>
+				@includeIf('includes.brands',['brands' => $brands, 'bid' => $bid])
+				@includeIf('includes.categories',['categories' => $categories, 'catid' => $catid])
+				<div class="view-all sidelist"><a href="{{ url('search').'?searchkey='.urlencode($searchkey) }}">Clear Filter</a></div>
 				
 				<div class="pro-tag">
 					<div class="sec-title">
@@ -286,9 +248,9 @@ $(document).ready(function() {
 		var showrecord = $('#showrecord').val();
 		var cid = "{{ $catid }}";
 		var bid = "{{ $bid }}";
-		var searchkey = "{{ $searchkey }}";
+		var searchkey = @json($searchkey);
 		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/search/') }}"+"?searchkey="+searchkey+"&sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
+			window.location = "{{ url('search') }}"+"?searchkey="+encodeURIComponent(searchkey)+"&sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
 		}
 	});
 	$('#showrecord').change(function() {
@@ -296,9 +258,9 @@ $(document).ready(function() {
 		var showrecord = $('#showrecord').val();
 		var cid = "{{ $catid }}";
 		var bid = "{{ $bid }}";
-		var searchkey = "{{ $searchkey }}";
+		var searchkey = @json($searchkey);
 		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/search/') }}"+"?searchkey="+searchkey+"&sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
+			window.location = "{{ url('search') }}"+"?searchkey="+encodeURIComponent(searchkey)+"&sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
 		}
 	});
 
@@ -307,7 +269,7 @@ $(document).ready(function() {
 		var showrecord = $('#showrecord').val();
 		var cid = "{{ $catid }}";
 		var bid = "{{ $bid }}";
-		var searchkey = "{{ $searchkey }}";
+		var searchkey = @json($searchkey);
 		var pagenum = $('#pagenum').val();
 		pagenum = parseInt(pagenum) + 1;
 		$('#pagenum').val(pagenum);
@@ -335,7 +297,7 @@ function setbrand(brandid) {
 	
 	var cid = "{{ $catid }}";
 	var bid = "{{ $bid }}";
-	var searchkey = "{{ $searchkey }}";
+	var searchkey = @json($searchkey);
 	var isChecked = $("#brand"+brandid).is(":checked");
 	if(isChecked) {
 		if(bid != '') {
@@ -352,7 +314,7 @@ function setbrand(brandid) {
 	}
 	var sortby = $('#sortby').val();
 	var showrecord = $('#showrecord').val();
-	window.location = "{{ url('/search/') }}"+"?searchkey="+searchkey+"&sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
+	window.location = "{{ url('search') }}"+"?searchkey="+encodeURIComponent(searchkey)+"&sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
 }
 
 function setcategory(catagoryid) {
@@ -360,7 +322,7 @@ function setcategory(catagoryid) {
 	var showrecord = $('#showrecord').val();	
 	var bid = "{{ $bid }}";
 	var catid = "{{ $catid }}";
-	var searchkey = "{{ $searchkey }}";
+	var searchkey = @json($searchkey);
 	
 	var isChecked = $("#category"+catagoryid).is(":checked");
 	if(isChecked) {
@@ -378,7 +340,7 @@ function setcategory(catagoryid) {
 	}
 	
 	//if(sortby != '' && showrecord != '') {
-		window.location = "{{ url('/search/') }}"+"?searchkey="+searchkey+"&sortby="+sortby+"&show="+showrecord+"&cid="+catid+"&bid="+bid;
+		window.location = "{{ url('search') }}"+"?searchkey="+encodeURIComponent(searchkey)+"&sortby="+sortby+"&show="+showrecord+"&cid="+catid+"&bid="+bid;
 	//}
 }
 
@@ -422,7 +384,7 @@ function setfavorite(ProdId) {
 				$('#heart'+ProdId).html('<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>');
 			} else {
 				$('#setfaverror'+ProdId).show();
-				$('.box-no-product').delay(5000).fadeOut('fast');	
+				$('#setfaverror'+ProdId).delay(5000).fadeOut('fast');	
 			}
 		},error: function(ts) {				
 			console.log("Error:"+ts.responseText);  

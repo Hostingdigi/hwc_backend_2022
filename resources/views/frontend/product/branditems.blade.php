@@ -325,7 +325,7 @@ function setfavorite(ProdId) {
 				$('#heart'+ProdId).html('<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>');
 			} else {
 				$('#setfaverror'+ProdId).show();
-				$('.box-no-product').delay(5000).fadeOut('fast');	
+				$('#setfaverror'+ProdId).delay(5000).fadeOut('fast');	
 			}
 		},error: function(ts) {				
 			console.log("Error:"+ts.responseText);  

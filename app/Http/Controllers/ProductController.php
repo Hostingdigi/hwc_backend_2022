@@ -339,7 +339,6 @@ class ProductController extends Controller
 
     public function productDetails(Request $request, $productKey)
     {
-        print_r(session()->all());
 
         $productdetail = HWCModel\Product::where(['UniqueKey' => $productKey, 'ProdStatus' => 1])->first();
 
@@ -546,16 +545,7 @@ class ProductController extends Controller
     public function getproductslist(Request $request)
     {
         $join = '';
-        $sortby = 'DisplayOrder';
-        if (isset($request->page)) {
-            $page = $request->page;
-        }
-        if (isset($request->show)) {
-            $show = $request->show;
-        }
-        if (isset($request->sortby)) {
-            $sortby = $request->sortby;
-        }
+        [$sortby, $show] = $this->listingSortAndShow($request);
 
         $isPromotion = 0;
         if (isset($request->IsPromotion)) {
@@ -579,13 +569,10 @@ class ProductController extends Controller
 
         $searchkey = '';
         if (isset($request->searchkey)) {
-            $searchkey = $request->searchkey;
+            $searchkey = trim((string) $request->searchkey);
             if ($searchkey != '') {
-                if ($join != '') {
-                    $join .= ' AND EnName LIKE ' . $this->sqlLike($searchkey);
-                } else {
-                    $join .= 'EnName LIKE ' . $this->sqlLike($searchkey);
-                }
+                // same match as search(), so "load more" continues the same result list
+                $join .= ($join != '' ? ' AND ' : '') . $this->productSearchClause($searchkey);
             }
         }
 
@@ -749,85 +736,84 @@ class ProductController extends Controller
         echo number_format($displayprice, 2) . "#" . number_format($gstprice, 2) . "#" . $isdiscount . "#" . number_format($oldprice, 2) . "#" . number_format($oldgstprice, 2);
     }
 
+    /**
+     * Sort column and page size for the product listings, limited to the
+     * options the listing pages offer so a bad value can't break the query.
+     */
+    private function listingSortAndShow(Request $request)
+    {
+        $sortby = $request->input('sortby');
+        if (!in_array($sortby, ['DisplayOrder', 'EnName', 'StandardPrice', 'Price'], true)) {
+            $sortby = 'DisplayOrder';
+        }
+
+        $show = (int) $request->input('show', 20);
+        if (!in_array($show, [20, 28, 36], true)) {
+            $show = 20;
+        }
+
+        return [$sortby, $show];
+    }
+
+    /**
+     * Raw where clause matching a search term against product name or code.
+     */
+    private function productSearchClause($searchkey)
+    {
+        return '(EnName LIKE ' . $this->sqlLike($searchkey) . ' OR ProdCode LIKE ' . $this->sqlLike($searchkey) . ')';
+    }
+
     public function search(Request $request)
     {
-        $searchkey = $request->searchkey;
-        if ($searchkey != '') {
-            $show = 20;
-            $page = 1;
-            $sortby = 'DisplayOrder';
-            if (isset($request->page)) {
-                $page = $request->page;
-            }
-            if (isset($request->show)) {
-                $show = $request->show;
-            }
-            if (isset($request->sortby)) {
-                $sortby = $request->sortby;
-            }
+        $searchkey = trim((string) $request->input('searchkey'));
+        if ($searchkey != '')
+        {
+            $page = max(1, (int) $request->input('page', 1));
+            [$sortby, $show] = $this->listingSortAndShow($request);
 
-            $categories = $brands = $producttags = [];
+            $brands = $producttags = [];
             $catid = $bid = '';
-            $parentid = 0;
 
-            $search = '';
-            if ($searchkey) {
+            $search = $this->productSearchClause($searchkey);
 
-                $search = '(EnName LIKE ' . $this->sqlLike($searchkey) . ' OR ProdCode LIKE ' . $this->sqlLike($searchkey) . ')';
+            $catids = Product::getcategories($search, 0);
 
-            }
+            $categories = $catids ? Category::select('TypeId as id','EnName as name')->where('TypeStatus', 1)
+                ->when($catids, fn($q) => $q->whereIn('TypeId', $catids))
+                ->orderBy('DisplayOrder')->get() : collect([]);
 
-            $prod = new Product();
-            $catids = $prod->getcategories($search, 0);
-
-            if ($catids) {
-                $categories = Category::where('TypeStatus', '=', '1')->whereIn('TypeId', $catids)->orderBy('DisplayOrder', 'asc')->get();
-                $typebrands = DB::table('products')->select('Brand')->whereRaw($search)->where('ProdStatus', '=', '1')->whereIn('Types', $catids)->groupBy('Brand');
-            } else {
-                $typebrands = DB::table('products')->select('Brand')->whereRaw($search)->where('ProdStatus', '=', '1')->groupBy('Brand');
-            }
-
-            $brands = DB::table('brands')
-                ->joinSub($typebrands, 'products', function ($join) {
-                    $join->on('brands.BrandId', '=', 'products.Brand');
-                })->get();
+            $brands = HWCModel\Brand::select('BrandId as id','EnName as name')
+                ->whereHas('products', fn ($q) => $q->where('ProdStatus', 1)->whereRaw($search))
+                ->orderBy('EnName')
+                ->get();
 
             $join = $parentcategory = '';
 
-            if (isset($request->cid)) {
+            if ($request->filled('cid')) {
                 $catid = $this->sqlIdList($request->cid);
-                if ($join != '') {
-                    $join .= ' AND Types IN (' . $catid . ')';
-                } else {
-                    $join .= 'Types IN (' . $catid . ')';
-                }
+                $join .= ($join != '' ? ' AND ' : '') . 'Types IN (' . $catid . ')';
             }
 
-            if (isset($request->bid)) {
+            if ($request->filled('bid')) {
                 $bid = $this->sqlIdList($request->bid);
-                if ($join != '') {
-                    $join .= ' AND Brand IN (' . $bid . ')';
-                } else {
-                    $join .= 'Brand IN (' . $bid . ')';
-                }
+                $join .= ($join != '' ? ' AND ' : '') . 'Brand IN (' . $bid . ')';
             }
 
-            if ($join) {
-                $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')->whereRaw($join)->orderBy($sortby, 'desc')->paginate($show);
+            $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')
+                ->when($join, fn($q) => $q->whereRaw($join))
+                ->orderBy($sortby, 'desc')->paginate($show)->withQueryString();
 
-                $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')->whereRaw($join)->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();
-            } else {
-                $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')->orderBy($sortby, 'desc')->paginate($show);
-
-                $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();
-            }
+            $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')
+                ->when($join, fn($q) => $q->whereRaw($join))
+                ->whereNotNull('ProdTags')->where('ProdTags', '<>', '')
+                ->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();
 
             $favproducts = getFavProductsIds();
 
             return view('frontend.product.search', compact('promoproducts', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'searchkey', 'favproducts', 'producttags'));
-        } else {
-            return redirect('/');
         }
+
+        return redirect('/');
     }
 
     public function productrating(Request $request)
@@ -932,7 +918,7 @@ class ProductController extends Controller
                             ->cc($ccemail)
                             ->subject($emailsubject)
                             ->from(env('MAIL_USERNAME'), env('APP_NAME'))
-                            ->setBody($emailcontent, 'text/html');
+                            ->html($emailcontent);
                 });
                 // Mail::to($adminemail)->cc($ccemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
             }catch(Throwable $e){

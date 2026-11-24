@@ -77,7 +77,7 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::match(['get', 'post'], '/brands', [ProductController::class, 'brands']);
     Route::match(['get', 'post'], 'brand/{brand}', [ProductController::class, 'branditems']);
     Route::post('/setOptionPrice', [ProductController::class, 'setOptionPrice']);
-    Route::match(['get', 'post'], 'search', [ProductController::class, 'search'])->name('search');
+    Route::get('search', [ProductController::class, 'search'])->name('search');
     Route::post('/productrating', [ProductController::class, 'productrating']);
     Route::post('/enquiryemailus', [ProductController::class, 'enquiryemailus']);
     Route::post('/getproductslist', [ProductController::class, 'getproductslist']);

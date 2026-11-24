@@ -10,7 +10,7 @@
 					</a>
 				</div>
 				<div class="col-xl-6 col-lg-5">
-					<form class="header-search-form" action="{{ url('/search') }}" method="post">
+					<form class="header-search-form" action="{{ url('search') }}" method="get">
 						<input type="text" placeholder="Search on HardwareCity ...." name="searchkey" required @if(isset($searchkey)) value="{{ $searchkey }}" @endif>
 						<button type="submit"><i class="flaticon-search"></i><span  style="font-size: 14px; padding-left: 5px;  position: relative; top: -4px; padding-right: 4px;">SEARCH</span></button>
 					</form>

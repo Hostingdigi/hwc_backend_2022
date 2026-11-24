@@ -195,7 +195,7 @@ class HomeController extends Controller
                         $message->to($adminemail)
                                 ->subject($emailsubject)
                                 ->from(config('mail.mailers.smtp.username'), config('app.name'))
-                                ->setBody($emailcontent, 'text/html');
+                                ->html($emailcontent);
                     });
                 }catch(Throwable $e){
                     Log::info('Contact US email failed to admin.');
@@ -209,7 +209,7 @@ class HomeController extends Controller
                         $message->to($ccemail)
                                 ->subject($emailsubject)
                                 ->from(config('mail.mailers.smtp.username'), config('app.name'))
-                                ->setBody($emailcontent, 'text/html');
+                                ->html($emailcontent);
                     });
                 }catch(Throwable $e){
                     Log::info('Contact US email failed to ccemail.');
@@ -269,7 +269,7 @@ class HomeController extends Controller
                         $message->to($adminemail)
                                 ->subject($emailsubject)
                                 ->from(config('mail.mailers.smtp.username'), config('app.name'))
-                                ->setBody($emailcontent, 'text/html');
+                                ->html($emailcontent);
                     });
                 }catch(Throwable $e){
                     Log::info('Feedback email failed to admin.');
@@ -283,7 +283,7 @@ class HomeController extends Controller
                         $message->to($ccemail)
                                 ->subject($emailsubject)
                                 ->from(config('mail.mailers.smtp.username'), config('app.name'))
-                                ->setBody($emailcontent, 'text/html');
+                                ->html($emailcontent);
                     });
                 }catch(Throwable $e){
                     Log::info('Feedback email failed to ccemail.');
@@ -310,8 +310,6 @@ class HomeController extends Controller
         }
 
         $rang = range(1, ($allProducts + 1000), 1000);
-
-        print_r($rang);
 
         foreach ($rang as $rk => $r) {
             if (!empty($rang[$rk + 1])) {
