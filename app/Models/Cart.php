@@ -37,6 +37,8 @@ class Cart extends Model
 		$countrys = [];
 		$taxtitle = $taxval = '';
 		$gst = 0;
+		// Item prices include tax, so the tax part is subtotal * rate / (100 + rate)
+		$divide = 100;
 		if($countryid != '') {			
 			$countrys = Country::where('countrycode', '=', $countryid)->first();
 			if($countrys) {
@@ -46,13 +48,14 @@ class Cart extends Model
 					$taxtitle = 'Tax ('.$countrys->taxpercentage.'%)';
 				}
 				$taxval = $countrys->taxpercentage;
+				$divide += (float) $taxval;
 				$gst = (float)str_replace(',', '', $subtotal) * (float)$taxval;
 			}
 		} else {
 			$tax = 7;		
 			$gst = (float)str_replace(',', '', $subtotal) * (float)$tax;	
 		}
-		$gst = $gst / 100;	
+		$gst = $gst / $divide;	
 		if($countryid != '')
 			return $taxtitle."|".number_format($gst, 2);
 		else 	

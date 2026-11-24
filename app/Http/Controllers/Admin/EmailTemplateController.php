@@ -25,7 +25,7 @@ class EmailTemplateController extends Controller
 			$adminrole = Session::get('priority');
 		}
         $emailtemplates = EmailTemplate::paginate(25);
-		return view('admin/EmailTemplate.index', compact('emailtemplates', 'moduleaccess', 'adminrole'));
+		return view('admin/emailtemplate.index', compact('emailtemplates', 'moduleaccess', 'adminrole'));
     }
 
     /**
@@ -35,7 +35,7 @@ class EmailTemplateController extends Controller
      */
     public function create()
     {		
-        return view('admin/EmailTemplate.create');
+        return view('admin/emailtemplate.create');
     }
 
     /**
@@ -76,7 +76,7 @@ class EmailTemplateController extends Controller
     public function edit($id)
     {		
         $emailtemplate = EmailTemplate::where('id', '=', $id)->first();			
-		return view('admin/EmailTemplate.edit', compact('emailtemplate'));
+		return view('admin/emailtemplate.edit', compact('emailtemplate'));
     }
 
     /**

@@ -23,7 +23,7 @@ class PaymentMethodsController extends Controller
             $adminrole = Session::get('priority');
         }
         $paymentmethods = PaymentMethods::paginate(25);
-        return view('admin.PaymentMethods.index', compact('paymentmethods', 'moduleaccess', 'adminrole'));
+        return view('admin.paymentmethods.index', compact('paymentmethods', 'moduleaccess', 'adminrole'));
         /*echo "<pre>";
     print_r($paymentmethods);
     die;
@@ -31,7 +31,7 @@ class PaymentMethodsController extends Controller
     public function PaymentMethods()
     {
     $paymentmethods = PaymentMethods::all();
-    return view('admin/PaymentMethods/index', compact('paymentmethods'));
+    return view('admin/paymentmethods/index', compact('paymentmethods'));
     /*echo "<pre>";
     print_r($paymentmethods);
     die;*/
@@ -39,7 +39,7 @@ class PaymentMethodsController extends Controller
     public function create()
     {
         $paymentmethods = PaymentMethods::all();
-        return view('admin.PaymentMethods.add', compact('paymentmethods'));
+        return view('admin.paymentmethods.add', compact('paymentmethods'));
     }
     public function store(Request $request)
     {
@@ -79,7 +79,7 @@ class PaymentMethodsController extends Controller
 
         $gatewaySections = $this->gatewaySections($paymentmethods);
 
-        return view('admin.PaymentMethods.edit', compact('paymentmethods', 'gatewaySections'));
+        return view('admin.paymentmethods.edit', compact('paymentmethods', 'gatewaySections'));
     }
 
     public function update(Request $request, PaymentMethods $paymentmethods)

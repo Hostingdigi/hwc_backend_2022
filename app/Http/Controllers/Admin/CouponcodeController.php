@@ -31,7 +31,7 @@ class CouponcodeController extends Controller
         $brands = Brand::all();	
 		$categories = Category::where('ParentLevel', '=', 0)->get();
 		
-		return view('admin/Couponcode.index', compact('couponcodes','brands','categories', 'moduleaccess', 'adminrole'));
+		return view('admin/couponcode.index', compact('couponcodes','brands','categories', 'moduleaccess', 'adminrole'));
     }
 
     /**
@@ -46,7 +46,7 @@ class CouponcodeController extends Controller
         $categories = Category::where('ParentLevel', '=', 0)->get();
 		$customers = Customer::where('cust_status', '=', '1')->orderBy('cust_firstname', 'asc')->get();
         /*$voucher->code = $this->generateRandomString(6);	*/
-        return view('admin/Couponcode.create', compact('couponcode','brands','categories', 'customers'));
+        return view('admin/couponcode.create', compact('couponcode','brands','categories', 'customers'));
     }
     /**
      * Store a newly created resource in storage.
@@ -94,7 +94,7 @@ class CouponcodeController extends Controller
         $brands = Brand::all();	
         $categories = Category::where('ParentLevel', '=', 0)->get();	
 		$customers = Customer::where('cust_status', '=', '1')->orderBy('cust_firstname', 'asc')->get();	
-		return view('admin/Couponcode.edit', compact('couponcode','brands','categories', 'customers'));
+		return view('admin/couponcode.edit', compact('couponcode','brands','categories', 'customers'));
     }
 
     /**

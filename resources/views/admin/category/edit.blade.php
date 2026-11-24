@@ -235,7 +235,7 @@
     <div class="drag-target"></div>   
 @include('admin.includes.footer')
 
-<script src="https://cdn.ckeditor.com/4.15.1/standard/ckeditor.js"></script>
+<script src="https://cdn.ckeditor.com/4.22.0/standard/ckeditor.js"></script>
 <script>
 	CKEDITOR.replace( 'editor' );
    
@@ -243,6 +243,12 @@
 
 $(".imageUpload").change(function(event){
     readURL(this);
+});
+
+$('#EnName').keyup(function() {
+	var title = $('#EnName').val();
+	title = title.replace(/[^a-z0-9\s]/gi, '').replace(/[_\s]/g, '-');
+	$('#UniqueKey').val(title.toLowerCase());
 });
 
 function readURL(input) {

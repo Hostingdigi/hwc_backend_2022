@@ -56,13 +56,13 @@ class CategoryController extends Controller
         }
 
         $categories = Category::whereRaw($join)->orderBy($sortby, $sortorder)->paginate(50);
-        return view('admin.Category.index')->with(compact('categories', 'Types', 'dis_type', 'moduleaccess', 'adminrole', 'Nametype', 'EnName', 'offerCategory', 'TypeStatus'));
+        return view('admin.category.index')->with(compact('categories', 'Types', 'dis_type', 'moduleaccess', 'adminrole', 'Nametype', 'EnName', 'offerCategory', 'TypeStatus'));
     }
 
     public function create()
     {
         $categories = Category::where('ParentLevel', '=', 0)->get();
-        return view('admin/Category.create', compact('categories'));
+        return view('admin/category.create', compact('categories'));
     }
 
     public function store(Request $request)
@@ -111,7 +111,7 @@ class CategoryController extends Controller
     {
         $categories = Category::where('ParentLevel', '=', 0)->orderBy('EnName', 'ASC')->get();
         $category = Category::where('TypeId', '=', $id)->first();
-        return view('admin/Category.edit', compact('category', 'categories'));
+        return view('admin/category.edit', compact('category', 'categories'));
     }
 
     public function update(Request $request)
@@ -223,7 +223,7 @@ class CategoryController extends Controller
         $moduleaccess = Session::get('accessrights',[]);
         $adminrole = Session::get('priority',0);
         $groups = CategoryShippingCharge::where('status',1)->paginate(50);
-        return view('admin.Category.shipping_charges')->with(compact('groups','adminrole','moduleaccess'));
+        return view('admin.category.shipping_charges')->with(compact('groups','adminrole','moduleaccess'));
     }
 
     public function shippingChargesCreate(Request $request)
@@ -232,7 +232,7 @@ class CategoryController extends Controller
         $availableCategories = [];
         foreach($previousGroups as $g) $availableCategories = array_merge($availableCategories,explode(',',$g->category_ids));
         $categories = Category::where(['ParentLevel' => 0,'TypeStatus' => 1])->get();
-        return view('admin/Category.shipping_charges_create', compact('categories','availableCategories'));
+        return view('admin/category.shipping_charges_create', compact('categories','availableCategories'));
     }
 
     public function shippingChargesEdit(Request $request, $id)
@@ -244,7 +244,7 @@ class CategoryController extends Controller
         $availableCategories = [];
         foreach($previousGroups as $g) $availableCategories = array_merge($availableCategories,explode(',',$g->category_ids));
         $categories = Category::where(['ParentLevel' => 0,'TypeStatus' => 1])->get();
-        return view('admin/Category.shipping_charges_edit', compact('categories','availableCategories','group'));
+        return view('admin/category.shipping_charges_edit', compact('categories','availableCategories','group'));
     }
 
     public function shippingChargesSave(Request $request)

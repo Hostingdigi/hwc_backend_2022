@@ -25,7 +25,7 @@ class AnnouncementController extends Controller
 			$adminrole = Session::get('priority');
 		}
         $announcements = Announcements::paginate(25);
-		return view('admin/Announcement.index', compact('announcements', 'moduleaccess', 'adminrole'));
+		return view('admin/announcement.index', compact('announcements', 'moduleaccess', 'adminrole'));
     }
 
     /**
@@ -35,7 +35,7 @@ class AnnouncementController extends Controller
      */
     public function create()
     {		
-        return view('admin/Announcement.create');
+        return view('admin/announcement.create');
     }
 
     /**
@@ -74,7 +74,7 @@ class AnnouncementController extends Controller
     public function edit($id)
     {		
         $announcement = Announcements::where('id', '=', $id)->first();			
-		return view('admin/Announcement.edit', compact('announcement'));
+		return view('admin/announcement.edit', compact('announcement'));
     }
 
     /**

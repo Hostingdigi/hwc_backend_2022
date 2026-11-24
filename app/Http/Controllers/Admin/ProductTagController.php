@@ -16,7 +16,7 @@ class ProductTagController extends Controller
     public function index()
     {		
         $producttag = ProductTag::all();
-		return view('admin/ProductTag.index', compact('producttag'));
+		return view('admin/producttag.index', compact('producttag'));
     }
 
     /**
@@ -26,7 +26,7 @@ class ProductTagController extends Controller
      */
     public function create()
     {		
-        return view('admin/ProductTag.create');
+        return view('admin/producttag.create');
     }
 
     /**
@@ -64,7 +64,7 @@ class ProductTagController extends Controller
     public function edit($id)
     {		
         $producttag = ProductTag::where('id', '=', $id)->first();			
-		return view('admin/ProductTag.edit', compact('producttag'));
+		return view('admin/producttag.edit', compact('producttag'));
     }
 
     /**

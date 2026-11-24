@@ -21,7 +21,7 @@ class ShippingMethodController extends Controller
             $adminrole = Session::get('priority');
         }
         $shippingmethods = ShippingMethods::paginate(25);
-        return view('admin.ShippingMethods.index', compact('shippingmethods', 'moduleaccess', 'adminrole'));
+        return view('admin.shippingmethods.index', compact('shippingmethods', 'moduleaccess', 'adminrole'));
     }
     public function create()
     {
@@ -30,7 +30,7 @@ class ShippingMethodController extends Controller
         if ($shippingmethods) {
             $displayorder = $shippingmethods->DisplayOrder + 1;
         }
-        return view('admin/ShippingMethods.create', compact('displayorder'));
+        return view('admin/shippingmethods.create', compact('displayorder'));
     }
     public function store(Request $request)
     {
@@ -53,7 +53,7 @@ class ShippingMethodController extends Controller
     public function edit($id)
     {
         $shippingmethods = ShippingMethods::where('Id', '=', $id)->first();
-        return view('admin/ShippingMethods.edit', compact('shippingmethods'));
+        return view('admin/shippingmethods.edit', compact('shippingmethods'));
     }
 
     public function update(Request $request)

@@ -27,12 +27,12 @@
 						
                         <div class="col-md-12 col-12">
                             <div class="card">
-                                <div class="card-header">
-                                    <h4 class="card-title">Add New</h4>
-                                </div>
+                                
                                 <div class="card-content">
                                     <div class="card-body">
-                                        <form class="form form-horizontal" name="addcountry" id="addcountry" method = "post" action="{{ url('/admin/shipping_methods') }}" enctype="multipart/form-data">                                           
+                                       <form class="form form-horizontal" name="addcountry" id="addcountry" method = "post" action="{{ url('/admin/shipping_methods/'.$shippingmethods->Id) }}" enctype="multipart/form-data">			
+										<input type="hidden" name="id" value="{{ $shippingmethods->Id }}">			
+										<input type="hidden" name="_method" value="PUT">                                               
                                             {{ csrf_field() }}
                                             <div class="form-body">
                                                 <div class="row">
@@ -42,7 +42,7 @@
                                                                 <span>Title <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="EnName" class="form-control" name="EnName" placeholder="Title" required>
+                                                                <input type="text" id="EnName" class="form-control" name="EnName" placeholder="Title" value="{{ $shippingmethods->EnName }}" required>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -52,7 +52,7 @@
                                                                 <span>Alias URL</span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="UniqueKey" class="form-control" name="UniqueKey" placeholder="Title">
+                                                                <input type="text" id="UniqueKey" class="form-control" name="UniqueKey" value="{{ $shippingmethods->UniqueKey }}" placeholder="Alias URL">
                                                             </div>
                                                         </div>
                                                     </div>
@@ -62,7 +62,7 @@
                                                                 <span>Flat Price <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="Price" class="form-control" name="Price" placeholder="Price" required>
+                                                                <input type="text" id="Price" value="{{ $shippingmethods->Price }}" class="form-control" name="Price" placeholder="Price" required>
                                                             </div>
                                                         </div>
                                                     </div>
@@ -72,7 +72,7 @@
                                                                 <span>Free Shipping Available ?</span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="checkbox" name="FreeShipAvailable" value="1"> (if free shipping avilable on this method )
+                                                                <input type="checkbox" name="FreeShipAvailable" value="1" @if($shippingmethods->FreeShipAvailable == 1) checked @endif> (if free shipping avilable on this method )
                                                             </div>
                                                         </div>
                                                     </div>
@@ -82,7 +82,7 @@
                                                                 <span>Min cart amount for free shipping</span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                 <input type="text" id="FreeShipCost" class="form-control" name="FreeShipCost" placeholder="Free Ship Cost">
+                                                                 <input type="text" id="FreeShipCost" class="form-control" name="FreeShipCost" placeholder="Free Ship Cost" value="{{ $shippingmethods->FreeShipCost }}">
                                                             </div>
                                                         </div>
                                                     </div>
@@ -93,9 +93,19 @@
                                                             </div>
                                                             <div class="col-md-8">
                                                                  <select name="shipping_type" class="form-control">			
-																	 <option value="0">Local</option>                
-																	<option value="1">International</option>                              
+																	 <option value="0" @if($shippingmethods->shipping_type == 0) selected @endif>Local</option>                
+																	<option value="1" @if($shippingmethods->shipping_type == 1) selected @endif>International</option>                              
 																</select>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+													<div class="col-12">
+                                                        <div class="form-group row">
+                                                            <div class="col-md-4">
+                                                                <span>Display Order</span>
+                                                            </div>
+                                                            <div class="col-md-8">
+                                                                 <input type="number" id="DisplayOrder" class="form-control" name="DisplayOrder" placeholder="Display Order" value="{{ $shippingmethods->DisplayOrder }}">
                                                             </div>
                                                         </div>
                                                     </div>
@@ -106,14 +116,14 @@
                                                             </div>
                                                             <div class="col-md-8">
                                                                  <select name="Status" class="form-control">			
-																	 <option value="0">In-Active</option>               
-																	 <option value="1" selected>Active</option>                              
+																	 <option value="0" @if($shippingmethods->Status == 0) selected @endif>In-Active</option>                
+																	<option value="1" @if($shippingmethods->Status == 1) selected @endif>Active</option>                              
 																</select>
                                                             </div>
                                                         </div>
                                                     </div>
 													 <div class="col-md-8 offset-md-4">
-                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Add</button>
+                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Save</button>
                                                         <button type="reset" class="btn btn-outline-warning mr-1 mb-1">Reset</button>
                                                     </div>
                                                 </div>

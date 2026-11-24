@@ -37,6 +37,7 @@ class AuthorizeAdminModule
         'exportproducts' => 20,
         'clearproductsearch' => 20,
         'orders' => 21,
+        'vieworders' => 21,
         'exportorders' => 21,
         'archiveorder' => 21,
         'remove-order-items' => 21,
@@ -80,7 +81,10 @@ class AuthorizeAdminModule
         $module = self::moduleFor($request);
         $admin = Auth::guard('admin')->user();
 
-        if ($module !== null && $admin && !$admin->canAccessModule($module)) {
+        // Pending orders: module 22 locally, 35 in the live role rights
+        $allowed = $module === 22 ? [22, 35] : [$module];
+
+        if ($module !== null && $admin && !collect($allowed)->contains(fn ($id) => $admin->canAccessModule($id))) {
             if ($request->expectsJson() || $request->ajax()) {
                 return response()->json(['message' => 'You do not have access to this section.'], 403);
             }

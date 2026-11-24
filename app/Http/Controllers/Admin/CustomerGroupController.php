@@ -20,11 +20,11 @@ class CustomerGroupController extends Controller
 			$adminrole = Session::get('priority');
 		}
         $customergroups = CustomerGroup::orderBy('Id', 'desc')->paginate(25);      
-        return view('admin.CustomerGroup.index', compact('customergroups', 'moduleaccess', 'adminrole'));
+        return view('admin.customergroup.index', compact('customergroups', 'moduleaccess', 'adminrole'));
     }
     public function create()
     {			
-        return view('admin/CustomerGroup.create');
+        return view('admin/customergroup.create');
     }
     public function store(Request $request)
     {		
@@ -40,7 +40,7 @@ class CustomerGroupController extends Controller
     public function edit($id)
     {
         $customergroup = CustomerGroup::where('Id', '=', $id)->first();			
-		return view('admin/CustomerGroup.edit', compact('customergroup'));
+		return view('admin/customergroup.edit', compact('customergroup'));
     }
 
     public function update(Request $request)

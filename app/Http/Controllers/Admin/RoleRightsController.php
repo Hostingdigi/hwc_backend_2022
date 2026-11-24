@@ -26,7 +26,7 @@ class RoleRightsController extends Controller
 			$adminrole = Session::get('priority');
 		}
         $rolerights = RoleRights::paginate(25);
-		return view('admin/RoleRights.index', compact('rolerights', 'moduleaccess', 'adminrole'));
+		return view('admin/rolerights.index', compact('rolerights', 'moduleaccess', 'adminrole'));
     }
 
     /**
@@ -37,7 +37,7 @@ class RoleRightsController extends Controller
     public function create()
     {		
 		$modules = Modules::where('parent_id', '=', '0')->get();
-        return view('admin/RoleRights.create', compact('modules'));
+        return view('admin/rolerights.create', compact('modules'));
     }
 
     /**
@@ -82,7 +82,7 @@ class RoleRightsController extends Controller
     {		
 		$modules = Modules::where('parent_id', '=', '0')->get();
         $rolerights = RoleRights::where('id', '=', $id)->first();			
-		return view('admin/RoleRights.edit', compact('rolerights', 'modules'));
+		return view('admin/rolerights.edit', compact('rolerights', 'modules'));
     }
 
     /**

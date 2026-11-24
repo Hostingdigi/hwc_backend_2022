@@ -17,7 +17,7 @@ class ProductController extends Controller
 {
     public function index(Request $request)
     {
-        $status = $Types = $Brand = $Nametype = $EnName = $Qtytype = $Qty = $productcode = $barcode = $IsPromotion = $sortcolumn = '';
+        $status = $Types = $Brand = $Nametype = $EnName = $Qtytype = $Qty = $productcode = $barcode = $IsPromotion = $IsNewarrival = $sortcolumn = '';
         $sortby = 'Id';
         $sortorder = 'DESC';
         $join = 'Id > 0 ';
@@ -94,6 +94,13 @@ class ProductController extends Controller
             $barcode = Session::get('searchbarcode', $barcode);
         }
 
+        if (isset($request->IsNewarrival)) {
+            $IsNewarrival = $request->IsNewarrival;
+            Session::put('searchIsNewarrival', $IsNewarrival);
+        } elseif (Session::has('searchIsNewarrival')) {
+            $IsNewarrival = Session::get('searchIsNewarrival', $IsNewarrival);
+        }
+
         if (isset($request->IsPromotion)) {
             $IsPromotion = $request->IsPromotion;
             Session::put('searchIsPromotion', $IsPromotion);
@@ -156,6 +163,9 @@ class ProductController extends Controller
         if ($IsPromotion != '') {
             $join .= ' AND IsPromotion = ' . (int) $IsPromotion;
         }
+        if ($IsNewarrival != '') {
+            $join .= ' AND IsNewarrival = ' . (int) $IsNewarrival;
+        }
         if ($sortcolumn > 0) {
             if ($sortcolumn == 1) {
                 $sortby = 'Brand';
@@ -186,7 +196,7 @@ class ProductController extends Controller
             $adminrole = Session::get('priority');
         }
 
-        return view('admin.product.index', compact('products', 'categories', 'brands', 'status', 'Types', 'Brand', 'Nametype', 'EnName', 'Qty', 'Qtytype', 'productcode', 'barcode', 'IsPromotion', 'sortcolumn', 'moduleaccess', 'adminrole'));
+        return view('admin.product.index', compact('products', 'categories', 'brands', 'status', 'Types', 'Brand', 'Nametype', 'EnName', 'Qty', 'Qtytype', 'productcode', 'barcode', 'IsPromotion', 'IsNewarrival', 'sortcolumn', 'moduleaccess', 'adminrole'));
     }
 
     public function exportproducts(Request $request)
@@ -332,7 +342,12 @@ class ProductController extends Controller
     {
         $product = new Product();
         $product->EnName = $request->EnName;
-        $product->UniqueKey = $request->UniqueKey;
+        if (isset($request->UniqueKey) && $request->UniqueKey != '') {
+            $product->UniqueKey = $request->UniqueKey;
+        } else {
+            $uniqkey = str_replace([' ', '/', '&', '@', '#'], '-', $request->EnName);
+            $product->UniqueKey = str_replace(['"', '---', '--', "'", ':', ';', ',', '%'], '', $uniqkey);
+        }
         $product->ProdCode = $request->ProdCode;
         $product->barcode = $request->barcode;
         $product->Types = $request->Types;
@@ -359,6 +374,7 @@ class ProductController extends Controller
         $product->Video = $request->Video;
         $product->IsFeatured = $request->IsFeatured;
         $product->IsPromotion = $request->IsPromotion;
+        $product->IsNewarrival = (int) ($request->IsNewarrival ?? $request->isNewarrival ?? 0);
         $product->IsOverseasShippingTrue = $request->IsOverseasShippingTrue;
         $product->EnInfo = $request->EnInfo;
         $product->EnShortDesc = $request->EnShortDesc;
@@ -420,6 +436,10 @@ class ProductController extends Controller
         $product->MobileLargeImage = $mobilelargefilename;
         $product->Tds = $tdsfilename;
         $product->Sds = $sdsfilename;
+
+        foreach ($this->productExtraFields($request) as $column => $value) {
+            $product->{$column} = $value;
+        }
 
         $product->DisplayOrder = $request->DisplayOrder;
 
@@ -516,7 +536,11 @@ class ProductController extends Controller
                 $gebizitem = 0;
             }
 
-            Product::where('Id', '=', $id)->update(array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'ProdCode' => $request->ProdCode, 'barcode' => $request->barcode, 'Types' => $request->Types, 'Brand' => $request->Brand, 'Price' => $request->Price, 'StandardPrice' => $request->StandardPrice, 'Vendor' => $request->Vendor, 'Supplier' => $request->Supplier, 'gebiz_item' => $gebizitem, 'Color' => $request->Color, 'Size' => $request->Size, 'Specs' => $request->Specs, 'Dimension' => $request->Dimension, 'MOQ' => $request->MOQ, 'unspsc' => $request->unspsc, 'Quantity' => $request->Quantity, 'cust_qty_per_day' => $request->cust_qty_per_day, 'ShippingBox' => $request->ShippingBox, 'Weight' => $request->Weight, 'Video' => $request->Video, 'IsFeatured' => $request->IsFeatured, 'IsPromotion' => $request->IsPromotion, 'IsOverseasShippingTrue' => $request->IsOverseasShippingTrue, 'EnInfo' => $request->EnInfo, 'MetaTitle' => $request->MetaTitle, 'MetaKey' => $request->MetaKey, 'MetaDesc' => $request->MetaDesc, 'ProdStatus' => $request->ProdStatus, 'Image' => $filename, 'LargeImage' => $largefilename, 'MobileImage' => $mobilefilename, 'MobileLargeImage' => $mobilelargefilename, 'Tds' => $tdsfilename, 'Sds' => $sdsfilename, 'EnShortDesc' => $request->EnShortDesc, 'ProdTags' => $request->ProdTags));
+            $productdata = array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'ProdCode' => $request->ProdCode, 'barcode' => $request->barcode, 'Types' => $request->Types, 'Brand' => $request->Brand, 'Price' => $request->Price, 'StandardPrice' => $request->StandardPrice, 'Vendor' => $request->Vendor, 'Supplier' => $request->Supplier, 'gebiz_item' => $gebizitem, 'Color' => $request->Color, 'Size' => $request->Size, 'Specs' => $request->Specs, 'Dimension' => $request->Dimension, 'MOQ' => $request->MOQ, 'unspsc' => $request->unspsc, 'Quantity' => $request->Quantity, 'cust_qty_per_day' => $request->cust_qty_per_day, 'ShippingBox' => $request->ShippingBox, 'Weight' => $request->Weight, 'Video' => $request->Video, 'IsFeatured' => $request->IsFeatured, 'IsPromotion' => $request->IsPromotion, 'IsOverseasShippingTrue' => $request->IsOverseasShippingTrue, 'EnInfo' => $request->EnInfo, 'MetaTitle' => $request->MetaTitle, 'MetaKey' => $request->MetaKey, 'MetaDesc' => $request->MetaDesc, 'ProdStatus' => $request->ProdStatus, 'Image' => $filename, 'LargeImage' => $largefilename, 'MobileImage' => $mobilefilename, 'MobileLargeImage' => $mobilelargefilename, 'Tds' => $tdsfilename, 'Sds' => $sdsfilename, 'EnShortDesc' => $request->EnShortDesc, 'ProdTags' => $request->ProdTags);
+            if ($request->has('IsNewarrival')) {
+                $productdata['IsNewarrival'] = (int) $request->IsNewarrival;
+            }
+            Product::where('Id', '=', $id)->update(array_merge($productdata, $this->productExtraFields($request)));
         }
         $filterqry = '';
         if (Session::has('searchQtytype')) {
@@ -786,6 +810,18 @@ class ProductController extends Controller
                     Product::where('Id', '=', $productid)->update(array('IsPromotion' => 0));
                 }
             }
+        } elseif ($bulkaction == 'assign_new') {
+            if (is_array($productids)) {
+                foreach ($productids as $productid) {
+                    Product::where('Id', '=', $productid)->update(array('IsNewarrival' => 1));
+                }
+            }
+        } elseif ($bulkaction == 'remove_new') {
+            if (is_array($productids)) {
+                foreach ($productids as $productid) {
+                    Product::where('Id', '=', $productid)->update(array('IsNewarrival' => 0));
+                }
+            }
         } elseif ($bulkaction == 'status_active') {
             if (is_array($productids)) {
                 foreach ($productids as $productid) {
@@ -910,7 +946,30 @@ class ProductController extends Controller
         Session::forget('searchQty');
         Session::forget('searchProductCode');
         Session::forget('searchIsPromotion');
+        Session::forget('searchIsNewarrival');
         Session::forget('searchSortColumn');
         return redirect('admin/products');
+    }
+
+    /**
+     * Fields added on live (online exclusive / enquiry / delivery options).
+     * Only returned when the product form actually has them, so an older form
+     * can't reset selfCollection/localShipping (DB default 1) to 0.
+     */
+    private function productExtraFields(Request $request)
+    {
+        if (!$request->has('enquiryNotes') && !$request->has('onlineExclusiveNotes') && !$request->has('warningMessage')) {
+            return [];
+        }
+
+        return [
+            'onlineExclusive' => (int) ($request->onlineExclusive ?? 0),
+            'onlineExclusiveNotes' => $request->onlineExclusiveNotes,
+            'enquiryProduct' => (int) ($request->enquiryProduct ?? 0),
+            'enquiryNotes' => $request->enquiryNotes,
+            'warningMessage' => $request->warningMessage,
+            'selfCollection' => (int) ($request->selfCollection ?? 0),
+            'localShipping' => (int) ($request->localShipping ?? 0),
+        ];
     }
 }

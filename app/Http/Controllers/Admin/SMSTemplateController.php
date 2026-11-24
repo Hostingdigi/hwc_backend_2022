@@ -16,7 +16,7 @@ class SMSTemplateController extends Controller
     public function index()
     {		
         $smstemplate = SMS::all();
-		return view('admin/SMSTemplate.index', compact('smstemplate'));
+		return view('admin/smstemplate.index', compact('smstemplate'));
     }
 
     /**
@@ -26,7 +26,7 @@ class SMSTemplateController extends Controller
      */
     public function create()
     {		
-        return view('admin/SMSTemplate.create');
+        return view('admin/smstemplate.create');
     }
 
     /**
@@ -67,7 +67,7 @@ class SMSTemplateController extends Controller
     public function edit($id)
     {		
         $smstemplate = SMS::where('id', '=', $id)->first();			
-		return view('admin/SMSTemplate.edit', compact('smstemplate'));
+		return view('admin/smstemplate.edit', compact('smstemplate'));
     }
 
     /**

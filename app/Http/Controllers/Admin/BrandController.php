@@ -142,7 +142,11 @@ class BrandController extends Controller
             $exclude_global_dis = $request->exclude_global_dis;
         }
 
-        Brand::where('BrandId', '=', $id)->update(array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'PopularBrand' => $request->PopularBrand, 'exclude_global_dis' => $exclude_global_dis, 'Details' => $request->Details, 'dis_type' => $request->dis_type, 'discount' => $request->discount, 'meta_title' => $request->meta_title, 'meta_keywords' => $request->meta_keywords, 'meta_description' => $request->meta_description, 'seo_star_script' => $request->seo_star_script, 'Image' => $filename, 'MobileImage' => $mobilefilename, 'BrandStatus' => $request->BrandStatus));
+        $branddata = array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'PopularBrand' => $request->PopularBrand, 'exclude_global_dis' => $exclude_global_dis, 'Details' => $request->Details, 'dis_type' => $request->dis_type, 'discount' => $request->discount, 'meta_title' => $request->meta_title, 'meta_keywords' => $request->meta_keywords, 'meta_description' => $request->meta_description, 'seo_star_script' => $request->seo_star_script, 'Image' => $filename, 'MobileImage' => $mobilefilename, 'BrandStatus' => $request->BrandStatus);
+        if ($request->has('youtube_available')) {
+            $branddata['youtube_available'] = (int) $request->youtube_available;
+        }
+        Brand::where('BrandId', '=', $id)->update($branddata);
 
         /*if($filename != '') {
         Brand::where('BrandId', '=', $id)->update(array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'PopularBrand' => $request->PopularBrand, 'exclude_global_dis' => $exclude_global_dis, 'Details' => $request->Details, 'dis_type' => $request->dis_type, 'discount' => $request->discount, 'meta_title' => $request->meta_title, 'meta_keywords' => $request->meta_keywords, 'meta_description' => $request->meta_description, 'seo_star_script' => $request->seo_star_script, 'Image' => $filename, 'BrandStatus' => $request->BrandStatus));

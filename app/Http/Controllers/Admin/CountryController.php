@@ -25,7 +25,7 @@ class CountryController extends Controller
 			$adminrole = Session::get('priority');
 		}
         $countries = Country::paginate(25);
-		return view('admin/Country.index', compact('countries', 'moduleaccess', 'adminrole'));
+		return view('admin/country.index', compact('countries', 'moduleaccess', 'adminrole'));
     }
 
     /**
@@ -35,7 +35,7 @@ class CountryController extends Controller
      */
     public function create()
     {		
-        return view('admin/Country.create');
+        return view('admin/country.create');
     }
 
     /**
@@ -76,7 +76,7 @@ class CountryController extends Controller
     public function edit($id)
     {		
         $country = Country::where('countryid', '=', $id)->first();			
-		return view('admin/Country.edit', compact('country'));
+		return view('admin/country.edit', compact('country'));
     }
 
     /**

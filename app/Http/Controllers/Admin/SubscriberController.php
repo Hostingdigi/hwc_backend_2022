@@ -21,15 +21,21 @@ class SubscriberController extends Controller
 			$adminrole = Session::get('priority');
 		}
         $subscribers = Subscriber::orderBy('id', 'desc')->paginate(50);
-        return view('admin.Subsriber.index', compact('subscribers', 'moduleaccess', 'adminrole'));
+        return view('admin.subsriber.index', compact('subscribers', 'moduleaccess', 'adminrole'));
         /*echo "<pre>";
         print_r($subscriber);
         die;*/
     }
+    public function Subscriber()
+    {
+        $subscriber = Subscriber::all();
+        return view('admin/subsriber/index', compact('subscriber'));
+    }
+
     public function create()
     {
 		$subscriber = Subscriber::all();		
-        return view('admin.Subsriber.add', compact('subscriber'));
+        return view('admin.subsriber.add', compact('subscriber'));
     }
     public function store(Request $request)
     {
@@ -48,7 +54,7 @@ class SubscriberController extends Controller
     public function edit($id)
     {
         $subscriber = Subscriber::find($id);		
-		return view('admin.Subsriber.edit', compact('subscriber'));
+		return view('admin.subsriber.edit', compact('subscriber'));
     }
     public function update(Request $request, Subscriber $subscriber)
     {

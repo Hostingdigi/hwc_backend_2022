@@ -21,7 +21,7 @@
                             <h2 class="content-header-title float-left mb-0">Manage Email Template</h2>                            
                         </div>
 						<div class="col-4" style="float:right; text-align:right;">
-							<div class="dt-buttons btn-group"><a href="{{ url('/admin/emailtemplate/') }}" class="btn " tabindex="0" aria-controls="categories"><span><i class="feather icon-arrow-left"></i> Back</span></a> </div>
+							<div class="dt-buttons btn-group"><a href="{{ url('/admin/emailtemplate') }}" class="btn " tabindex="0" aria-controls="categories"><span><i class="feather icon-arrow-left"></i> Back</span></a> </div>
 						</div>
                     </div>
                 </div>                
@@ -37,9 +37,7 @@
                                 </div>
                                 <div class="card-content">
                                     <div class="card-body">
-                                        <form class="form form-horizontal" name="addproducttag" id="addproducttag" method = "post" action="{{ url('/admin/emailtemplate/'.$emailtemplate->id) }}" enctype="multipart/form-data">                                            
-                                        <input type="hidden" name="id" value="{{ $emailtemplate->id }}">			
-                                    <input type="hidden" name="_method" value="PUT">
+                                        <form class="form form-horizontal" name="addproducttag" id="addproducttag" method = "post" action="{{ url('/admin/emailtemplate') }}" enctype="multipart/form-data">                                            
                                             {{ csrf_field() }}
                                             <div class="form-body">
                                                 <div class="row">
@@ -51,31 +49,34 @@
 															<div class="col-md-8">
 																<select name="template_type" id="template_type" required class="form-control">
 																	<option value="">Select Template Type</option>
-																	<option value="1" @if($emailtemplate->template_type == 1) selected @endif>Customer Registration</option>
-																	<option value="2" @if($emailtemplate->template_type == 2) selected @endif>New Order Confirmation</option>
-																	<option value="3" @if($emailtemplate->template_type == 3) selected @endif>Invoice</option>
-																	<option value="4" @if($emailtemplate->template_type == 4) selected @endif>Shipping</option>
-																	<option value="5" @if($emailtemplate->template_type == 5) selected @endif>Order Track</option>
-																	<option value="6" @if($emailtemplate->template_type == 6) selected @endif>Forgot Password</option>
-																	<option value="7" @if($emailtemplate->template_type == 7) selected @endif>Enquiry</option>
-																	<option value="8" @if($emailtemplate->template_type == 8) selected @endif>Newsletter</option>
-																	<option value="9" @if($emailtemplate->template_type == 9) selected @endif>Contact Us</option>
-																	<option value="10" @if($emailtemplate->template_type == 10) selected @endif>Quotation</option>
-																	<option value="11" @if($emailtemplate->template_type == 11) selected @endif>Feedback</option>
-																	<option value="12" @if($emailtemplate->template_type == 12) selected @endif>Order Collection Information</option>
-																	<option value="13" @if($emailtemplate->template_type == 13) selected @endif>Order Status Update</option>
-																	<option value="14" @if($emailtemplate->template_type == 14) selected @endif>Order Delivery Status Update</option>
+																	<option value="1">Customer Registration</option>
+																	<option value="2">New Order Confirmation</option>
+																	<option value="3">Invoice</option>
+																	<option value="4">Shipping</option>
+																	<option value="5">Order Track</option>
+																	<option value="6">Forgot Password</option>
+																	<option value="7">Enquiry</option>
+																	<option value="8">Newsletter</option>
+																	<option value="9">Contact Us</option>
+																	<option value="10">Quotation</option>
+																	<option value="11">Feedback</option>
+																	<option value="12">Order Collection Information</option>
+																	<option value="13">Order Status Update</option>
+																	<option value="14">Order Delivery Status Update</option>
+																	<option value="15">Q&A Form</option>
+																	<option value="16">Order Success</option>
+																	<option value="17">Order Cancelled</option>
 																</select>
 															</div>
 														</div>
-													</div> 
+													</div>
                                                     <div class="col-12">
                                                         <div class="form-group row">
                                                             <div class="col-md-4">
                                                                 <span>Template Name <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="templatename" class="form-control" name="templatename" placeholder="Template Name" value = "{{ $emailtemplate->templatename }}" required>
+                                                                <input type="text" id="c" class="form-control" name="templatename" placeholder="Template Name" required>
                                                             </div>
                                                         </div>
                                                     </div>       
@@ -85,7 +86,7 @@
                                                                 <span>Subject <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="subject" class="form-control" name="subject" placeholder="Subject" value = "{{ $emailtemplate->subject }}"  required> 
+                                                                <input type="text" id="subject" class="form-control" name="subject" placeholder="Subject" required>
                                                             </div>
                                                         </div>
                                                     </div> 
@@ -95,7 +96,7 @@
                                                                 <span>Content</span>
                                                             </div>
                                                             <div class="col-md-8">                                                                
-                                                                <textarea name="content" class="form-control" id = "editor">{{ $emailtemplate->content }}</textarea>
+                                                                <textarea name="content" class="form-control" id = "editor"></textarea>
                                                             </div>
                                                         </div>
                                                     </div>                                          
@@ -106,8 +107,8 @@
                                                             </div>
                                                             <div class="col-md-8">
 															<select name="status" id="status" class="form-control">
-                                                            <option value="0" @if($emailtemplate->status == 0) selected @endif >In-Active</option>
-                                                                <option value="1" @if($emailtemplate->status == 1) selected @endif>Active</option>
+																<option value="1">Active</option>
+																<option value="0">In-Active</option>
                                                             </select>    
                                                         </div>
 
@@ -116,7 +117,7 @@
                                                         </div>
                                                     </div>
                                                     <div class="col-md-8 offset-md-4">
-                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Save</button>
+                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Add</button>
                                                         <button type="reset" class="btn btn-outline-warning mr-1 mb-1">Reset</button>
                                                     </div>
                                                 </div>
@@ -145,7 +146,7 @@
 <script src="{{ asset('app-assets/vendors/js/extensions/jquery.steps.min.js') }}"></script>
 <script src="{{ asset('app-assets/vendors/js/forms/validation/jquery.validate.min.js') }}"></script-->
 
-<script src="https://cdn.ckeditor.com/4.15.1/standard/ckeditor.js"></script>
+<script src="https://cdn.ckeditor.com/4.22.0/standard/ckeditor.js"></script>
 <script>
      CKEDITOR.replace( 'editor' ); 
 </script>

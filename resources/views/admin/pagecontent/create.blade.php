@@ -236,7 +236,7 @@
     <div class="sidenav-overlay"></div>
     <div class="drag-target"></div>   
 @include('admin.includes.footer')
-<script src="https://cdn.ckeditor.com/4.15.1/standard/ckeditor.js"></script>
+<script src="https://cdn.ckeditor.com/4.22.0/standard/ckeditor.js"></script>
 <script>
 	CKEDITOR.config.allowedContent = true;
 	CKEDITOR.replace( 'editor' );   

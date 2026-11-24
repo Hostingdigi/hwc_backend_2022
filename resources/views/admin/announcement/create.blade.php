@@ -33,13 +33,11 @@
                         <div class="col-md-12 col-12">
                             <div class="card">
                                 <div class="card-header">
-                                    <h4 class="card-title">Edit</h4>
+                                    <h4 class="card-title">Add New</h4>
                                 </div>
                                 <div class="card-content">
                                     <div class="card-body">
-                                        <form class="form form-horizontal" name="addannouncement" id="addannouncement" method = "post" action="{{ url('/admin/announcement/'.$announcement->id) }}" enctype="multipart/form-data"> 
-                                        <input type="hidden" name="_method" value="PUT"> 
-										<input type="hidden" name="id" value="{{ $announcement->id }}">
+                                        <form class="form form-horizontal" name="addannouncement" id="addannouncement" method = "post" action="{{ url('/admin/announcement') }}" enctype="multipart/form-data">
                                             {{ csrf_field() }}
                                             <div class="form-body">
                                                 <div class="row">                                                 
@@ -49,7 +47,7 @@
                                                                 <span>Message <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <textarea name="message" class="form-control" id = "editor">{!! $announcement->message !!}</textarea>
+                                                                <textarea name="message" class="form-control" id = "editor"></textarea>
                                                             </div>
                                                         </div>
                                                     </div>                                          
@@ -60,8 +58,8 @@
                                                             </div>
                                                             <div class="col-md-8">
 															<select name="status" id="status" class="form-control">
-															<option value="0" @if($announcement->status == 0) selected @endif>In-Active</option>                
-															<option value="1" @if($announcement->status == 1) selected @endif>Active</option>    
+																<option value="1">Active</option>
+																<option value="0">In-Active</option>
                                                             </select>    
                                                         </div>
                                                             </div>
@@ -69,7 +67,7 @@
                                                     </div>
                                                     <input type="hidden" name="display_order" value="1">
                                                     <div class="col-md-8 offset-md-4">
-                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Save</button>
+                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Add</button>
                                                         <button type="reset" class="btn btn-outline-warning mr-1 mb-1">Reset</button>
                                                     </div>
                                                 </div>
@@ -98,7 +96,7 @@
 <script src="{{ asset('app-assets/vendors/js/extensions/jquery.steps.min.js') }}"></script>
 <script src="{{ asset('app-assets/vendors/js/forms/validation/jquery.validate.min.js') }}"></script-->
 
-<script src="https://cdn.ckeditor.com/4.15.1/standard/ckeditor.js"></script>
+<script src="https://cdn.ckeditor.com/4.22.0/standard/ckeditor.js"></script>
 <script>
      CKEDITOR.replace( 'editor' ); 
 </script>

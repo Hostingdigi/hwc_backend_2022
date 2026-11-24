@@ -30,7 +30,9 @@ class PasswordChangeController extends Controller
     public function store(Request $request)
     {
         $existpassword = '';
-        $admin = ManageAdmin::where('id', '=', $request->adminid)->first();
+        // Only the logged-in admin's own password (never an id from the form)
+        $adminid = Session::get('admin_id');
+        $admin = $adminid ? ManageAdmin::where('id', '=', $adminid)->first() : null;
 
         if ($admin) {
             //if (!(Hash::check($request->get('oldpassword'), PasswordChange::admin()->password))) {
@@ -54,7 +56,7 @@ class PasswordChangeController extends Controller
             $user->password = Hash::make($request->get('newpassword'));
             $user->save();*/
 
-            ManageAdmin::where('id', '=', $request->adminid)->update(array('password' => Hash::make($request->get('newpassword'))));
+            ManageAdmin::where('id', '=', $admin->id)->update(array('password' => Hash::make($request->get('newpassword'))));
 
             return redirect()->back()->with("success", "Password changed successfully !");
         }

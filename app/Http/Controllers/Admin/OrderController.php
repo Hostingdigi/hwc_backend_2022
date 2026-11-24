@@ -217,7 +217,7 @@ class OrderController extends Controller
             $adminrole = Session::get('priority');
         }
 
-        return view('admin/Order.index', compact('orders', 'orderstatus', 'ordertype', 'orderfrom', 'orderto', 'orderstartno', 'orderendno', 'filtercolumn', 'filter_srch_type', 'filter_srch_val', 'sortcolumn', 'moduleaccess', 'adminrole', 'paymethod', 'order_from'));
+        return view('admin/order.index', compact('orders', 'orderstatus', 'ordertype', 'orderfrom', 'orderto', 'orderstartno', 'orderendno', 'filtercolumn', 'filter_srch_type', 'filter_srch_val', 'sortcolumn', 'moduleaccess', 'adminrole', 'paymethod', 'order_from'));
     }
 
     public function pendingorders(Request $request)
@@ -344,7 +344,7 @@ class OrderController extends Controller
             $adminrole = Session::get('priority');
         }
 
-        return view('admin/Order.pendingorders', compact('orders', 'orderstatus', 'ordertype', 'orderfrom', 'orderto', 'orderstartno', 'orderendno', 'filtercolumn', 'filter_srch_type', 'filter_srch_val', 'sortcolumn', 'moduleaccess', 'adminrole'));
+        return view('admin/order.pendingorders', compact('orders', 'orderstatus', 'ordertype', 'orderfrom', 'orderto', 'orderstartno', 'orderendno', 'filtercolumn', 'filter_srch_type', 'filter_srch_val', 'sortcolumn', 'moduleaccess', 'adminrole'));
     }
 
     public function exportorders(Request $request)
@@ -361,87 +361,59 @@ class OrderController extends Controller
         $filter_srch_type = $request->filter_srch_type;
         $filter_srch_val = $request->filter_srch_val;
         $sortcolumn = $request->sort_column;
+        $order_from = $request->order_from;
+        $paymethod = $request->pay_method;
 
-        $join = 'order_type > 0 AND order_status > 0 ';
+        // Same filters as the order list (index)
+        $join = 'order_status > 0 ';
         if ($orderstatus != '') {
-            if ($join != '') {
-                $join .= ' AND order_status = ' . $this->sqlQuote($orderstatus) . '';
+            if ($orderstatus == '2') {
+                $join .= ' AND (order_status = ' . $this->sqlQuote($orderstatus) . ' OR order_status = "3")';
             } else {
-                $join .= 'order_status = ' . $this->sqlQuote($orderstatus) . '';
+                $join .= ' AND order_status = ' . $this->sqlQuote($orderstatus);
             }
         }
         if ($ordertype != '') {
-            if ($join != '') {
-                $join .= ' AND order_type = ' . $this->sqlQuote($ordertype) . '';
-            } else {
-                $join .= 'order_type = ' . $this->sqlQuote($ordertype) . '';
-            }
+            $join .= ' AND order_type = ' . $this->sqlQuote($ordertype);
         }
         if ($orderstartno != '') {
-            if ($join != '') {
-                $join .= ' AND order_id >= ' . $this->sqlQuote($orderstartno) . '';
-            } else {
-                $join .= 'order_id >= ' . $this->sqlQuote($orderstartno) . '';
-            }
+            $join .= ' AND order_id >= ' . $this->sqlQuote($orderstartno);
         }
         if ($orderendno != '') {
-            if ($join != '') {
-                $join .= ' AND order_id <= ' . $this->sqlQuote($orderendno) . '';
-            } else {
-                $join .= 'order_id <= ' . $this->sqlQuote($orderendno) . '';
-            }
+            $join .= ' AND order_id <= ' . $this->sqlQuote($orderendno);
         }
         if ($orderfrom != '') {
-            if ($join != '') {
-                $join .= ' AND created_at >= ' . $this->sqlQuote($orderfrom) . '';
-            } else {
-                $join .= 'created_at >= ' . $this->sqlQuote($orderfrom) . '';
-            }
+            $join .= ' AND DATE(date_entered) >= ' . $this->sqlQuote($orderfrom);
         }
         if ($orderto != '') {
-            if ($join != '') {
-                $join .= ' AND created_at <= ' . $this->sqlQuote($orderto) . '';
+            $join .= ' AND DATE(date_entered) <= ' . $this->sqlQuote($orderto);
+        }
+        $searchcolumns = [
+            'cust_firstname' => 'bill_fname',
+            'cust_lastname' => 'bill_lname',
+            'cust_email' => 'bill_email',
+            'cust_phone' => 'bill_mobile',
+        ];
+        if ($filter_srch_val != '' && isset($searchcolumns[$filtercolumn])) {
+            $column = $searchcolumns[$filtercolumn];
+            if ($filter_srch_type == '1') {
+                $join .= ' AND ' . $column . ' = ' . $this->sqlQuote($filter_srch_val);
             } else {
-                $join .= 'created_at <= ' . $this->sqlQuote($orderto) . '';
+                $join .= ' AND ' . $column . ' LIKE ' . $this->sqlLike($filter_srch_val);
             }
         }
-        if ($filter_srch_val != '') {
-            if ($filtercolumn == 'cust_firstname') {
-                if ($filter_srch_type == '1') {
-                    if ($join != '') {
-                        $join .= ' AND bill_fname = ' . $this->sqlQuote($filter_srch_val) . '';
-                    } else {
-                        $join .= 'bill_fname = ' . $this->sqlQuote($filter_srch_val) . '';
-                    }
-                } else {
-                    if ($join != '') {
-                        $join .= ' AND bill_fname LIKE ' . $this->sqlLike($filter_srch_val);
-                    } else {
-                        $join .= 'bill_fname LIKE ' . $this->sqlLike($filter_srch_val);
-                    }
-                }
-            } elseif ($filtercolumn == 'cust_lastname') {
-                if ($filter_srch_type == '1') {
-                    if ($join != '') {
-                        $join .= ' AND bill_lname = ' . $this->sqlQuote($filter_srch_val) . '';
-                    } else {
-                        $join .= 'bill_lname = ' . $this->sqlQuote($filter_srch_val) . '';
-                    }
-                } else {
-                    if ($join != '') {
-                        $join .= ' AND bill_lname LIKE ' . $this->sqlLike($filter_srch_val);
-                    } else {
-                        $join .= 'bill_lname LIKE ' . $this->sqlLike($filter_srch_val);
-                    }
-                }
-            }
+        if ($paymethod != '') {
+            $join .= ' AND pay_method = ' . $this->sqlQuote($paymethod);
+        }
+        if ($order_from != '') {
+            $join .= ' AND order_from = ' . $this->sqlQuote($order_from);
         }
         if ($sortcolumn > 0) {
             if ($sortcolumn == 1) { // order date asc
-                $sortby = 'created_at';
+                $sortby = 'date_entered';
                 $sortorder = 'asc';
             } elseif ($sortcolumn == 2) { // order date desc
-                $sortby = 'created_at';
+                $sortby = 'date_entered';
                 $sortorder = 'desc';
             } elseif ($sortcolumn == 3) { // order date desc
                 $sortby = 'bill_fname';
@@ -480,7 +452,7 @@ class OrderController extends Controller
                 } elseif (strlen($exportorderid) == 1) {
                     $exportorderid = date('Ymd', strtotime($exportorder->created_at)) . "000" . $exportorderid;
                 } else {
-                    $exportorderid = date('Ymd', strtotime($exportorder->created_at));
+                    $exportorderid = date('Ymd', strtotime($exportorder->created_at)) . $exportorderid;
                 }
 
                 $shipmethod = '';
@@ -708,13 +680,13 @@ class OrderController extends Controller
     public function edit($id)
     {
         $order = Order::where('order_id', '=', $id)->first();
-        return view('admin/Order.edit', compact('order'));
+        return view('admin/order.edit', compact('order'));
     }
 
     public function selfcollect($id)
     {
         $order = Order::where('order_id', '=', $id)->first();
-        return view('admin/Order.selfcollect', compact('order'));
+        return view('admin/order.selfcollect', compact('order'));
     }
 
     public function updateselfcollect(Request $request)
@@ -808,7 +780,7 @@ class OrderController extends Controller
             $adminrole = Session::get('priority');
         }
         $orders = OrderMasterBackup::orderBy('order_id', 'desc')->paginate(100);
-        return view('admin/Order.deletedorders', compact('orders', 'moduleaccess', 'adminrole'));
+        return view('admin/order.deletedorders', compact('orders', 'moduleaccess', 'adminrole'));
     }
 
     public function archiveorder($orderid)
@@ -817,7 +789,7 @@ class OrderController extends Controller
         $orderdetails = OrderDetailsBackup::where('order_id', '=', $orderid)->get();
         $settings = Settings::where('id', '=', '1')->first();
         $id = $orderid;
-        return view('admin/Order.archiveorder', compact('orders', 'orderdetails', 'settings', 'id'));
+        return view('admin/order.archiveorder', compact('orders', 'orderdetails', 'settings', 'id'));
     }
 
     public function bulkaction(Request $request)
@@ -1073,7 +1045,7 @@ class OrderController extends Controller
 
             $trackingid = $id;
 
-            return view('admin/Order.singledelivery', compact('order', 'countries', 'trackingid'));
+            return view('admin/order.singledelivery', compact('order', 'countries', 'trackingid'));
         }
     }
 
@@ -1220,7 +1192,7 @@ class OrderController extends Controller
         $order = Order::where('order_id', '=', $id)->first();
         $orderdetails = OrderDetails::where('order_id', '=', $id)->get();
         $orderdeliverydetails = OrderDeliveryDetails::where('order_id', '=', $id)->get();
-        return view('admin/Order.deliverytrack', compact('order', 'orderdetails', 'orderdeliverydetails'));
+        return view('admin/order.deliverytrack', compact('order', 'orderdetails', 'orderdeliverydetails'));
     }
 
     public function deliveryinfo($id, $infoid)
@@ -1250,7 +1222,7 @@ class OrderController extends Controller
 
         $trackingid = $id . $extra;
 
-        return view('admin/Order.deliveryinfo', compact('order', 'countries', 'trackingid', 'infoid'));
+        return view('admin/order.deliveryinfo', compact('order', 'countries', 'trackingid', 'infoid'));
     }
 
     public function updatedeliveryinfo(Request $request)
@@ -1304,7 +1276,7 @@ class OrderController extends Controller
         $orderdeliveryinfo = OrderDeliveryInfo::where('order_id', '=', $id)->get();
 
 //$orderdeliverydetails = OrderDeliveryDetails::where('order_id', '=', $id)->get();
-        return view('admin/Order.multipledelivery', compact('order', 'orderdetails', 'orderdeliveryinfo'));
+        return view('admin/order.multipledelivery', compact('order', 'orderdetails', 'orderdeliveryinfo'));
     }
 
     public function updatemultipledelivery(Request $request)
@@ -1363,6 +1335,19 @@ class OrderController extends Controller
         return redirect('/admin/orders/' . $orderid . '/multipledelivery')->with('success', 'Order Delivery Status Successfully Updated!');
     }
 
+    public function vieworder($id)
+    {
+        $orders = OrderMaster::where('order_id', '=', $id)->first();
+        $orderdetails = OrderDetails::where('order_id', '=', $id)->get();
+        $orderdeliveryinfo = OrderDeliveryInfo::where('order_id', '=', $id)->orderBy('delivery_id', "desc")->first();
+
+        $shipCountryData = Country::where('countrycode', $orders->ship_country)->first();
+        $billCountryData = Country::where('countrycode', $orders->bill_country)->first();
+
+        $settings = Settings::where('id', '=', '1')->first();
+        return view('admin/order.orderview', compact('orders', 'id', 'orderdetails', 'settings', 'orderdeliveryinfo', 'shipCountryData', 'billCountryData'));
+    }
+
     public function show($id)
     {
         $orders = OrderMaster::where('order_id', '=', $id)->first();
@@ -1373,7 +1358,7 @@ class OrderController extends Controller
         $billCountryData = Country::where('countrycode', $orders->bill_country)->first();
 
         $settings = Settings::where('id', '=', '1')->first();
-        return view('admin/Order.orderdetails', compact('orders', 'id', 'orderdetails', 'settings', 'orderdeliveryinfo', 'shipCountryData', 'billCountryData'));
+        return view('admin/order.orderdetails', compact('orders', 'id', 'orderdetails', 'settings', 'orderdeliveryinfo', 'shipCountryData', 'billCountryData'));
     }
 
     public function destroy($id)

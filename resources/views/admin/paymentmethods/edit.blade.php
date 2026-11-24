@@ -181,6 +181,20 @@
                                                             </div>
                                                         </div>
                                                     </div>
+                                                    <div class="col-12">
+                                                        <div class="form-group row">
+                                                            <div class="col-md-4">
+                                                                <span>Payment Logo </span>
+                                                            </div>
+                                                            <div class="col-md-8">
+                                                                <input type="file" id="payment_logo" class="form-control" name="payment_logo" accept="image/*">
+                                                                @if($paymentmethods->payment_logo != '')
+                                                                <div class="mt-1"><img src="{{ url('/uploads/images/'.$paymentmethods->payment_logo) }}" alt="{{ $paymentmethods->payment_name }}" style="max-height:50px;"></div>
+                                                                @endif
+                                                                <input type="hidden" name="ExistPaymentImage" value="{{ $paymentmethods->payment_logo }}">
+                                                            </div>
+                                                        </div>
+                                                    </div>
                                                     <div class="col-md-8 offset-md-4">
                                                         <button type="submit" class="btn btn-primary mr-1 mb-1">Save</button>
                                                         <button type="reset" class="btn btn-outline-warning mr-1 mb-1">Reset</button>
