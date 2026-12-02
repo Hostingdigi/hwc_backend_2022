@@ -105,12 +105,12 @@
 								@if($options > 0 || $promoitem->Price ==0)
 									<a href="{{ url('prod/'.$promoitem->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 								@else
-									<a href="javascript:(0);" onclick="addtocart('{{ $promoitem->Id }}');" id="addcart{{ $promoitem->Id }}" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>
+									<a href="javascript:void(0);" onclick="addtocart('{{ $promoitem->Id }}', this);" id="addcart{{ $promoitem->Id }}" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>
 								@endif
 							@elseif($promoitem->onlineExclusive == 1 || $promoitem->enquiryProduct ==1)
 								<a href="{{ url('prod/'.$promoitem->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 							@else
-								<a href="javascript:(0);" id="addcart{{ $promoitem->Id }}" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>
+								<a href="javascript:void(0);" id="addcart{{ $promoitem->Id }}" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>
 							@endif
 							</div>
 						</div>
@@ -227,7 +227,7 @@
 					
 					<div class="col-lg-3 col-md-4 col-sm-6">
 						<div class="">
-							<a href="{{ url('type/'.$homecategory->UniqueKey) }}">
+							<a href="{{ url('categories/'.$homecategory->UniqueKey) }}">
 								<img src="{{ $image }}" alt="{{ $homecategory->EnName }}" class="homecat" loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';">
 								<div class="caption">
 									<h4 class="pt-3 pb-1">{{ $homecategory->EnName }}</h4>
@@ -251,7 +251,7 @@
 @endphp
 @if($homeban1)
 <section>	
-	<div><a href="{{ $homeban1->ban_link }}">
+	<div><a href="{{ strtolower($homeban1->ban_link) }}">
 		<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ config('shop.img_url').('/uploads/bannermaster/'.$homeban1->EnBanimage) }}" alt="{{ $homeban1->ban_name }}" style="width:100%;"></a></div>
 </section>
 @endif
@@ -326,32 +326,7 @@
 @endsection
 @push('child-scripts')
 <script type="text/javascript">
-function addtocart(ProdId) {
-	var redirecturl = '{{ \Request::url() }}';
-	var token = "{!! csrf_token() !!}";
-	$('#addcart'+ProdId).html('Adding...');
-	$.ajax({
-		type: "POST",
-		url: '{{ url("/") }}/addtocart',				
-		data: {'prodid': ProdId},
-		headers: {'X-CSRF-TOKEN': token},		
-		success: function(response) {
-			$('#addcart'+ProdId).html('ADD TO CART');
-			console.log(response);
-			if(response > 0) {
-				$('#cartcount').html(response);
-				$('#mcartcount').html(response);
-				$('#success'+ProdId).show();
-				$('.box-Added-product').delay(5000).fadeOut('fast');
-				//window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=success";
-			} else {
-				//window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=failed";
-			}
-		},error: function(ts) {				
-			console.log("Error:"+ts.responseText);  
-		}
-	});
-}
+// addtocart() is defined in layouts/app.blade.php
 function setfavorite(ProdId) {
 	var token = "{!! csrf_token() !!}";
 	$.ajax({

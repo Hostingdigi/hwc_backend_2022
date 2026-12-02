@@ -119,61 +119,56 @@ class ProductController extends Controller
         return view('frontend.product.products_by_category', compact('products', 'parentname', 'parenturl', 'parentlevel', 'categoryname', 'grandparenturl', 'grandparentname', 'page', 'show', 'sortby', 'urlkey', 'brands', 'bid', 'favproducts', 'producttags', 'adbanners', 'categoryid'));
     }
 
-    public function types($category, Request $request)
+    public function listSubCategories($category, Request $request)
     {
-        $show = 20;
-        $page = 1;
-        $sortby = 'DisplayOrder';
-        if (isset($request->page)) {
-            $page = $request->page;
-        }
-        if (isset($request->show)) {
-            $show = $request->show;
-        }
-        if (isset($request->sortby)) {
-            $sortby = $request->sortby;
-        }
-        $categoryid = $parentlevel = 0;
-        $products = $types = $brands = $subcategories = $subsubcategories = $categories = [];
-        $brandids = $categoryids = [0];
-        $parentname = $parenturl = $categoryname = $urlkey = '';
-        $categorydata = Category::where('UniqueKey', '=', $category)->first();
-        if ($categorydata) {
-            $parentlevel = $categorydata->ParentLevel;
-            $categoryname = $categorydata->EnName;
-            $urlkey = $categorydata->UniqueKey;
+        $page = $request->input('page',1);
+        $show = $request->input('show',20);
+        $sortby = $request->input('sortby','DisplayOrder');
+        // $sortby.='d';
+        $parentlevel = 0;
+        $products = $types = $subcategories = $subsubcategories = $categories = [];
+        $categoryids = [0];
+        $parentname = $parenturl = $categoryname = '';
+        $categorydata = Category::whereRaw("LOWER(UniqueKey) = '".$category."' AND TypeStatus = 1")->first();
+        
+        if(!$categorydata) return redirect()->back();
 
-            $parentcategory = Category::where('TypeId', '=', $parentlevel)->where('TypeStatus', '=', '1')->first();
-            if ($parentcategory) {
-                $parentname = $parentcategory->EnName;
-                $parenturl = $parentcategory->UniqueKey;
-            }
+        $parentlevel = $categorydata->ParentLevel;
+        $categoryname = $categorydata->EnName;
+        $urlkey = $category;
 
-            $types = Category::where('ParentLevel', '=', $categorydata->TypeId)->where('TypeStatus', '=', '1')->orderBy($sortby, 'desc')->paginate($show);
-            $categories = Category::where('ParentLevel', '=', $categorydata->TypeId)->where('TypeStatus', '=', '1')->orderBy('DisplayOrder', 'desc')->get();
-
-            $categoryids[] = $categorydata->TypeId;
-            $subcategories = Category::where('ParentLevel', '=', $categorydata->TypeId)->where('TypeStatus', '=', '1')->get();
-            if ($subcategories) {
-                foreach ($subcategories as $subcategory) {
-                    $categoryids[] = $subcategory->TypeId;
-                    $subsubcategories = Category::where('ParentLevel', '=', $subcategory->TypeId)->where('TypeStatus', '=', '1')->get();
-                    if ($subsubcategories) {
-                        foreach ($subsubcategories as $subsubcategory) {
-                            $categoryids[] = $subsubcategory->TypeId;
-                        }
-                    }
-                }
-            }
+        $parentcategory = Category::where('TypeId', '=', $parentlevel)->where('TypeStatus', '=', '1')->first();
+        if ($parentcategory) {
+            $parentname = $parentcategory->EnName;
+            $parenturl = $parentcategory->UniqueKey;
         }
 
-        if ($types) {
-            $adbanners = Bannerads::where('PageId', '=', 'types')->where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get();
+        $types = $categorydata->children()->selectRaw('TypeId, LOWER(UniqueKey) as UniqueKey,Image,EnName')
+            ->where('TypeStatus', 1)
+            ->with('children', fn($q) => $q->where('TypeStatus', 1))
+            ->withCount(['products' => fn($q) => $q->where('ProdStatus', 1)])
+            ->orderBy($sortby)->paginate($show);
 
-            return view('frontend.product.types', compact('types', 'categoryname', 'page', 'show', 'sortby', 'urlkey', 'parentlevel', 'products', 'brands', 'categories', 'parenturl', 'parentname', 'adbanners'));
-        } else {
-            return redirect('/category/' . $category);
+        if($types->isEmpty()) return redirect('category/' . $category);
+        
+        $categories = Category::selectRaw('TypeId, LOWER(UniqueKey) as UniqueKey,Image,EnName')
+            ->where(['ParentLevel' => $categorydata->TypeId, 'TypeStatus' => 1])
+            ->with('children', fn($q) => $q->selectRaw('TypeId,ParentLevel,LOWER(UniqueKey) as UniqueKey,EnName')
+                ->where('TypeStatus', 1)->orderBy('DisplayOrder'))
+            ->orderByDesc('DisplayOrder')->get();
+
+        $categoryids[] = $categorydata->TypeId;
+        $subcategories = Category::where('ParentLevel', '=', $categorydata->TypeId)->where('TypeStatus', '=', '1')->get();
+        foreach ($subcategories as $subcategory)
+        {
+            $categoryids[] = $subcategory->TypeId;
+            $subsubcategories = Category::where(['ParentLevel' => $subcategory->TypeId, 'TypeStatus' => 1])
+                ->pluck('TypeId')->toArray();
+            $categoryids = array_merge($categoryids,$subsubcategories);
         }
+
+        $adbanners = Bannerads::where('PageId', '=', 'types')->where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get();
+        return view('frontend.product.types', compact('types', 'categoryname', 'page', 'show', 'sortby', 'urlkey', 'parentlevel', 'products', 'categories', 'parenturl', 'parentname', 'adbanners'));
     }
 
     public function alltypes(Request $request)
@@ -240,8 +235,8 @@ class ProductController extends Controller
                 }
                 $content .= '<div class="col-lg-3 col-md-6"><div class="tab-item"><div class="tab-img">';
 
-                $typeurl = url('/type/' . $type->UniqueKey);
-                $categoryurl = url('/category/' . $type->UniqueKey);
+                $typeurl = url('categories/' . $type->UniqueKey);
+                $categoryurl = url('category/' . $type->UniqueKey);
 
                 if (count($subtypes) > 0) {
                     $content .= '<a href="' . $typeurl . '">';
@@ -603,9 +598,9 @@ class ProductController extends Controller
                 if ($product->Quantity <= 0) {
                     $content .= '<div class="box-no-product"><span class="boxAdjest">Out of Stock</span></div>';
                 }
-                $content .= '<div class="box-Added-product" id="success"' . $product->Id . '" style="display:none;"><span class="boxAdjest">Item has been Added into Your Cart</span></div>';
-                $content .= '<div class="box-Added-product" id="setfav"' . $product->Id . '" style="display:none;"><span class="boxAdjest">Item has been Added into Your Favourite List</span></div>';
-                $content .= '<div class="box-no-product" id="setfaverror"' . $product->Id . '" style="display:none;"><span class="boxAdjest">Please Login to Add Favourite</span></div>';
+                $content .= '<div class="box-Added-product" id="success' . $product->Id . '" style="display:none;"><span class="boxAdjest">Item has been Added into Your Cart</span></div>';
+                $content .= '<div class="box-Added-product" id="setfav' . $product->Id . '" style="display:none;"><span class="boxAdjest">Item has been Added into Your Favourite List</span></div>';
+                $content .= '<div class="box-no-product" id="setfaverror' . $product->Id . '" style="display:none;"><span class="boxAdjest">Please Login to Add Favourite</span></div>';
                 $url = url('/prod/' . $product->UniqueKey);
                 $image = url('/uploads/product/' . $product->Image);
                 $noimage = url('/images/noimage.png');
@@ -667,7 +662,7 @@ class ProductController extends Controller
                     if ($options > 0) {
                         $content .= '<a href="' . $url . '" class="site-btn bg-dark mx-auto textyellow">More Details</a>';
                     } else {
-                        $content .= '<a href="javascript:void(0);" onclick="addtocart(' . $product->Id . ');" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>';
+                        $content .= '<a href="javascript:void(0);" onclick="addtocart(' . $product->Id . ', this);" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>';
                     }
                 } else {
                     $content .= '<a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>';

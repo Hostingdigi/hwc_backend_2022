@@ -142,6 +142,7 @@
         <script src="{{ asset('frontend/js/main.js') }}"></script>
         <script src="{{ asset('frontend/js/jquery.ticker.js') }}"></script>
         <script src="{{ asset('frontend/js/webApiService.js') }}"></script>
+        <script src="{{ asset('frontend/js/listingFilters.js') }}"></script>
         <script type="text/javascript">
             $(document).ready(function(){  
                 $('#js-news').ticker();
@@ -221,6 +222,33 @@
                     console.log("Error : " + JSON.stringify(error));
                     //window.location.reload();
                 });
+            }
+
+            // Shared handler for simple (no-variant, qty 1) "Add to Cart" buttons:
+            // onclick="addtocart('ID', this)"
+            function addtocart(productId, btn) {
+                var $btn = btn ? $(btn) : $('#addcart' + productId);
+                if ($btn.data('adding')) return;
+                var label = $btn.html();
+                $btn.data('adding', true).html("{{ __('labels.adding_to_cart') }}");
+
+                addToCartProduct({ productId: productId, qty: 1, variantId: null })
+                    .done(function (results) {
+                        if (results && results.status) {
+                            $('#cartcount, #mcartcount').text(results.data.cart_items);
+                            var $badge = $('#success' + productId);
+                            if ($badge.length) {
+                                $badge.show().delay(5000).fadeOut('fast');
+                            } else {
+                                window.location = "{{ url('/addtocartstatus') }}?returnurl=" + encodeURIComponent(window.location.href) + "&pid=" + productId + "&status=success";
+                            }
+                        } else {
+                            alert((results && results.message) || 'Unable to add this item to the cart.');
+                        }
+                    })
+                    .always(function () {
+                        $btn.data('adding', false).html(label);
+                    });
             }
             </script>
 	    @stack('child-scripts')

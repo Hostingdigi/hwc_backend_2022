@@ -77,57 +77,20 @@ class CartController extends Controller
         return view('frontend.cart.index', compact('cartdata', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'couponcode', 'taxLabelOnly', 'discount', 'discounttext', 'couponNotice'));
     }
 
-    public function old_index()
-    {
-        $cartdata = $taxvals = [];
-        $couponcode = '';
-        $taxtitle = 'GST (7%)';
-        $subtotal = $grandtotal = 0;
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-        }
-        $cart = new Cart();
-        $subtotal = $cart->getSubTotal();
-        //$gst = $cart->getGST($subtotal);
-
-        $countryid = 0;
-        $country = '';
-        if (auth()->check()) {
-            $userid = auth()->id();
-            $customer = Customer::where('cust_id', '=', $userid)->first();
-            $countryid = $customer->cust_country;
-            $countrydata = Country::where('countryid', '=', $countryid)->select('countrycode')->first();
-            if ($countrydata) {
-                $country = $countrydata->countrycode;
-            }
-        }
-        $taxes = $cart->getGST($subtotal, $country);
-
-        if ($country != '') {
-            $taxvals = @explode("|", $taxes);
-            $taxtitle = $taxvals[0];
-            $gst = $taxvals[1];
-        } else {
-            $gst = $taxes;
-        }
-        $grandtotal = $cart->getGrandTotal($subtotal, $gst);
-
-        if (Session::has('couponcode')) {
-            $couponcode = Session::get('couponcode');
-        }
-
-        return view('public/Cart.index', compact('cartdata', 'sesid', 'subtotal', 'gst', 'grandtotal', 'taxtitle', 'country', 'couponcode'));
-    }
-
     public function addtocart(Request $request)
 	{
 		$roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
 		$productid = $request->productId;
 		$optionid = $request->variantId;
 		$optionprice = 0;
-		$qty = $request->qty ?? 1;
+		$qty = (int) ($request->qty ?? 1);
 		$cartdata = [];
+
+		if($qty < 1) return [
+			'status' => false,
+			'message' => 'Please enter a valid quantity.',
+			'data' => null
+		];
 		$rowId = Str::uuid();
 		
 		$prodoption = NULL;
@@ -146,8 +109,30 @@ class CartController extends Controller
 
 			if(!$options) return [
 				'status' => false, 
-				'message' => 'Product variant is not available.', 
+				'message' => 'Product variant is not available.',
 				'data' => null
+			];
+		}
+
+		$maxQty = $this->productMaxQty($product);
+
+		if($maxQty <= 0) return [
+			'status' => false,
+			'message' => 'Sorry, this item is out of stock.',
+			'data' => null
+		];
+
+		$qtyInCart = $this->productQtyInCart($productid);
+
+		if($qtyInCart + $qty > $maxQty)
+		{
+			$canAdd = max(0, $maxQty - $qtyInCart);
+			return [
+				'status' => false,
+				'message' => $canAdd > 0
+					? "Only {$canAdd} more of this item can be added to your cart."
+					: 'You already have the maximum available quantity of this item in your cart.',
+				'data' => ['max_qty' => $maxQty, 'in_cart' => $qtyInCart]
 			];
 		}
 
@@ -279,121 +264,39 @@ class CartController extends Controller
 		]);
 	}
 
-    public function addtocartOLD(Request $request)
-    {
-        $roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
-        $productid = $request->prodid;
-        $optionid = $request->optionid;
+	/**
+	 * Most of a product a customer may have in the cart. Stock is held at product level
+	 * (synced from POS) and shared by all variants. Same rule as the product and cart pages:
+	 * Quantity, capped by cust_qty_per_day when that is set.
+	 */
+	private function productMaxQty($product): int
+	{
+		$maxQty = (int) $product->Quantity;
+		$perDay = (int) $product->cust_qty_per_day;
+		if($perDay > 0 && $perDay < $maxQty) $maxQty = $perDay;
 
-        $optionprice = 0;
-        $qty = 1;
-        if (isset($request->qty)) {
-            $qty = $request->qty;
-        }
+		return $maxQty;
+	}
 
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $exist = 0;
-        $prodoption = '';
-        $sesid = Session::get('_token');
-        $product = Product::where('Id', '=', $productid)->first();
-        if ($product) {
-            if (Session::has('cartdata')) {
-                $cartdata = Session::get('cartdata');
-                $cartcount = count($cartdata[$sesid]) + 1;
-                if (!empty($cartdata)) {
-                    foreach ($cartdata as $key => $val) {
-                        if (is_array($val)) {
-                            foreach ($val as $datakey => $dataval) {
-                                if ($dataval['productId'] == $productid) {
-                                    if ($optionid > 0) {
-                                        if ($optionid == $dataval['option_id']) {
-                                            $exist = 1;
-                                            if ($qty >= $cartdata[$key][$datakey]['qty']) {
-                                                $cartdata[$key][$datakey]['total'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['price'];
-                                                $cartdata[$key][$datakey]['qty'] = $cartdata[$key][$datakey]['qty'] + $qty;
-                                                $cartdata[$key][$datakey]['weight'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['weight'];
-                                            } else {
-                                                $cartdata[$key][$datakey]['total'] = $qty * $cartdata[$key][$datakey]['price'];
-                                                $cartdata[$key][$datakey]['qty'] = $qty;
-                                                $cartdata[$key][$datakey]['weight'] = $qty * $product->Weight;
-                                            }
-                                        }
-                                    } else {
-                                        $exist = 1;
-                                        if ($qty >= $cartdata[$key][$datakey]['qty']) {
-                                            $cartdata[$key][$datakey]['total'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['price'];
-                                            $cartdata[$key][$datakey]['qty'] = $cartdata[$key][$datakey]['qty'] + $qty;
-                                            $cartdata[$key][$datakey]['weight'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['weight'];
-                                        } else {
-                                            $cartdata[$key][$datakey]['total'] = $qty * $cartdata[$key][$datakey]['price'];
-                                            $cartdata[$key][$datakey]['qty'] = $qty;
-                                            $cartdata[$key][$datakey]['weight'] = $qty * $product->Weight;
-                                        }
-                                    }
+	/**
+	 * Quantity of a product already in the current cart, across all its variants.
+	 * $exceptRowId leaves out one line (detail_id for customers, row_key for guests),
+	 * so a quantity update can count only the other lines.
+	 */
+	private function productQtyInCart($productId, $exceptRowId = null): int
+	{
+		if(auth()->check())
+		{
+			return (int) HWCModel\CartDetail::where(['user_id' => auth()->id(), 'prod_id' => $productId])
+				->when($exceptRowId !== null, fn($q) => $q->where('detail_id', '!=', $exceptRowId))
+				->sum('prod_quantity');
+		}
 
-                                    if (auth()->check()) {
-                                        DB::table('cart_details')->where('user_id', '=', auth()->id())->where('row_key', '=', $datakey)->where('prod_id', '=', $productid)->update(array('prod_quantity' => $qty));
-                                    } else {
-                                        DB::table('cart_details')->where('user_token', '=', $sesid)->where('row_key', '=', $datakey)->where('prod_id', '=', $productid)->update(array('prod_quantity' => $qty));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if ($exist == 0) {
-                $ses_productid = $productid;
-                $ses_productname = $product->EnName;
-                $ses_qty = $qty;
-                $price = new \App\Models\Price();
-                //$productprice = $price->getPrice($productid);
-                $productprice =  $price->getDiscountPrice($productid);
-                if ($optionid > 0) {
-                    $options = ProductOptions::where('Id', '=', $optionid)->first();
-                    $optionprice = $options->Price;
-                    $optionprice = $price->getOptionPrice($productid, $optionid);
-                    $prodoption = $options->Title;
-                    $Weight = $options->Weight;
-                    $ShippingBox = $options->ShippingBox;
-                } else {
-                    $Weight = $product->Weight;
-                    $ShippingBox = $product->ShippingBox;
-                }
-
-                $productprice = $roundObj->roundDecimal($productprice + $optionprice);
-
-                $ses_productprice = $productprice;
-                $ses_total = $qty * $productprice;
-                $cart['productId'] = $ses_productid;
-                $cart['productName'] = $ses_productname;
-                $cart['qty'] = $ses_qty;
-                $cart['price'] = $ses_productprice;
-                $cart['total'] = $ses_total;
-                $cart['image'] = $product->Image;
-                $cart['productoption'] = $prodoption;
-                $cart['option_id'] = $optionid;
-                $cart['weight'] = $Weight;
-                $cart['productWeight'] = $Weight;
-                $cart['productcode'] = $product->Code;
-                $cart['color'] = $product->Color;
-                $cart['size'] = $product->Size;
-                $cart['shippingbox'] = $ShippingBox;
-                $cartdata[$sesid][$cartcount] = $cart;
-
-                if (auth()->check()) {
-                    DB::table('cart_details')->insert(array('user_id' => auth()->id(), 'user_token' => Session::get('_token'), 'prod_id' => $productid, 'prod_name' => $ses_productname, 'prod_option' => $prodoption, 'prod_quantity' => $ses_qty, 'prod_unit_price' => $ses_productprice, 'prod_code' => $product->Code, 'Weight' => $product->Weight, 'row_key' => $cartcount, 'prod_option_id' => $optionid));
-                } else {
-                    DB::table('cart_details')->insert(array('user_token' => Session::get('_token'), 'prod_id' => $productid, 'prod_name' => $ses_productname, 'prod_option' => $prodoption, 'prod_quantity' => $ses_qty, 'prod_unit_price' => $ses_productprice, 'prod_code' => $product->Code, 'Weight' => $product->Weight, 'row_key' => $cartcount, 'prod_option_id' => $optionid));
-                }
-            }
-            Session::put('cartdata', $cartdata);
-            echo count($cartdata[$sesid]);
-        } else {
-            echo '0';
-        }
-    }
+		return (int) collect(session()->get('cartdata', []))
+			->where('productId', $productId)
+			->when($exceptRowId !== null, fn($c) => $c->where('row_key', '!=', $exceptRowId))
+			->sum('qty');
+	}
 
     public function removeCartItem(Request $request, $key, $productid)
 	{
@@ -439,49 +342,12 @@ class CartController extends Controller
         return redirect('cart');
     }
 
-    public function updatecart(Request $request)
-    {
-        $qtyfield = $itemqty = '';
-        $product = [];
-        $cartitems = $request->cartitems;
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-            $cartcount = count($cartdata) + 1;
-            $ci = 0;
-            if (!empty($cartdata)) {
-                foreach ($cartdata as $key => $val) {
-                    if (is_array($val)) {
-                        foreach ($val as $datakey => $dataval) {
-                            if (in_array($dataval['productId'], $cartitems)) {
-                                $productid = $cartitems[$ci];
-                                $product = Product::where('Id', '=', $productid)->select('Weight')->first();
-                                $qtyfield = 'qty' . $dataval['productId'];
-                                $itemqty = $request->{$qtyfield};
-                                if ($cartdata[$key][$datakey]['qty'] != $itemqty) {
-                                    $cartdata[$key][$datakey]['total'] = $itemqty * $cartdata[$key][$datakey]['price'];
-                                    $cartdata[$key][$datakey]['qty'] = $itemqty;
-                                    $cartdata[$key][$datakey]['weight'] = $itemqty * $product->Weight;
-
-                                    //DB::table('cart_details')->where('user_token', '=', $sesid)->where('row_key', '=', $datakey)->update(array('prod_quantity' => $itemqty));
-                                }
-                            }
-                            ++$ci;
-                        }
-                    }
-                }
-            }
-        }
-        Session::put('cartdata', $cartdata);
-        return redirect('/cart')->with('success', 'Your shopping cart successfully updated!');
-    }
-
     public function updateCartQty(Request $request)
 	{	
 		$qtyfield = $country = '';
 		$product = [];
 		$prodid = $request->prodid;
-		$qty = $request->qty;
+		$qty = (int) $request->qty;
 		$optionid = $request->filled('optionid') ? $request->optionid : null;
 		$rowid = $request->rowid;
 		$itemtotal = 0;
@@ -493,6 +359,28 @@ class CartController extends Controller
 			'message' => __('messages.product_not_available'),
 			'data' => null
 		]);
+
+		if($qty < 1) return response()->json([
+			'status' => false,
+			'message' => 'Please enter a valid quantity.',
+			'data' => null
+		]);
+
+		// Stock check: this line's new quantity plus this product's other lines (other variants).
+		$maxQty = $this->productMaxQty($product);
+		$otherLinesQty = $this->productQtyInCart($prodid, $rowid);
+
+		if($otherLinesQty + $qty > $maxQty)
+		{
+			$canHave = max(0, $maxQty - $otherLinesQty);
+			return response()->json([
+				'status' => false,
+				'message' => $maxQty <= 0
+					? 'Sorry, "' . $product->EnName . '" is out of stock.'
+					: 'Only ' . $canHave . ' of "' . $product->EnName . '" can be in your cart.',
+				'data' => ['max_qty' => $maxQty, 'in_cart' => $otherLinesQty]
+			]);
+		}
 
 		if(auth()->check())
 		{
@@ -583,114 +471,6 @@ class CartController extends Controller
 			] + $this->cartSummary($cartItems)
 		]);
 	}
-
-    public function updatecartqty_OLD(Request $request)
-    {
-
-        $qtyfield = $itemqty = '';
-        $product = [];
-        $prodid = $request->prodid;
-        $qty = $request->qty;
-        $optionid = $request->optionid;
-        $itemtotal = 0;
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-            $cartcount = count($cartdata) + 1;
-            $ci = 0;
-            if (!empty($cartdata)) {
-                foreach ($cartdata as $key => $val) {
-                    if (is_array($val)) {
-                        foreach ($val as $datakey => $dataval) {
-                            if ($dataval['productId'] == $prodid) {
-                                $product = Product::where('Id', '=', $prodid)->select('Weight')->first();
-                                $itemqty = $qty;
-                                if ($optionid > 0) {
-                                    if ($dataval['option_id'] == $optionid) {
-                                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                                        if ($cartdata[$key][$datakey]['qty'] != $itemqty) {
-                                            $cartdata[$key][$datakey]['total'] = $itemqty * $cartdata[$key][$datakey]['price'];
-                                            $itemtotal = number_format(($itemqty * $cartdata[$key][$datakey]['price']), 2);
-                                            $cartdata[$key][$datakey]['qty'] = $itemqty;
-                                            $cartdata[$key][$datakey]['weight'] = $itemqty * $options->Weight;
-                                        } else {
-                                            $itemtotal = number_format(($itemqty * $cartdata[$key][$datakey]['price']), 2);
-                                        }
-                                        if (auth()->check()) {
-                                            DB::table('cart_details')->where('user_id', '=', auth()->id())->where('prod_id', '=', $prodid)->where('prod_option_id', $optionid)->update(array('prod_quantity' => $itemqty));
-                                        } else {
-                                            DB::table('cart_details')->where('user_token', '=', $sesid)->where('prod_id', '=', $prodid)->where('prod_option_id', $optionid)->update(array('prod_quantity' => $itemqty));
-                                        }
-                                    }
-                                } else {
-                                    if ($cartdata[$key][$datakey]['qty'] != $itemqty) {
-                                        $cartdata[$key][$datakey]['total'] = $itemqty * $cartdata[$key][$datakey]['price'];
-                                        $itemtotal = number_format(($itemqty * $cartdata[$key][$datakey]['price']), 2);
-                                        $cartdata[$key][$datakey]['qty'] = $itemqty;
-                                        $cartdata[$key][$datakey]['weight'] = $itemqty * $product->Weight;
-                                    } else {
-                                        $itemtotal = number_format(($itemqty * $cartdata[$key][$datakey]['price']), 2);
-                                    }
-
-                                    if (auth()->check()) {
-                                        DB::table('cart_details')->where('user_id', '=', auth()->id())->where('prod_id', '=', $prodid)->update(array('prod_quantity' => $itemqty));
-                                    } else {
-                                        DB::table('cart_details')->where('user_token', '=', $sesid)->where('prod_id', '=', $prodid)->update(array('prod_quantity' => $itemqty));
-                                    }
-                                }
-                            }
-                            ++$ci;
-                        }
-                    }
-                }
-            }
-        }
-        Session::put('cartdata', $cartdata);
-        $cart = new Cart();
-        $subtotal = $cart->getSubTotal();
-
-        $countryid = 0;
-        $country = '';
-        if (auth()->check()) {
-            $userid = auth()->id();
-            $customer = Customer::where('cust_id', '=', $userid)->first();
-            $countryid = $customer->cust_country;
-            $countrydata = Country::where('countryid', '=', $countryid)->select('countrycode')->first();
-            if ($countrydata) {
-                $country = $countrydata->countrycode;
-            }
-        }
-        $taxes = $cart->getGST($subtotal, $country);
-
-        if ($country != '') {
-            $taxvals = @explode("|", $taxes);
-            $taxtitle = $taxvals[0];
-            $gst = $taxvals[1];
-        } else {
-            $gst = $taxes;
-        }
-        $discounttype = $disamount = 0;
-        if (Session::has('couponcode')) {
-            $discounttype = Session::get('discounttype');
-            $disamount = Session::get('discount');
-        }
-
-        if (session()->has('punchout')) $gst = 0;
-
-        $discount = $cart->getDiscount($subtotal, $gst, 0, 0, $discounttype, $disamount);
-        $grandtotal = $cart->getGrandTotal($subtotal, $gst, 0, 0, $discount);
-
-        if (session()->has('punchout')) {
-            $countryTax = Country::select('taxpercentage')->where('countrycode', 'SG')->first();
-            $taxPercentage = $countryTax->taxpercentage ?? 0;
-            $itemtotal = CartServices::excludeItemPriceGst($itemtotal, $taxPercentage);
-            $subtotal = CartServices::excludeItemPriceGst($subtotal, $taxPercentage);
-            $discount = CartServices::excludeItemPriceGst($discount, $taxPercentage);
-            $grandtotal = CartServices::excludeItemPriceGst($grandtotal, $taxPercentage);
-        }
-
-        echo $itemtotal . '|' . $subtotal . '|' . $gst . '|' . $grandtotal . '|' . $discount;
-    }
 
     public function checkout()
     {
@@ -1367,293 +1147,6 @@ class CartController extends Controller
         ]);
 
         Mail::to($address['bill_email'])->send(new \App\Mail\TemplateMail($subject, $body));
-    }
-
-    public function old_quotation(Request $request)
-    {
-
-        $cartdata = [];
-        $orderid = $deliverycost = $packingfee = $quotationid = 0;
-        $taxtitle = '';
-        $sesid = Session::get('_token');
-        if (Session::has('cartdata')) {
-            $cartdata = Session::get('cartdata');
-        }
-
-        if ($cartdata) {
-
-            $deliverymethod = Session::get('deliverymethod');
-
-            $billinginfo = Session::get('billinginfo');
-            $cart = new Cart();
-            $subtotal = $cart->getSubTotal();
-            $deliverytype = $cart->getDeliveryMethod($deliverymethod);
-
-            $country = $billinginfo['ship_country'];
-
-
-            $totalweight = 0;
-
-            $taxes = $cart->getGST($subtotal, $country);
-
-            if ($country != '') {
-                $taxvals = @explode("|", $taxes);
-                $taxtitle = $taxvals[0];
-                $gst = $taxvals[1];
-            } else {
-                $gst = $taxes;
-            }
-
-            $settings = PaymentSettings::where('Id', '=', '1')->select('min_package_fee')->first();
-            if ($country != 'SG') {
-                $packingfee = $settings->min_package_fee;
-            }
-            $boxfees = 0;
-
-            /*foreach($cartdata as $key => $val) {						
-				if(is_array($val)) {
-					$x = 0;
-					foreach($val as $datakey => $dataval) {
-						$totalweight = $totalweight + $dataval['weight'];
-						$shippingbox = $dataval['shippingbox'];	
-						$quantity = $dataval['qty'];
-						$deliverycost += $cart->shippingCost($country, $deliverymethod, $shippingbox, $quantity, $subtotal, $gst);
-						$boxfees = $cart->getPackagingFee($country, $totalweight, $subtotal, $gst, $deliverymethod, $shippingbox, $quantity);
-					}
-				}
-			}*/
-            foreach ($cartdata as $key => $val) {
-                if (is_array($val)) {
-                    $x = 0;
-                    $totalweight = 0;
-                    foreach ($val as $datakey => $dataval) {
-                        $product_weight = $dataval['weight'] * $dataval['qty'];
-                        $totalweight += $dataval['weight'];
-                        $shippingbox = $dataval['shippingbox'];
-                        $quantity = $dataval['qty'];
-                        $boxfees = $cart->getPackagingFee($country, $totalweight, $subtotal, $gst, $deliverymethod, $shippingbox, $quantity);
-                    }
-                    $deliverycost = $cart->shippingCost($country, $deliverymethod, $shippingbox, $quantity, $subtotal, $gst, $totalweight);
-                }
-            }
-
-            $packingfee = number_format(($packingfee + $boxfees), 2);
-            //Packing Cost
-
-            $discounttype = $disamount = 0;
-            $discounttext = '';
-            if (Session::has('couponcode')) {
-                $discounttype = Session::get('discounttype');
-                $disamount = Session::get('discount');
-                $discounttext = Session::get('discounttext');
-            }
-
-            $discount = $cart->getDiscount($subtotal, $gst, $deliverycost, $packingfee, $discounttype, $disamount);
-
-            $grandtotal = $cart->getGrandTotal($subtotal, $gst, $deliverycost, $packingfee, $discount);
-
-            $subtotal = str_replace(',', '', $subtotal);
-            $deliverycost = str_replace(',', '', $deliverycost);
-            $packingfee = str_replace(',', '', $packingfee);
-            $gst = str_replace(',', '', $gst);
-            $grandtotal = str_replace(',', '', $grandtotal);
-            $discount = str_replace(',', '', $discount);
-
-            $userid = auth()->id();
-
-            $couponid = 0;
-
-            if (Session::has('couponcode')) {
-                $couponcode = Session::get('couponcode');
-                $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-                if ($coupondata) {
-                    $couponid = $coupondata->id;
-                }
-            }
-
-            $ordermaster = new OrderMaster;
-            $ordermaster['user_id'] = $userid;
-            $ordermaster['ship_method'] = Session::get('deliverymethod');
-            $ordermaster['pay_method'] = '';
-            $ordermaster['shipping_cost'] = $deliverycost;
-            $ordermaster['packaging_fee'] = $packingfee;
-            $ordermaster['tax_label'] = isset($cartItems['taxDetails']['taxLabel']) ? $cartItems['taxDetails']['taxLabel'] : '';
-            $ordermaster['tax_percentage'] = isset($cartItems['taxDetails']['taxPercentage']) ? $cartItems['taxDetails']['taxPercentage'] : '';
-
-            $ordermaster['tax_collected'] = $gst;
-            $ordermaster['payable_amount'] = $grandtotal;
-            $ordermaster['discount_amount'] = $discount;
-            $ordermaster['discount_id'] = $couponid;
-            $ordermaster['order_status'] = '0';
-            $ordermaster['if_items_unavailabel'] = Session::get('if_unavailable');
-            $ordermaster['delivery_instructions'] = Session::get('delivery_instructions');
-
-            $ordermaster['bill_fname'] = $billinginfo['bill_fname'];
-            $ordermaster['bill_lname'] = $billinginfo['bill_lname'];
-            $ordermaster['bill_email'] = $billinginfo['bill_email'];
-            $ordermaster['bill_mobile'] = $billinginfo['bill_mobile'];
-            $ordermaster['bill_compname'] = $billinginfo['bill_compname'];
-            $ordermaster['bill_ads1'] = $billinginfo['bill_ads1'];
-            $ordermaster['bill_ads2'] = $billinginfo['bill_ads2'];
-            $ordermaster['bill_city'] = $billinginfo['bill_city'];
-            $ordermaster['bill_state'] = $billinginfo['bill_state'];
-            $ordermaster['bill_zip'] = $billinginfo['bill_zip'];
-            $ordermaster['bill_country'] = $billinginfo['bill_country'];
-            $ordermaster['ship_fname'] = $billinginfo['ship_fname'];
-            $ordermaster['ship_lname'] = $billinginfo['ship_lname'];
-            $ordermaster['ship_email'] = $billinginfo['ship_email'];
-            $ordermaster['ship_mobile'] = $billinginfo['ship_mobile'];
-            $ordermaster['ship_ads1'] = $billinginfo['ship_ads1'];
-            $ordermaster['ship_ads2'] = $billinginfo['ship_ads2'];
-            $ordermaster['ship_country'] = $billinginfo['ship_country'];
-            $ordermaster['ship_city'] = $billinginfo['ship_city'];
-            $ordermaster['ship_state'] = $billinginfo['ship_state'];
-            $ordermaster['ship_zip'] = $billinginfo['ship_zip'];
-            $ordermaster['order_type'] = '2';
-            $ordermaster->save();
-
-            // The new order's id from the insert ($primaryKey is "id"), not the racy "highest order_id"
-            $order = (object) ['order_id' => $ordermaster->id];
-            if ($order) {
-                $orderid = $order->order_id;
-                $quotationid = $orderid;
-            }
-
-            $itemdetails = '<table style="width:100%; background:#f1f1f142; padding:10px;">';
-            $itemdetails .= '<tr><th width="40%">Item</th><th width="15%" style="text-align:center;">Quantity</th><th width="25%" style="text-align:right">Price</th><th width="20%" style="text-align:right">Total</th></tr>';
-            $itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            foreach ($cartdata[$sesid] as $cart) {
-                $orderdetails = new OrderDetails;
-                $orderdetails['order_id'] = $orderid;
-                $orderdetails['prod_id'] = $cart['productId'];
-                $orderdetails['prod_name'] = $cart['productName'];
-                $orderdetails['prod_quantity'] = $cart['qty'];
-                $orderdetails['prod_unit_price'] = $cart['price'];
-                $orderdetails['prod_option'] = $cart['productoption'];
-                $orderdetails['Weight'] = $cart['weight'];
-                $orderdetails['prod_code'] = $cart['productcode'];
-                $orderdetails->save();
-
-                $itemdetails .= '<tr><td>' . $cart['productName'] . '</td><td style="text-align:center;">' . $cart['qty'] . '</td><td style="text-align:right">$' . number_format($cart['price'], 2) . '</td><td style="text-align:right">$' . number_format($cart['total'], 2) . '</td></tr>';
-                //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            }
-
-            $itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            $itemdetails .= '<tr><td colspan="2"></td><td>Sub Total</td><td style="text-align:right;">$' . number_format($subtotal, 2) . '</td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            $itemdetails .= '<tr><td colspan="2"></td><td>' . $taxtitle . '</td><td style="text-align:right;">$' . number_format($gst, 2) . '</td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            $itemdetails .= '<tr><td colspan="2"></td><td>Shipping (' . $deliverytype . ')</td><td style="text-align:right;">$' . number_format($deliverycost, 2) . '</td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            $itemdetails .= '<tr><td colspan="2"></td><td>Packing Fee</td><td style="text-align:right;">$' . number_format($packingfee, 2) . '</td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            if ($discounttext != '' && $discount != 0) {
-                $itemdetails .= '<tr><td colspan="2"></td><td>Discount(' . $discounttext . ')</td><td style="text-align:right;">$' . number_format($discount, 2) . '</td></tr>';
-                //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-            }
-            $itemdetails .= '<tr><td colspan="2"></td><td><b>Grand Total</b></td><td style="text-align:right;"><b>$' . number_format($grandtotal, 2) . '</b></td></tr>';
-            //$itemdetails .= '<tr><td colspan="4"><hr></td></tr>';
-
-            $itemdetails .= '</table>';
-
-
-            Customer::where('cust_id', '=', $userid)->update(array('cust_firstname' => $billinginfo['bill_fname'], 'cust_lastname' => $billinginfo['bill_lname'], 'cust_address1' => $billinginfo['bill_ads1'], 'cust_address2' => $billinginfo['bill_ads2'], 'cust_city' => $billinginfo['bill_city'], 'cust_state' => $billinginfo['bill_state'], 'cust_country' => $billinginfo['bill_country'], 'cust_zip' => $billinginfo['bill_zip'], 'cust_phone' => $billinginfo['bill_mobile']));
-
-
-
-            $setting = Settings::where('id', '=', '1')->first();
-            if ($setting) {
-                $companyname = $setting->company_name;
-                $adminemail = $setting->admin_email;
-                $ccemail = $setting->cc_email;
-            }
-
-
-            $billing = '';
-            $billing .= '<p style="margin:0;">' . $billinginfo['bill_fname'] . ' ' . $billinginfo['bill_lname'] . '</p>';
-            $billing .= '<p style="margin:0;">' . $billinginfo['bill_ads1'] . '</p>';
-            $billing .= '<p style="margin:0;">' . $billinginfo['bill_ads2'] . '</p>';
-            $billing .= '<p style="margin:0;">' . $billinginfo['bill_city'] . '</p>';
-            $billing .= '<p style="margin:0;">' . $billinginfo['bill_state'] . ' - ' . $billinginfo['bill_zip'] . '</p>';
-            $billing .= '<p style="margin:0;">' . $billinginfo['bill_country'] . '</p>';
-
-            $shipping = '';
-            $shipping .= '<p style="margin:0;">' . $billinginfo['ship_fname'] . ' ' . $billinginfo['ship_lname'] . '</p>';
-            $shipping .= '<p style="margin:0;">' . $billinginfo['ship_ads1'] . '</p>';
-            $shipping .= '<p style="margin:0;">' . $billinginfo['ship_ads2'] . '</p>';
-            $shipping .= '<p style="margin:0;">' . $billinginfo['ship_city'] . '</p>';
-            $shipping .= '<p style="margin:0;">' . $billinginfo['ship_state'] . ' - ' . $billinginfo['ship_zip'] . '</p>';
-            $shipping .= '<p style="margin:0;">' . $billinginfo['ship_country'] . '</p>';
-
-            $emailtemplate = EmailTemplate::where('template_type', '=', '10')->where('status', '=', '1')->first();
-            if ($emailtemplate) {
-
-
-                if (strlen($orderid) == 3) {
-                    $orderid = '0' . $orderid;
-                } elseif (strlen($orderid) == 2) {
-                    $orderid = '00' . $orderid;
-                } elseif (strlen($orderid) == 1) {
-                    $orderid = '000' . $orderid;
-                }
-                $orderid = 'Q' . date('Ymd') . $orderid;
-
-                $emailsubject = $emailtemplate->subject;
-                $emailcontent = $emailtemplate->content;
-                $logo = url('/') . '/front/img/logo.png';
-                $logo = '<img src="' . $logo . '">';
-                $emailsubject = str_replace('{companyname}', $setting->company_name, $emailsubject);
-                $emailsubject = str_replace('{date}', date("d-M-Y"), $emailsubject);
-                $emailcontent = str_replace('{companyname}', $setting->company_name, $emailcontent);
-                $emailcontent = str_replace('{companyaddress}', nl2br($setting->company_address), $emailcontent);
-                $emailcontent = str_replace('{companyfax}', $setting->company_fax, $emailcontent);
-                $emailcontent = str_replace('{companygstno}', $setting->GST_res_no, $emailcontent);
-                $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-                $emailcontent = str_replace('{email}', $adminemail, $emailcontent);
-                $emailcontent = str_replace('{invoiceno}', $orderid, $emailcontent);
-                $emailcontent = str_replace('{date}', date("d-M-Y"), $emailcontent);
-                $emailcontent = str_replace('{orderstatus}', 'Payment Pending', $emailcontent);
-                $emailcontent = str_replace('{billinginfo}', $billing, $emailcontent);
-                $emailcontent = str_replace('{shippinginfo}', $shipping, $emailcontent);
-                $emailcontent = str_replace('{deliverymethod}', $deliverytype, $emailcontent);
-                $emailcontent = str_replace('{orderdetails}', $itemdetails, $emailcontent);
-
-                $custemail = $billinginfo['bill_email'];
-
-                $headers = 'From: ' . $setting->company_name . ' ' . $setting->admin_email . '' . "\r\n";
-                $headers .= 'Reply-To: ' . $setting->admin_email . "\r\n";
-                $headers .= 'X-Mailer: PHP/' . phpversion();
-                $headers .= "MIME-Version: 1.0\r\n";
-                $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-
-                #@mail($custemail, $emailsubject, $emailcontent, $headers);
-                Mail::to($custemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-
-                //@mail($setting->admin_email, $emailsubject, $emailcontent, $headers);
-            }
-
-            if ($discounttext != '' && $discount != 0) {
-                CouponCodeUsage::insert(array('coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $quotationid));
-            }
-
-            DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-
-            Session::forget('cartdata');
-            Session::forget('deliverymethod');
-            Session::forget('if_unavailable');
-            Session::forget('delivery_instructions');
-
-            Session::forget('billinginfo');
-            Session::forget('paymentmethod');
-            Session::forget('discount');
-            Session::forget('discounttext');
-            Session::forget('couponcode');
-            Session::forget('discounttype');
-
-            return redirect('/invoice/' . $quotationid)->with('success', 'Quotation Successfully Created!');
-        } else {
-            return redirect('/');
-        }
     }
 
     /** GET /invoice/{orderid}: an order or quotation of the signed-in customer. */

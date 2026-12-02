@@ -1,25 +1,13 @@
 @extends('layouts.app')
 @section('content')
-
-<section id="breadcrumbs" class="breadcrumbs">
-      <div class="container">
-
-        <ol>
-          <li><a href="{{ url('/') }}">Home</a></li>
-		  <li><div class="pageheading">My Account</div></li>
-        </ol>
-      </div>
-    </section>
-	
+@includeIf('includes.breadcrumb',['page_title' => 'My Account', 'child_page' => 'Orders'])
  <!-- MyAccount -->
 <section class="pt-7 pb-12">
     <div class="container">
         <div class="row">
           <div class="col-12 text-center">
-
             <!-- Heading -->
             <h3 class="mb-10">Order Details</h3>
-
           </div>
         </div>
         <div class="row">
@@ -27,7 +15,6 @@
             @includeIf('frontend.customer.leftnav')
 			
 			<div class="col-12 col-md-9">
-
             <!-- Order -->
             <div class="card card-lg mb-5 border">
               <div class="card-body pb-0">

@@ -221,11 +221,11 @@ class UserController extends Controller
     {
         $id = 'myorders';
 
-        // Only the customer's own order; a missing or someone else's order is a 404 (not a 500).
         $orders = HWCModel\OrderMaster::where('order_id', (int) $orderid)->where('user_id', $request->user()->cust_id)->first();
         if (! $orders) {
-            $staticpage = HWCModel\PageContent::where('UniqueKey', 'page-not-found')->first();
-            $bannerads = HWCModel\Bannerads::where(['ban_status' => 1, 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+            $getPageNotFoundContent = getPageNotFoundContent('page-not-found');
+            $staticpage = $getPageNotFoundContent['staticPage'];
+            $bannerads = $getPageNotFoundContent['bannerAds'];
             return response()->view('frontend.staticpages', compact('staticpage', 'bannerads'), 404);
         }
 

@@ -2,6 +2,17 @@
 
 use App\Models as HWCModel;
 
+if (! function_exists('getPageNotFoundContent')) {
+    function getPageNotFoundContent($key = 'page-not-found'): array
+    {
+        return [
+            'staticPage' => HWCModel\PageContent::select('EnTitle','ChContent')->where('UniqueKey', $key)->first(),
+            'bannerAds' => HWCModel\Bannerads::select('Video','ban_link','EnBanimage','ban_name')
+                ->where(['ban_status' => 1, 'PageId' => $key])->orderBy('display_order')->get()
+        ];
+    }
+}
+
 if (! function_exists('getFavProductsIds')) {
     function getFavProductsIds(): array
     {

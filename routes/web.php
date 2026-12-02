@@ -66,8 +66,8 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('/encryptpassword', [CustomerController::class, 'encryptpassword']);
     
     Route::get('category/{category}', [ProductController::class, 'productsByCategory']);
-    Route::get('/type/{category}', [ProductController::class, 'types']);
-    Route::get('/types', [ProductController::class, 'alltypes']);
+    Route::get('categories/{category}', [ProductController::class, 'listSubCategories']);
+    Route::get('types', [ProductController::class, 'alltypes']);
     
     Route::get('prod/{product}', [ProductController::class, 'productDetails']);
     
@@ -89,7 +89,6 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('/clearcart', [CartController::class, 'clearcart']);
     Route::get('/addtocartstatus', [CartController::class, 'addtocartstatus']);
     Route::get('removecartitem/{key}/{productid}', [CartController::class, 'removeCartItem']);
-    Route::post('/updatecart', [CartController::class, 'updatecart']);
     Route::get('checkout', [CartController::class, 'checkout']);
     Route::match(['get', 'post'], '/getdeliverymethods', [CartController::class, 'getdeliverymethods']);
     Route::match(['get', 'post'], 'updatecartqty', [CartController::class, 'updateCartQty']);
@@ -140,6 +139,7 @@ Route::middleware([CheckStatus::class])->group(function(){
             Route::post('address', [UserController::class, 'updateAddress']);
             Route::post('password', [UserController::class, 'updatePassword']);
         });
+        
         Route::get('orders', [UserController::class, 'myOrders']);
         Route::get('orders/info/{orderid}', [UserController::class, 'orderdetails']);
         // Invoice / quotation PDF (replaces /pdf/pdf/generatepdf.php).

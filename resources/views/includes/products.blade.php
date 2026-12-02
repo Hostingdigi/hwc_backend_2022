@@ -68,7 +68,7 @@
 					@if($product->options()->exists() || $product->Price ==0)
 						<a href="{{ url('/prod/'.$product->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 					@else
-						<a href="javascript:void(0);" onclick="addtocart('{{ $id }}');" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>
+						<a href="javascript:void(0);" onclick="addtocart('{{ $id }}', this);" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>
 					@endif
 				@else
 					<a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>

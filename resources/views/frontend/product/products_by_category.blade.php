@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('content')
 @includeIf('includes.breadcrumb',['grand_parent_name' => $grandparentname, 'grand_parent_url' => $grandparenturl, 
-	'parent_name' => $parentname, 'parent_url' => 'type/'.$parenturl, 'page_title' => $categoryname])
+	'parent_name' => $parentname, 'parent_url' => 'categories/'.$parenturl, 'page_title' => $categoryname])
 @php
     $roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
 @endphp
@@ -69,20 +69,6 @@
  @push('child-scripts')
 <script type="text/javascript">
 $(document).ready(function() {
-	$('#sortby').change(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/category/'.$urlkey) }}"+"?sortby="+sortby+"&show="+showrecord;
-		}
-	});
-	$('#showrecord').change(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/category/'.$urlkey) }}"+"?sortby="+sortby+"&show="+showrecord;
-		}
-	});
 	$('#loadmore').click(function() {
 		var sortby = $('#sortby').val();
 		var showrecord = $('#showrecord').val();
@@ -111,51 +97,8 @@ $(document).ready(function() {
 	});	
 });
 
-function setbrand(brandid) {
-	var bid = "{{ $bid }}";
-	var isChecked = $("#brand"+brandid).is(":checked");
-	if(isChecked) {
-		if(bid != '') {
-			bid = bid + "," + brandid;
-		} else {
-			bid = brandid;
-		}
-	} else {
-		var bids = bid.split(',');
-		bids = $.grep(bids, function(value) {
-		  return value != brandid;
-		});
-		bid = bids.join(',');
-	}
-	var sortby = $('#sortby').val();
-	var showrecord = $('#showrecord').val();
-	window.location = "{{ url('/category/'.$urlkey) }}"+"?sortby="+sortby+"&show="+showrecord+"&bid="+bid;
-}
 
-function addtocart(ProdId) {
-	var redirecturl = '{{ \Request::url() }}';
-	var token = "{!! csrf_token() !!}";
-	$.ajax({
-		type: "POST",
-		url: '{{ url("/") }}/addtocart',				
-		data: {'prodid': ProdId},
-		headers: {'X-CSRF-TOKEN': token},		
-		success: function(response) {
-			console.log(response);
-			if(response > 0) {
-				$('#cartcount').html(response);
-				$('#mcartcount').html(response);
-				$('#success'+ProdId).show();
-				$('.box-Added-product').delay(5000).fadeOut('fast');
-				//window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=success";
-			} else {
-				//window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=failed";
-			}
-		},error: function(ts) {				
-			console.log("Error:"+ts.responseText);  
-		}
-	});
-}
+// addtocart() is defined in layouts/app.blade.php
 
 function setfavorite(ProdId) {
 	var token = "{!! csrf_token() !!}";

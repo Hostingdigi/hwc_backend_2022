@@ -5,10 +5,10 @@
 		<ol>
 			<li><a href="{{ url('/') }}">Home</a></li>
 			@if($category)
-			<li><a href="{{ $subcategory == '' ? url('category/'.$categoryurl) : url('type/'.$categoryurl) }}">{{ $category }}</a></li>
+			<li><a href="{{ $subcategory == '' ? url('category/'.$categoryurl) : url('categories/'.$categoryurl) }}">{{ $category }}</a></li>
 			@endif
 			@if($subcategory)
-			<li><a href="{{ $childcategory == '' ? url('category/'.$subcategoryurl) : url('type/'.$subcategoryurl) }}">{{ $subcategory }}</a></li>
+			<li><a href="{{ $childcategory == '' ? url('category/'.$subcategoryurl) : url('categories/'.$subcategoryurl) }}">{{ $subcategory }}</a></li>
 			@endif
 			@if($childcategory > 0)
 			<li><a href="{{ url('category/'.$childcategoryurl) }}">{{ $childcategory }}</a></li>
@@ -645,7 +645,7 @@ document.querySelectorAll('.addToCartBtn').forEach(function (btn) {
 
 		if(allowSubmit) {
 			if(qty > maxqty) {
-				window.location = "{{ url('addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=notavailable";
+				window.location = "{{ url('addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+productId+"&status=notavailable";
 			} else {
 				btnObj.disabled = true;
 				let results = await addToCartProduct({ productId: productId, qty: qty, variantId: variantId }).always(() => {
@@ -660,7 +660,7 @@ document.querySelectorAll('.addToCartBtn').forEach(function (btn) {
 				alertDivS.style.display = 'block';
 				alertDivS.innerHTML = returnValue ? 
 					"\"{{ $productdetail->EnName }}\" successfully added in your shopping cart!" : 
-					"Something went wrong while add product in your shopping cart!";
+					(results.message || "Something went wrong while add product in your shopping cart!");
 
 				setTimeout(() => {
 					let alertDivST = returnValue ? document.getElementById('success'+productId) : 

@@ -76,7 +76,7 @@ class AppServiceProvider extends ServiceProvider
                     $seo = HWCModel\PageContent::where('UniqueKey', 'promotions')->select($selectFields)->first();
                 } elseif(request()->is('brand/*')) {
                     if(!empty($seourl)) $seo = HWCModel\Brand::where($uniqueKeyCondition)->select($selectFields)->first();				
-                } elseif(request()->is('type/*') || request()->is('category/*')) {
+                } elseif(request()->is('categories/*') || request()->is('category/*')) {
                     if(!empty($seourl)) $seo = HWCModel\Category::where($uniqueKeyCondition)->select($selectFields)->first();
                 } elseif(str_contains((string) $actionname, '@staticpages')) { // no route (e.g. 404) => null
                     if(!empty($seourl)) $seo = HWCModel\PageContent::where($uniqueKeyCondition)->select($selectFields)->first();

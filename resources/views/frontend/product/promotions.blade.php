@@ -215,24 +215,6 @@
 @push('child-scripts')
 <script type="text/javascript">
 $(document).ready(function() {
-	$('#sortby').change(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		var cid = "{{ $catid }}";
-		var bid = "{{ $bid }}";
-		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/promotions/') }}"+"?sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
-		}
-	});
-	$('#showrecord').change(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		var cid = "{{ $catid }}";
-		var bid = "{{ $bid }}";
-		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/promotions/') }}"+"?sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
-		}
-	});
 
 	$('#loadmore').click(function() {
 		var sortby = $('#sortby').val();
@@ -262,53 +244,7 @@ $(document).ready(function() {
 	});		
 });
 
-function setbrand(brandid) {	
-	var cid = "{{ $catid }}";
-	var bid = "{{ $bid }}";
-	var isChecked = $("#brand"+brandid).is(":checked");
-	if(isChecked) {
-		if(bid != '') {
-			bid = bid + "," + brandid;
-		} else {
-			bid = brandid;
-		}
-	} else {
-		var bids = bid.split(',');
-		bids = $.grep(bids, function(value) {
-		  return value != brandid;
-		});
-		bid = bids.join(',');
-	}
-	var sortby = $('#sortby').val();
-	var showrecord = $('#showrecord').val();
-	window.location = "{{ url('/promotions/') }}"+"?sortby="+sortby+"&show="+showrecord+"&cid="+cid+"&bid="+bid;
-}
 
-function setcategory(catagoryid) {
-	var sortby = $('#sortby').val();
-	var showrecord = $('#showrecord').val();	
-	var bid = "{{ $bid }}";
-	var catid = "{{ $catid }}";
-		
-	var isChecked = $("#category"+catagoryid).is(":checked");
-	if(isChecked) {
-		if(catid != '') {
-			catid = catid + "," + catagoryid;
-		} else {
-			catid = catagoryid;
-		}
-	} else {
-		var cids = catid.split(',');
-		cids = $.grep(cids, function(value) {
-		  return value != catagoryid;
-		});
-		catid = cids.join(',');
-	}
-	
-	//if(sortby != '' && showrecord != '') {
-		window.location = "{{ url('/promotions/') }}"+"?sortby="+sortby+"&show="+showrecord+"&cid="+catid+"&bid="+bid;
-	//}
-}
 
 // add to cart button click event
 document.querySelectorAll('.addToCartBtn').forEach(function (btn) {

@@ -9,8 +9,6 @@
 		<div class="row" id="cartContainer">
 			<div class="col-md-8">
 				<div class="cart-table table-responsive">	
-					<form action="{{ url('updatecart') }}" method="post" name="updatecartfrm" id="updatecartfrm">
-						@csrf
 						<table class="table">
 							<thead>
 								<tr>
@@ -59,9 +57,7 @@
 											<div class="quantity buttons_added">
 												<input type="button" value="-" class="minus" onclick="updateQty('minus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">
 												<input type="number" step="1" min="1" max="10" value="{{ $cart['qty'] }}" class="qty text" id="qty{{ $cart['productId'] }}_{{ $variantId }}" size="4" readonly name="qty{{ $cart['productId'] }}">
-												<input type="button" value="+" class="plus" onclick="updateQty('plus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">
-												<input type="hidden" name="cartitems[]" value="{{ $cart['productId'] }}">
-											</div>
+												<input type="button" value="+" class="plus" onclick="updateQty('plus', '{{ $productid }}', '{{ $maxqty }}', '{{ $productName }}', '{{ $variantId }}',this);" data-rowId="{{  $cartRowId }}">											</div>
 										</div>
 									</td>
 									<td class="t-total" style="width:15%;" id="t-total{{ $cart['productId'] }}_{{ $variantId }}">S${{ number_format($cart['total'], 2) }}</td>
@@ -74,7 +70,6 @@
 								@endforeach						
 							</tbody>
 						</table>
-					</form>
 				</div>
 			</div>
 			<div class="col-md-4">
@@ -100,7 +95,6 @@
 				<div class="crt-sumry" style="background:none; padding:23px 10px 30px;">
 					<div class="cart-btns text-right">
 						<button class="up-cart" id="clearCart" style="margin-right:10px;">{{__('labels.clear_cart')}}</button>
-						<!-- <button type="button" class="up-cart" id="updatecart">Update Cart</button -->
 					</div>
 				</div>
 				
@@ -147,10 +141,6 @@
 	
 	$(document).ready(function() {
 
-	$('#updatecart').click(function() {
-		$('#updatecartfrm').submit();
-	});
-	
 	// Discount coupon: the server checks the code against the signed-in customer's own cart and returns the new totals.
 	function applyCoupon() {
 		var couponcode = $.trim($('#couponcode').val());
@@ -220,6 +210,7 @@ function updateQty(action, productid, maxqty, prodname, optionid, thisObj)
 	}
 	if(qty >= 1) {
 		if(qty > maxqty) {
+			$('#qty'+productid+"_"+optionid).val(qty - 1); // undo the "+" so the box shows what is really in the cart
 			$('#notavailable').html('Required quantity not available for "'+prodname+'"');
 			$('#notavailable').show();
 		} else {

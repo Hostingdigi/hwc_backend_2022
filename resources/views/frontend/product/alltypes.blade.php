@@ -83,7 +83,7 @@
 													<div class="tab-item">
 														<div class="tab-img">
 															@if(count($subtypes) > 0)
-																<a href="{{ url('/type/'.$type->UniqueKey) }}">
+																<a href="{{ url('categories/'.$type->UniqueKey) }}">
 															@else
 																<a href="{{ url('/category/'.$type->UniqueKey) }}">
 															@endif
@@ -97,7 +97,7 @@
 														</div>
 														<div class="caption">	
 															@if(count($subtypes) > 0)
-																<a href="{{ url('/type/'.$type->UniqueKey) }}">
+																<a href="{{ url('categories/'.$type->UniqueKey) }}">
 															@else
 																<a href="{{ url('/category/'.$type->UniqueKey) }}">
 															@endif
@@ -170,20 +170,6 @@
 @push('child-scripts')
 <script type="text/javascript">
 $(document).ready(function() {
-	$('#sortby').change(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/types/') }}"+"?sortby="+sortby+"&show="+showrecord;
-		}
-	});
-	$('#showrecord').change(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		if(sortby != '' && showrecord != '') {
-			window.location = "{{ url('/types/') }}"+"?sortby="+sortby+"&show="+showrecord;
-		}
-	});
 	
 	$('#loadmore').click(function() {
 		var sortby = $('#sortby').val();

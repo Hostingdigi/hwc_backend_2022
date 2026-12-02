@@ -69,7 +69,7 @@
 									@if($product->variants()->where('Status',1)->exists())
 										<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow" onclick="viewdetails('{{ $product->UniqueKey }}');">View Details</button>
 									@else
-										<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow" onclick="addtocart('{{ $product->Id }}');">Add to Cart</button>
+										<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow" onclick="addtocart('{{ $product->Id }}', this);">Add to Cart</button>
 									@endif
 								@else
 									<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow">Out of Stock</button>
@@ -95,26 +95,7 @@
 @push('child-scripts')
 
 <script type="text/javascript">
-function addtocart(ProdId) {
-	var redirecturl = '{{ request()->url() }}';
-	var token = "{!! csrf_token() !!}";
-	$.ajax({
-		type: "POST",
-		url: '{{ url("/") }}/addtocart',				
-		data: {'prodid': ProdId},
-		headers: {'X-CSRF-TOKEN': token},		
-		success: function(response) {
-			console.log(response);
-			if(response > 0) {				
-				window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=success";
-			} else {
-				window.location = "{{ url('/addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+ProdId+"&status=failed";
-			}
-		},error: function(ts) {				
-			console.log("Error:"+ts.responseText);  
-		}
-	});
-}
+// addtocart() is defined in layouts/app.blade.php (no inline badge here, so it redirects via addtocartstatus to flash the message)
 
 function viewdetails(prodkey) {
 	window.location = "{{ url('/prod/') }}"+prodkey;
