@@ -5,25 +5,54 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models as HWCModel;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use App\Services\Quotations;
 
 class UserController extends Controller
 {
+    protected $paginationLength = 20;
+    /**
+     * GET /orders?page=N (auth): the customer's orders, newest first, 20 per page (includes/pagination.blade.php).
+     * Lines, their product images and the delivery count are loaded up front
+     * (the view used to run 2 queries per order plus 1 per product image).
+     */
     public function myOrders(Request $request)
     {
-        $user = $request->user();
-        $orders = HWCModel\OrderMaster::where([['user_id', '=', $user->cust_id], ['order_status', '>', '0']])
-            ->orderByDesc('order_id')->paginate(10);
+        $orders = HWCModel\OrderMaster::where([['user_id', '=', $request->user()->cust_id], ['order_status', '>', '0']])
+            ->with(['details:detail_id,order_id,prod_id', 'details.product:Id,Image'])
+            ->withCount('deliveries')
+            ->orderByDesc('order_id')
+            ->paginate($this->paginationLength)
+            ->withQueryString();
+
+        if ($redirect = $this->redirectPastLastPage($orders)) return $redirect;
+
         return view('frontend.customer.myorders', compact('orders'));
+    }
+
+    /**
+     * A ?page= past the end (an old link, or the last items on the last page were removed):
+     * go to the last page that exists instead of showing an empty list.
+     */
+    private function redirectPastLastPage(\Illuminate\Pagination\LengthAwarePaginator $paginator)
+    {
+        if ($paginator->isEmpty() && $paginator->currentPage() > 1 && $paginator->lastPage() >= 1) {
+            return redirect($paginator->url($paginator->lastPage()));
+        }
+
+        return null;
     }
 
     public function pendingOrders(Request $request)
     {
         $user = $request->user();
         $orders = HWCModel\OrderMaster::where(['user_id' => $user->cust_id, 'order_type' => 1, 'is_fulfilled' => 1, 'order_status' => 0])
-            ->orderByDesc('order_id')->paginate(10);
+            ->orderByDesc('order_id')->paginate($this->paginationLength)->withQueryString(); // page links: includes/pagination.blade.php
+
+        if ($redirect = $this->redirectPastLastPage($orders)) return $redirect;
+
         return view('frontend.customer.pendingorders', compact('orders'));
     }
 
@@ -36,7 +65,9 @@ class UserController extends Controller
         // Lines, their product images and the creator are loaded up front (was 2+ queries per quotation in the view).
         $orders = $user->limitToVisibleQuotations(HWCModel\OrderMaster::query())->where('order_type', 2)
             ->with(['details:detail_id,order_id,prod_id', 'details.product:Id,Image', 'customer:cust_id,cust_firstname,cust_lastname'])
-            ->latest()->paginate(10)->withQueryString();
+            ->latest()->paginate($this->paginationLength)->withQueryString(); // page links: includes/pagination.blade.php
+
+        if ($redirect = $this->redirectPastLastPage($orders)) return $redirect;
 
         // Same expiry rule as CustomerController::quotationdetails().
         $expiryDays = (int) HWCModel\PaymentSettings::value('quotation_expiry_day');
@@ -246,5 +277,123 @@ class UserController extends Controller
 
         return view('frontend.customer.orderdetails', compact('orders', 'id', 'orderdetails', 'shipCountryData', 'billCountryData',
             'products', 'deliveries', 'shippinginfo', 'coupondata'));
+    }
+
+    /**
+     * GET /favourite-products?page=N (auth): the customer's favourite list, newest favourite first,
+     * 20 per page (includes/pagination.blade.php). Hearts toggle via toggleFavourite() in layouts/app.blade.php;
+     * removing an item deletes its row (and reloads the page when that empties it).
+     */
+    public function favouriteProducts()
+    {
+        $customerId = (int) auth()->id();
+
+        // One row per product (a product can have more than one fav_products row), with its latest favourite id.
+        $favourites = DB::table('fav_products')
+            ->select('prod_id', DB::raw('MAX(Id) as fav_id'))
+            ->where('cust_id', $customerId)
+            ->groupBy('prod_id');
+
+        $products = HWCModel\Product::query()
+            ->joinSub($favourites, 'fav', 'fav.prod_id', '=', 'products.Id')
+            ->select('products.*', 'fav.fav_id')
+            ->where('products.ProdStatus', 1)
+            // has_variants: one query for the whole batch instead of one per row in the view
+            ->withExists(['variants as has_variants' => fn ($q) => $q->where('Status', 1)])
+            ->orderByDesc('fav.fav_id')
+            ->paginate($this->paginationLength)
+            ->withQueryString();
+
+        if ($redirect = $this->redirectPastLastPage($products)) return $redirect;
+
+        // Every product on this page is a favourite; the heart partial checks ids against this list.
+        $favproducts = $products->pluck('Id')->all();
+
+        return view('frontend.customer.favouriteproducts', compact('products', 'favproducts'));
+    }
+
+    /**
+     * POST /addtofavorite (prodid) - used by toggleFavourite() in layouts/app.blade.php.
+     *
+     * Logged in: adds the product to the customer's favourites.
+     * Guest: remembers the product and the page, and answers 401 with the login URL.
+     * After sign-in, LoginController::logincheck adds the product and returns to that page.
+     */
+    public function addtofavorite(Request $request)
+    {
+        $product = HWCModel\Product::where(['Id' => (int) $request->input('prodid'), 'ProdStatus' => 1])
+            ->select('Id', 'EnName')
+            ->first();
+
+        if (! $product) {
+            return response()->json(['status' => false, 'message' => 'Product is not available.'], 404);
+        }
+
+        if (! auth()->check()) {
+            // Page to come back to, relative to the site root (same format as returnurl elsewhere).
+            // Only this site's own URLs are kept; anything else falls back to the home page.
+            $previous = url()->previous();
+            $root = url('/');
+            $returnUrl = str_starts_with($previous, $root) ? ltrim(substr($previous, strlen($root)), '/') : '';
+
+            session([
+                'pending_favourite' => ['product_id' => $product->Id, 'at' => time()],
+                'returnurl' => $returnUrl !== '' ? $returnUrl : '/',
+            ]);
+
+            return response()->json([
+                'status' => false,
+                'login_required' => true,
+                'message' => 'Please login to add items to your favourite list.',
+                'redirect' => route('login'),
+            ], 401);
+        }
+
+        HWCModel\FavouriteProducts::addForCustomer((int) auth()->id(), $product->Id);
+
+        return response()->json([
+            'status' => true,
+            'message' => '"' . $product->EnName . '" has been added to your favourite list.',
+        ]);
+    }
+
+    /**
+     * POST /removefromfavorite (prodid) - the favourite heart's "un-favourite" (toggleFavourite() in layouts/app.blade.php).
+     * The favourites list page keeps using GET removefavproduct/{id}, which redirects back to that page.
+     */
+    public function removefromfavorite(Request $request)
+    {
+        if (! auth()->check()) {
+            return response()->json([
+                'status' => false,
+                'login_required' => true,
+                'message' => 'Please login to manage your favourite list.',
+                'redirect' => route('login'),
+            ], 401);
+        }
+
+        $productId = (int) $request->input('prodid');
+        HWCModel\FavouriteProducts::where(['cust_id' => auth()->id(), 'prod_id' => $productId])->delete();
+
+        $name = HWCModel\Product::where('Id', $productId)->value('EnName');
+
+        return response()->json([
+            'status' => true,
+            'message' => ($name ? '"' . $name . '"' : 'Item') . ' has been removed from your favourite list.',
+        ]);
+    }
+
+    public function removefavproduct($id)
+    {
+        $customerid = 0;
+        if (auth()->check()) {
+            $customerid = auth()->id();
+        }
+        if ($customerid > 0) {
+            HWCModel\FavouriteProducts::where('cust_id', '=', $customerid)->where('prod_id', '=', $id)->delete();
+            return redirect('favourite-products')->with('success', 'Item successfully removed from your favourite list!');
+        } else {
+            return redirect('/');
+        }
     }
 }

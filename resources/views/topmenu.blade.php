@@ -22,7 +22,7 @@
 							<a href="{{ url('cart') }}"><i class="fa fa-shopping-cart shopppingcartIcon" aria-hidden="true" ></i></a>
 						</div>
 						<div class="topicons">
-							<a href="{{ url(auth()->check() ? 'favouriteproducts' : 'login') }}">
+							<a href="{{ url(auth()->check() ? 'favourite-products' : 'login') }}">
 								<i class="fa fa-heart-o heartIcontop" aria-hidden="true" ></i>
 							</a>
 						</div>
@@ -46,7 +46,7 @@
 						</div>
 						<div class="topicons">
 							@if(auth()->check())
-								<a href="{{ url('favouriteproducts') }}">
+								<a href="{{ url('favourite-products') }}">
 							@else
 								<a href="{{ url('login') }}">
 							@endif

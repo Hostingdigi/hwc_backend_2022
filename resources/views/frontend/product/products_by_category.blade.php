@@ -100,27 +100,5 @@ $(document).ready(function() {
 
 // addtocart() is defined in layouts/app.blade.php
 
-function setfavorite(ProdId) {
-	var token = "{!! csrf_token() !!}";
-	$.ajax({
-		type: "POST",
-		url: '{{ url("/") }}/addtofavorite',				
-		data: {'prodid': ProdId},
-		headers: {'X-CSRF-TOKEN': token},		
-		success: function(response) {
-			console.log(response);
-			if(response == 'Success') {				
-				$('#setfav'+ProdId).show();
-				$('.box-Added-product').delay(5000).fadeOut('fast');
-				$('#heart'+ProdId).html('<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>');	
-			} else {
-				$('#setfaverror'+ProdId).show();
-				$('#setfaverror'+ProdId).delay(5000).fadeOut('fast');	
-			}
-		},error: function(ts) {				
-			console.log("Error:"+ts.responseText);  
-		}
-	});
-}
 </script>
 @endpush

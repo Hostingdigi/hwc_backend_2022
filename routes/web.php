@@ -1,19 +1,10 @@
 <?php
 
-use App\Http\Controllers\Auth\LoginController;
-use App\Http\Controllers\Auth\RegisterController;
-use App\Http\Controllers\CartController;
 use App\Http\Controllers\CartMobileController;
 use App\Http\Controllers\CommonMobileController;
-use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\CustomerMobileController;
-use App\Http\Controllers\HomeController;
-use App\Http\Controllers\PaymentController;
-use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ProductMobileController;
-use App\Http\Controllers\PunchoutController;
-use App\Http\Controllers\QuotationPaymentController;
-use App\Http\Controllers\UserController;
+use App\Http\Controllers as HWCController;
 use App\Http\Middleware\CheckStatus;
 use Illuminate\Support\Facades\Route;
 
@@ -28,145 +19,146 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware([CheckStatus::class])->group(function(){
     
-    Route::post('/punchout/setup', [PunchoutController::class, 'setup']);
-    Route::get('/punchout/login', [PunchoutController::class, 'login']);
-    Route::get('/punchout/checkout', [PunchoutController::class, 'checkout']);
-    Route::get('/punchout/final_cxml', [PunchoutController::class, 'checkoutTest']);
+    Route::post('/punchout/setup', [HWCController\PunchoutController::class, 'setup']);
+    Route::get('/punchout/login', [HWCController\PunchoutController::class, 'login']);
+    Route::get('/punchout/checkout', [HWCController\PunchoutController::class, 'checkout']);
+    Route::get('/punchout/final_cxml', [HWCController\PunchoutController::class, 'checkoutTest']);
 
-    Route::get('/', [HomeController::class, 'index']);
+    Route::get('/', [HWCController\HomeController::class, 'index']);
     
-    Route::match(['get', 'post'], '/newslettersubscribe', [HomeController::class, 'newslettersubscribe']);
-    Route::get('/unsubscribe/{email}', [HomeController::class, 'unsubscribe'])->name('unsubscribe');
+    Route::match(['get', 'post'], '/newslettersubscribe', [HWCController\HomeController::class, 'newslettersubscribe']);
+    Route::get('/unsubscribe/{email}', [HWCController\HomeController::class, 'unsubscribe'])->name('unsubscribe');
     
-    Route::match(['get', 'post'], 'contactus', [HomeController::class, 'contactus']);
-    Route::match(['get', 'post'], 'submitfeedback', [HomeController::class, 'submitfeedback']);
+    Route::match(['get', 'post'], 'contactus', [HWCController\HomeController::class, 'contactus']);
+    Route::match(['get', 'post'], 'submitfeedback', [HWCController\HomeController::class, 'submitfeedback']);
     
-    Route::resource('/customer', CustomerController::class)->except(['create', 'edit']);
-    Route::post('/chkcustomerexist', [CustomerController::class, 'chkcustomerexist']);
+    Route::resource('/customer', HWCController\CustomerController::class)->except(['create', 'edit']);
+    Route::post('/chkcustomerexist', [HWCController\CustomerController::class, 'chkcustomerexist']);
     
     // Bootstrap auth screens (laravel/ui). Old screens: CustomerController@login / @register
-    Route::get('login', [LoginController::class, 'showLoginForm'])->name('login');
-    Route::post('logincheck', [LoginController::class, 'logincheck'])->name('logincheck');
-    Route::get('logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('login', [HWCController\Auth\LoginController::class, 'showLoginForm'])->name('login');
+    Route::post('logincheck', [HWCController\Auth\LoginController::class, 'logincheck'])->name('logincheck');
+    Route::get('logout', [HWCController\Auth\LoginController::class, 'logout'])->name('logout');
 
-    Route::get('register', [RegisterController::class, 'showRegistrationForm'])->name('register');
-    Route::post('register', [RegisterController::class, 'register']);
+    Route::get('register', [HWCController\Auth\RegisterController::class, 'showRegistrationForm'])->name('register');
+    Route::post('register', [HWCController\Auth\RegisterController::class, 'register']);
 
-    Route::get('/forgotpassword', [CustomerController::class, 'forgotpassword'])->name('forgotpassword');
-    Route::match(['get', 'post'], '/sendforgotemail', [CustomerController::class, 'sendforgotemail']);
-    Route::get('/resetpassword/{token}', [CustomerController::class, 'resetpassword'])->name('resetpassword');
-    Route::post('/updateresetpassword', [CustomerController::class, 'updateresetpassword']);
+    Route::get('/forgotpassword', [HWCController\CustomerController::class, 'forgotpassword'])->name('forgotpassword');
+    Route::match(['get', 'post'], '/sendforgotemail', [HWCController\CustomerController::class, 'sendforgotemail']);
+    Route::get('/resetpassword/{token}', [HWCController\CustomerController::class, 'resetpassword'])->name('resetpassword');
+    Route::post('/updateresetpassword', [HWCController\CustomerController::class, 'updateresetpassword']);
     
-    Route::post('/customer/updatepersonalinfo', [CustomerController::class, 'updatepersonalinfo']);
-    Route::post('/customer/updateprofile', [CustomerController::class, 'updateprofile']);
-    Route::post('/customer/updatepassword', [CustomerController::class, 'updatepassword']);
+    Route::post('/customer/updatepersonalinfo', [HWCController\CustomerController::class, 'updatepersonalinfo']);
+    Route::post('/customer/updateprofile', [HWCController\CustomerController::class, 'updateprofile']);
+    Route::post('/customer/updatepassword', [HWCController\CustomerController::class, 'updatepassword']);
     
-    Route::match(['get', 'post'], '/addtofavorite', [CustomerController::class, 'addtofavorite']);
+    Route::post('addtofavorite', [HWCController\UserController::class, 'addtofavorite']);
+    Route::post('removefromfavorite', [HWCController\UserController::class, 'removefromfavorite']);
     
-    Route::get('/encryptpassword', [CustomerController::class, 'encryptpassword']);
+    Route::get('/encryptpassword', [HWCController\CustomerController::class, 'encryptpassword']);
     
-    Route::get('category/{category}', [ProductController::class, 'productsByCategory']);
-    Route::get('categories/{category}', [ProductController::class, 'listSubCategories']);
-    Route::get('types', [ProductController::class, 'alltypes']);
+    Route::get('category/{category}', [HWCController\ProductController::class, 'productsByCategory']);
+    Route::get('categories/{category}', [HWCController\ProductController::class, 'listSubCategories']);
+    Route::get('types', [HWCController\ProductController::class, 'alltypes']);
     
-    Route::get('prod/{product}', [ProductController::class, 'productDetails']);
+    Route::get('prod/{product}', [HWCController\ProductController::class, 'productDetails']);
     
-    Route::get('promotions', [ProductController::class, 'promotions'])->name('promotions');
-    Route::get('new-arrival', [ProductController::class, 'newArrivals'])->name('newarrivals');
+    Route::get('promotions', [HWCController\ProductController::class, 'promotions'])->name('promotions');
+    Route::get('new-arrival', [HWCController\ProductController::class, 'newArrivals'])->name('newarrivals');
     
-    Route::match(['get', 'post'], '/brands', [ProductController::class, 'brands']);
-    Route::match(['get', 'post'], 'brand/{brand}', [ProductController::class, 'branditems']);
-    Route::post('/setOptionPrice', [ProductController::class, 'setOptionPrice']);
-    Route::get('search', [ProductController::class, 'search'])->name('search');
-    Route::post('/productrating', [ProductController::class, 'productrating']);
-    Route::post('/enquiryemailus', [ProductController::class, 'enquiryemailus']);
-    Route::post('/getproductslist', [ProductController::class, 'getproductslist']);
-    Route::post('/gettypeslist', [ProductController::class, 'gettypeslist']);
-    Route::post('submitqa', [ProductController::class, 'submitqa']);
+    Route::match(['get', 'post'], '/brands', [HWCController\ProductController::class, 'brands']);
+    Route::match(['get', 'post'], 'brand/{brand}', [HWCController\ProductController::class, 'branditems']);
+    Route::post('/setOptionPrice', [HWCController\ProductController::class, 'setOptionPrice']);
+    Route::get('search', [HWCController\ProductController::class, 'search'])->name('search');
+    Route::post('/productrating', [HWCController\ProductController::class, 'productrating']);
+    Route::post('/enquiryemailus', [HWCController\ProductController::class, 'enquiryemailus']);
+    Route::post('/getproductslist', [HWCController\ProductController::class, 'getproductslist']);
+    Route::post('/gettypeslist', [HWCController\ProductController::class, 'gettypeslist']);
+    Route::post('submitqa', [HWCController\ProductController::class, 'submitqa']);
     
-    Route::resource('cart', CartController::class)->only(['index']);
-    Route::match(['get', 'post'], 'addtocart', [CartController::class, 'addtocart']);
-    Route::get('/clearcart', [CartController::class, 'clearcart']);
-    Route::get('/addtocartstatus', [CartController::class, 'addtocartstatus']);
-    Route::get('removecartitem/{key}/{productid}', [CartController::class, 'removeCartItem']);
-    Route::get('checkout', [CartController::class, 'checkout']);
-    Route::match(['get', 'post'], '/getdeliverymethods', [CartController::class, 'getdeliverymethods']);
-    Route::match(['get', 'post'], 'updatecartqty', [CartController::class, 'updateCartQty']);
-    Route::post('/applycouponcode', [CartController::class, 'applycouponcode'])->middleware('throttle:20,1');
-    Route::get('/cancelcoupon', [CartController::class, 'cancelcoupon']);
+    Route::resource('cart', HWCController\CartController::class)->only(['index']);
+    Route::post('addtocart', [HWCController\CartController::class, 'addtocart']);
+    Route::get('/clearcart', [HWCController\CartController::class, 'clearcart']);
+    Route::get('removecartitem/{key}/{productid}', [HWCController\CartController::class, 'removeCartItem']);
+    Route::get('checkout', [HWCController\CartController::class, 'checkout']);
+    Route::match(['get', 'post'], '/getdeliverymethods', [HWCController\CartController::class, 'getdeliverymethods']);
+    Route::match(['get', 'post'], 'updatecartqty', [HWCController\CartController::class, 'updateCartQty']);
+    Route::post('/applycouponcode', [HWCController\CartController::class, 'applycouponcode'])->middleware('throttle:20,1');
+    Route::get('/cancelcoupon', [HWCController\CartController::class, 'cancelcoupon']);
 
     Route::middleware('auth')->group(function(){
 
         // Checkout form posts here, then redirects to the GET page (no "resubmit form" on refresh/back).
-        Route::post('placeorder', [CartController::class, 'storeCheckout']);
-        Route::get('placeorder', [CartController::class, 'placeorder']);
+        Route::post('placeorder', [HWCController\CartController::class, 'storeCheckout']);
+        Route::get('placeorder', [HWCController\CartController::class, 'placeorder']);
 
         // Payment choice posts here and is always redirected; a GET (refresh, bookmark) goes back to the payment page.
-        Route::post('paymentform', [CartController::class, 'paymentform']);
+        Route::post('paymentform', [HWCController\CartController::class, 'paymentform']);
         Route::get('paymentform', fn () => redirect('placeorder'));
 
         // Creates a quotation, so POST + CSRF only; a GET (refresh, prefetch, old link) goes back to the payment page.
-        Route::post('quotation', [CartController::class, 'quotation']);
+        Route::post('quotation', [HWCController\CartController::class, 'quotation']);
         Route::get('quotation', fn () => redirect('placeorder'));
 
         // Card payments: Stripe Payment Element on GET /stripe; Stripe.js returns to /stripe/return.
         // Card details go browser -> Stripe only. The old raw-card endpoint just redirects now.
-        Route::get('stripe', [PaymentController::class, 'stripe']);
-        Route::get('stripe/return', [PaymentController::class, 'stripeReturn']);
+        Route::get('stripe', [HWCController\PaymentController::class, 'stripe']);
+        Route::get('stripe/return', [HWCController\PaymentController::class, 'stripeReturn']);
         Route::match(['get', 'post'], 'stripePaymentProcess', fn () => redirect('stripe'));
-        Route::match(['get', 'post'], '/success', [PaymentController::class, 'success']);
+        Route::match(['get', 'post'], '/success', [HWCController\PaymentController::class, 'success']);
         // PayPal / Atome (from paymentform): start at the gateway, which sends the customer back to .../return.
-        Route::get('paypal', [PaymentController::class, 'paypal']);
-        Route::get('paypal/return', [PaymentController::class, 'paypalReturn']);
-        Route::get('atome', [PaymentController::class, 'atome']);
-        Route::get('atome/return', [PaymentController::class, 'atomeReturn']);
+        Route::get('paypal', [HWCController\PaymentController::class, 'paypal']);
+        Route::get('paypal/return', [HWCController\PaymentController::class, 'paypalReturn']);
+        Route::get('atome', [HWCController\PaymentController::class, 'atome']);
+        Route::get('atome/return', [HWCController\PaymentController::class, 'atomeReturn']);
         // GrabPay (from paymentform): charge/init then GrabID; Grab returns the customer to /success?orderid=ID.
         // (The old /grabpay-complete test endpoint printed the GrabPay client secret; removed.)
-        Route::get('/grabpay', [PaymentController::class, 'grabpay']);
+        Route::get('/grabpay', [HWCController\PaymentController::class, 'grabpay']);
         // Old failure page (removed: it marked any ?orderid= as failed / quotations as converted).
         // Failures now stay on the payment page; old links just go back there.
         Route::get('/cancelpayment', fn () => redirect('placeorder'));
-        Route::match(['get', 'post'], '/grabpaywebhook', [PaymentController::class, 'grabpaywebhook']);
+        Route::match(['get', 'post'], '/grabpaywebhook', [HWCController\PaymentController::class, 'grabpaywebhook']);
 
-        Route::get('/removefavproduct/{id}', [CustomerController::class, 'removefavproduct']);
-        Route::match(['get', 'post'], '/trackorder/{orderid}/{trackingno}', [CustomerController::class, 'trackorder']);
-        Route::get('/orderdeliveryinfo/{orderid}', [CustomerController::class, 'orderdeliveryinfo']);
+        Route::get('/removefavproduct/{id}', [HWCController\CustomerController::class, 'removefavproduct']);
+        Route::match(['get', 'post'], '/trackorder/{orderid}/{trackingno}', [HWCController\CustomerController::class, 'trackorder']);
+        Route::get('/orderdeliveryinfo/{orderid}', [HWCController\CustomerController::class, 'orderdeliveryinfo']);
 
-        Route::get('invoice/{orderid}', [CartController::class, 'invoice']);
+        Route::get('invoice/{orderid}', [HWCController\CartController::class, 'invoice']);
 
         Route::prefix('update')->group(function(){
-            Route::post('personalinfo', [UserController::class, 'updatepersonalinfo']);
-            Route::post('address', [UserController::class, 'updateAddress']);
-            Route::post('password', [UserController::class, 'updatePassword']);
+            Route::post('personalinfo', [HWCController\UserController::class, 'updatepersonalinfo']);
+            Route::post('address', [HWCController\UserController::class, 'updateAddress']);
+            Route::post('password', [HWCController\UserController::class, 'updatePassword']);
         });
         
-        Route::get('orders', [UserController::class, 'myOrders']);
-        Route::get('orders/info/{orderid}', [UserController::class, 'orderdetails']);
+        Route::get('orders', [HWCController\UserController::class, 'myOrders']);
+        Route::get('orders/info/{orderid}', [HWCController\UserController::class, 'orderdetails']);
         // Invoice / quotation PDF (replaces /pdf/pdf/generatepdf.php).
-        Route::get('orders/{orderid}/pdf', [UserController::class, 'downloadpdf'])->whereNumber('orderid');
-        Route::get('orders/pending', [UserController::class, 'pendingOrders']);
+        Route::get('orders/{orderid}/pdf', [HWCController\UserController::class, 'downloadpdf'])->whereNumber('orderid');
+        Route::get('orders/pending', [HWCController\UserController::class, 'pendingOrders']);
 
-        Route::get('quotations', [UserController::class, 'quotations']);
+        Route::get('quotations', [HWCController\UserController::class, 'quotations']);
         // Own quotations, or a group member's for a group admin (checked in the controller).
-        Route::get('quotations/{orderid}', [UserController::class, 'quotationdetails']);
+        Route::get('quotations/{orderid}', [HWCController\UserController::class, 'quotationdetails']);
         // Approving changes data: POST + CSRF only; an old GET link just opens the quotation.
-        Route::post('approvequotation/{orderid}', [CustomerController::class, 'approvequotation']);
+        Route::post('approvequotation/{orderid}', [HWCController\CustomerController::class, 'approvequotation']);
         Route::get('approvequotation/{orderid}', fn ($orderid) => redirect('quotations/' . (int) $orderid));
-        Route::get('downloadquotation/{orderid}', [UserController::class, 'downloadquotation']); // old link -> orders/{id}/pdf
+        Route::get('downloadquotation/{orderid}', [HWCController\UserController::class, 'downloadquotation']); // old link -> orders/{id}/pdf
 
-        Route::get('makepayment/{orderid}', [CartController::class, 'makepayment']);
+        Route::get('makepayment/{orderid}', [HWCController\CartController::class, 'makepayment']);
 
         // Paying a quotation at its quoted prices: choose card / PayPal / Atome, then the gateway returns here.
-        Route::get('quotations/{orderid}/pay', [QuotationPaymentController::class, 'show'])->whereNumber('orderid');
-        Route::post('quotations/{orderid}/pay', [QuotationPaymentController::class, 'choose'])->whereNumber('orderid');
-        Route::get('quotations/{orderid}/pay/paypal/return', [QuotationPaymentController::class, 'paypalReturn'])->whereNumber('orderid');
-        Route::get('quotations/{orderid}/pay/atome/return', [QuotationPaymentController::class, 'atomeReturn'])->whereNumber('orderid');
+        Route::get('quotations/{orderid}/pay', [HWCController\QuotationPaymentController::class, 'show'])->whereNumber('orderid');
+        Route::post('quotations/{orderid}/pay', [HWCController\QuotationPaymentController::class, 'choose'])->whereNumber('orderid');
+        Route::get('quotations/{orderid}/pay/paypal/return', [HWCController\QuotationPaymentController::class, 'paypalReturn'])->whereNumber('orderid');
+        Route::get('quotations/{orderid}/pay/atome/return', [HWCController\QuotationPaymentController::class, 'atomeReturn'])->whereNumber('orderid');
 
-        Route::get('personalinfo', [UserController::class, 'personalInfo']);
-        Route::get('favouriteproducts', [CustomerController::class, 'favouriteproducts']);
-        Route::get('address', [UserController::class, 'address']);
-        Route::get('changepassword', [UserController::class, 'changePassword']);
-        Route::resource('customer', CustomerController::class);
+        Route::get('personalinfo', [HWCController\UserController::class, 'personalInfo']);
+        Route::get('favourite-products', [HWCController\UserController::class, 'favouriteProducts']);
+        Route::permanentRedirect('favouriteproducts', 'favourite-products'); // old URL (bookmarks, old menu links)
+        Route::get('address', [HWCController\UserController::class, 'address']);
+        Route::get('changepassword', [HWCController\UserController::class, 'changePassword']);
+        Route::resource('customer', HWCController\CustomerController::class);
     });
 
 });
@@ -246,4 +238,4 @@ Route::middleware('legacy.mobile')->group(function () {
 // Admin routes (must be registered before the /{urlkey} catch-all)
 require __DIR__ . '/admin.php';
 
-Route::get('/{urlkey}', [HomeController::class, 'staticpages']);
+Route::get('/{urlkey}', [HWCController\HomeController::class, 'staticpages']);

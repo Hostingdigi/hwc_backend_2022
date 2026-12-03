@@ -1,3 +1,53 @@
 .caption,.dancer{text-align:center}.dancer,.m-menu{font-weight:700}.loadmorebtn,.main-menu{text-transform:uppercase}.sticky{position:fixed;top:0;width:100%;z-index:10}.sticky+.content{padding-top:102px}.sidenav{height:100%;width:0;position:absolute;z-index:5;top:0;left:0;background-color:rgba(0,0,0,.75);overflow-x:hidden;transition:.5s;margin-right:80%}.m-menu,.slinky-theme-default{background-color:#fff}.m-menu{padding:10px 0 10px 15px;font-size:1.5em;margin-right:75%}.slinky-menu a span{font-size:1.25em}.sidenav .closebtn{position:absolute;top:0;right:25px;font-size:43px;margin-left:50px;color:#fff}#brand_menu .col-md-4{padding-right:5px;padding-left:5px}#brand_menu .site-btn2{text-align:center;display:block;margin-top:20px}.slinky-menu a:hover{color:#333!important}#brand_menu,#category_menu{height:100%!important;margin-right:75%;overflow:scroll}.brand_menu img{height:50px}@media screen and (max-height:450px){.sidenav{padding-top:15px}.sidenav a{font-size:18px}}.slinky-theme-default a:not(.back){padding:5px;color:#111}.slinky-theme-default .next::after{background:0 0}.slinky-theme-default .back::before,h4 strong{color:#fff}.sub-menu li a span i{float:right;color:#111!important}.caption{margin-bottom:40px}.header a{color:#000}@media (min-width:576px){.card-deck{margin-bottom:15px}.card-body{margin-bottom:20px}}@media (max-width:600px){.sidenav{height:100%;width:0;margin-right:30%;position:absolute;z-index:5;top:0;left:0;background-color:rgba(0,0,0,.75);overflow-x:hidden;transition:.5s;padding-top:60px}.sidenav .closebtn{position:absolute;top:40px;right:25px;font-size:43px;margin-left:50px;color:#fff}#brand_menu .col-md-4{flex:0 0 33.333333%;max-width:33.333333%;padding-right:5px;padding-left:5px}#brand_menu,#category_menu{margin-right:20%;overflow:scroll}.m-menu{margin-right:20%}}.dancer{color:red}form input[type=email],form input[type=password],input[type=number]{border:1px solid #ddd;width:100%;height:44px;padding-left:15px;margin-bottom:35px}form textarea{border:1px solid #ddd;width:100%;height:75px;padding-left:15px;margin-bottom:35px}.error{color:red;margin-left:14px}#emailusmsg,.success{color:green;font-weight:700;text-align:center}.account-links .link{text-decoration:none;padding:10px 0}.account-links h5{margin-bottom:10px}.hidden,.hidedesk{display:none}.emailus{margin-top:20px}.mb-15{margin-bottom:15px!important}.hint{font-size:13px!important}.no-pm{padding:0;margin:0}.product-box nav{float:right}.homecat{width:100%;height:auto}.tab-img .img-fluid{width:100%;max-height:180px}.t-content{max-width:375px}.sidelist{margin-bottom:30px}.card-deck .card{margin:10px 0}.pagination a.active{background-color:#4caf50;color:#fff}.pagination .disabled{border:1px solid #ddd;border-radius:5px;padding:8px 16px}.pagination .active{color:#fff;border-radius:5px;padding:8px 16px;background:linear-gradient(118deg,#070707,rgba(7,7,7,.7))}.pagination a:hover:not(.active){background-color:#babfc7}.pagination a,.pagination a.active{border-radius:5px}.pagination a{color:#000;float:left;padding:8px 16px;text-decoration:none;transition:background-color .3s;border:1px solid #ddd;margin:0 4px;font-size:12px}.fa-facebook,.fa-google-plus,.fa-instagram,.fa-linkedin,.fa-pinterest,.fa-youtube{background:#fff;color:#000;border-radius:50px;font-size:26px;height:40px;width:40px}.pagination a:first-child{border-top-left-radius:5px;border-bottom-left-radius:5px}.pagination a:last-child{border-top-right-radius:5px;border-bottom-right-radius:5px}.center{text-align:center}.fa-facebook{padding:8px 12px}.fa-instagram,.fa-linkedin,.fa-pinterest,.fa-youtube{padding:8px}.fa-google-plus{padding:8px 5px}.redbtn{font-size:15px;color:#fffb00!important;background:#343a40;padding:10px 30px;font-weight:600;border:none;border-radius:30px;margin-top:10px}.socialicons{float:left;padding-right:8px;margin-bottom:12px}.findus{width:100%;padding-bottom:21px}.orderimg{height:auto!important}.card-body{padding:.5rem}.img-box{min-height:187px}.subcatlog{min-height:38px}.card-img-top-home{height:100%}@media only screen and (min-width:300px) and (max-width:480px){.pad-35{padding-top:35px!important}.img-box{min-height:160px}.card-body{padding:.15rem}.col-6{padding-left:10px;padding-right:10px}.category .product-box .tab-content .tab-pane .tab-item .img-content ul.price li,.newrate,.oldrate{font-size:15px}.category .product-box .tab-content .tab-pane .tab-item .tab-heading p{padding:0 7px}.site-btn{min-width:100%}.category .product-box .tab-content .tab-pane .tab-item .img-content{padding:0 0 10px}.category .product-box .tab-content .tab-pane .tab-item .tab-heading p a{font-size:13px}.hidemob{display:none}.hidedesk{display:block}.topmenuadj{min-height:95px}}.loadmorebtn{display:inline-block;border:none;font-size:14px;font-weight:600;min-width:167px;padding:14px 20px;background:#fffb00;color:#222;line-height:normal;cursor:pointer;text-align:center}.top-letest-product-section .card-body .col-6{padding-right:10px!important;padding-left:10px!important}@media (min-width:1367px){.card-img-top-home{width:100%!important;height:100%!important}.embed-responsive{height:294px!important}}@media (min-width:2000px){.container{max-width:90%!important}.card-img-top{max-height:none!important}.tab-img .img-fluid{max-height:none}.embed-responsive{height:484px!important}}
 /* Product card alerts ("Please Login to Add Favourite", "Added to cart", "Out of Stock") must sit above the hover image (.sec-img, z-index:1), which otherwise covers them while the mouse is over the card */
 .tab-img .box-no-product,.tab-img .box-Added-product{z-index:2}
+
+
+/* Favourite toggle: card heart (resources/views/includes/fav-heart.blade.php) and product details button.
+   Card heart sits above the hover image (.sec-img, z-index:1) and the card alerts (z-index:2). */
+.fav-heart{position:absolute;top:10px;right:10px;z-index:3}
+.fav-heart--inline{position:static;display:inline-block}
+/* Favourites page price: promotion shows the original price struck out (same look as .strikeoutprice on the product cards) */
+.wsh-list .fav-old-price{display:block;font-size:14px;color:#969696;font-weight:400;text-decoration:line-through}
+.related-old-price{display:block;font-size:14px;color:#969696;font-weight:400;text-decoration:line-through}
+.fav-heart-btn{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:1px solid #ddd;border-radius:50%;background:#fff;color:#999;font-size:17px;line-height:1;cursor:pointer;transition:color .2s,border-color .2s}
+.fav-heart-btn:hover,.fav-heart-btn:focus{color:#000000;border-color:#000000;text-decoration:none}
+.fav-heart-btn.is-fav{color:#000000;border-color:#000000}
+.fav-detail-btn{display:inline-block;padding:8px 16px;border:1px solid #ddd;border-radius:4px;background:#fff;color:#333;cursor:pointer;transition:border-color .2s,color .2s}
+.fav-detail-btn:hover,.fav-detail-btn:focus{border-color:#000000;color:#000000;text-decoration:none}
+.fav-detail-btn .fa{color:#000000;margin-right:4px}
+.fav-detail-btn.is-fav{border-color:#000000}
+.fav-view-link{margin-left:12px;color:#333;text-decoration:underline}
+.js-fav.is-fav .fa{animation:favPop .3s ease-out}
+@keyframes favPop{0%{transform:scale(1)}50%{transform:scale(1.35)}100%{transform:scale(1)}}
+
+/* Skeleton while the favourite request runs: same size as the button, shimmering grey, content hidden, not clickable */
+.js-fav.is-loading{pointer-events:none;color:transparent!important;border-color:transparent!important;background:linear-gradient(90deg,#e9e9e9 25%,#f6f6f6 37%,#e9e9e9 63%);background-size:400% 100%;animation:favSkeleton 1.2s ease-in-out infinite}
+.js-fav.is-loading .fa,.js-fav.is-loading .fav-label{visibility:hidden}
+@keyframes favSkeleton{0%{background-position:100% 50%}100%{background-position:0 50%}}
+@media (prefers-reduced-motion:reduce){.js-fav.is-loading{animation:none}.js-fav.is-fav .fa{animation:none}}
+
+/* Button loader while an add-to-cart request runs (setButtonLoading() in layouts/app.blade.php): same size, label hidden, spinner shown */
+.btn-loading{position:relative;pointer-events:none;color:transparent!important;cursor:wait}
+.btn-loading::after{content:"";position:absolute;top:50%;left:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:btnSpin .7s linear infinite}
+@keyframes btnSpin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.btn-loading::after{animation-duration:1.6s}}
+/* Out-of-stock button is not an action */
+.site-btn[disabled]{opacity:.6;cursor:not-allowed}
+
+
+/* Page links under account lists: favourites and orders (resources/views/includes/pagination.blade.php) */
+.page-nav{margin:25px 0 35px;text-align:center}
+.page-nav ul{list-style:none;margin:0;padding:0;display:inline-flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
+.page-nav a,.page-nav span{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;padding:0 12px;border:1px solid #ddd;border-radius:18px;background:#fff;color:#000;font-size:14px;line-height:1;text-decoration:none;transition:border-color .2s}
+.page-nav a:hover,.page-nav a:focus{border-color:#000000;color:#000;text-decoration:none}
+.page-nav .active span{background:#000000;border-color:#000000;color:#fff;font-weight:700}
+.page-nav .disabled span{color:#aaa;cursor:not-allowed}
+.page-nav .gap span{border:0;background:none;min-width:auto;padding:0 2px}
+
+/* Checkout: "Proceed" and "Request for Quote" side by side (stacked on narrow screens); the quote button is outlined */
+.checkout .checkout-actions{display:flex;flex-wrap:wrap;gap:0 12px}
+.checkout .checkout-actions .ord-btn{flex:1 1 200px}
+.checkout button.ord-btn.ord-btn--secondary{background:#fff;color:#343a40;border:2px solid #343a40}
+.checkout button.ord-btn.ord-btn--secondary:hover,.checkout button.ord-btn.ord-btn--secondary:focus{background:#343a40;color:#fffb00}
+.checkout button.ord-btn[disabled]{opacity:.6;cursor:wait}

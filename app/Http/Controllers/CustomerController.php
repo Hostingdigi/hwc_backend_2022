@@ -59,7 +59,7 @@ class CustomerController extends Controller
         Auth::guard('web')->login($customer);
         Session::put('customer_name', $request->cust_firstname . ' ' . $request->cust_lastname);
 
-        $settings = Settings::where('id', '=', '1')->first();
+        $settings = HWCModel\Settings::where('id', '=', '1')->first();
         $adminemail = $settings->admin_email;
         $companyname = $settings->company_name;
 
@@ -73,7 +73,7 @@ class CustomerController extends Controller
         $faqurl = url('/') . '/faq';
 
         $emailsubject = $emailcontent = '';
-        $emailtemplate = EmailTemplate::where('template_type', '=', '1')->where('status', '=', '1')->first();
+        $emailtemplate = HWCModel\EmailTemplate::where('template_type', '=', '1')->where('status', '=', '1')->first();
 
         if ($emailtemplate) {
             $emailsubject = $emailtemplate->subject;
@@ -157,22 +157,22 @@ class CustomerController extends Controller
         $customertype = $user->cust_type;
         if ($customerid > 0) {
             if ($id == 'dashboard' || $id == 'personalinfo') {
-                $customer = Customer::where('cust_id', '=', $customerid)->first();
+                $customer = HWCModel\Customer::where('cust_id', '=', $customerid)->first();
                 return view('public/Customer.dashboard', compact('customer', 'id'));
             } else if ($id == 'address') {
-                $customer = Customer::where('cust_id', '=', $customerid)->first();
-                $countries = Country::where('country_status', '=', '1')->where('phonecode', '>', '0')->orderBy('countryname', 'ASC')->get();
+                $customer = HWCModel\Customer::where('cust_id', '=', $customerid)->first();
+                $countries = HWCModel\Country::where('country_status', '=', '1')->where('phonecode', '>', '0')->orderBy('countryname', 'ASC')->get();
                 return view('public/Customer.address', compact('customer', 'id', 'countries'));
             } else if ($id == 'myorders') {
-                $orders = OrderMaster::where(['user_id' => $customerid, 'order_type' => 1, 'is_fulfilled' => 1])->where('order_status', '>', '0')->orderByDesc('order_id')->paginate(10);
+                $orders = HWCModel\OrderMaster::where(['user_id' => $customerid, 'order_type' => 1, 'is_fulfilled' => 1])->where('order_status', '>', '0')->orderByDesc('order_id')->paginate(10);
                 return view('public/Customer.myorders', compact('id', 'orders'));
             } else if ($id == 'pendingorders') {
-                $orders = OrderMaster::where(['user_id' => $customerid, 'order_type' => 1, 'is_fulfilled' => 1, 'order_status' => 0])->orderByDesc('order_id')->paginate(10);
+                $orders = HWCModel\OrderMaster::where(['user_id' => $customerid, 'order_type' => 1, 'is_fulfilled' => 1, 'order_status' => 0])->orderByDesc('order_id')->paginate(10);
                 return view('public/Customer.pendingorders', compact('id', 'orders'));
             } else if ($id == 'quotations') {
                 $groupcustomers[] = $customerid;
                 if ($groupadmin == 1) {
-                    $groupmembers = Customer::where('cust_type', '=', $customertype)->where('cust_id', '!=', $customerid)->where('cust_status', '=', '1')->select('cust_id')->get();
+                    $groupmembers = HWCModel\Customer::where('cust_type', '=', $customertype)->where('cust_id', '!=', $customerid)->where('cust_status', '=', '1')->select('cust_id')->get();
                     if ($groupmembers) {
                         foreach ($groupmembers as $groupmember) {
                             $groupcustomers[] = $groupmember->cust_id;
@@ -180,18 +180,13 @@ class CustomerController extends Controller
                     }
                 }
 
-                $orders = OrderMaster::whereIn('user_id', $groupcustomers)->where('order_type', '=', '2')->orderBy('order_id', 'desc')->paginate(10);
+                $orders = HWCModel\OrderMaster::whereIn('user_id', $groupcustomers)->where('order_type', '=', '2')->orderBy('order_id', 'desc')->paginate(10);
                 return view('public/Customer.quotations', compact('id', 'orders', 'groupadmin'));
             } else if ($id == 'changepassword') {
                 return view('public/Customer.changepassword', compact('id'));
-            } else if ($id == 'favouriteproducts') {
-                $productids = $products = [];
-                $productids = getFavProductsIds();
-
-                if (is_array($productids) && !empty($productids)) {
-                    $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->get();
-                }
-                return view('public/Customer.favouriteproducts', compact('products'));
+            } else if (in_array($id, ['favouriteproducts', 'favourite-products'], true)) {
+                // Old URLs /customer/favouriteproducts (and the hyphenated form); the page is UserController::favouriteProducts()
+                return redirect('favourite-products', 301);
             }
         } else {
             return redirect('/login');
@@ -292,41 +287,6 @@ class CustomerController extends Controller
         UserLoggedDevices::where('user_id', $customer->cust_id)->delete();
         return redirect('/login')->with('success', 'Password Successfully Changed! Please login and continue!');
     }
-
-    public function addtofavorite(Request $request)
-    {
-        $customerid = 0;
-        $productid = $request->prodid;
-        if (auth()->check()) {
-            $customerid = auth()->id();
-        }
-        if ($customerid > 0) {
-            $chkexist = FavouriteProducts::where('cust_id', '=', $customerid)->where('prod_id', '=', $productid)->first();
-            if (empty($chkexist)) {
-                FavouriteProducts::insert(array('cust_id' => $customerid, 'prod_id' => $productid));
-            }
-            echo 'Success';
-        } else {
-            echo 'Failed';
-        }
-    }
-
-    public function removefavproduct($id)
-    {
-        $customerid = 0;
-        if (auth()->check()) {
-            $customerid = auth()->id();
-        }
-        if ($customerid > 0) {
-            FavouriteProducts::where('cust_id', '=', $customerid)->where('prod_id', '=', $id)->delete();
-            return redirect('/customer/favouriteproducts')->with('success', 'Item successfully removed from your favourite list!');
-        } else {
-            return redirect('/');
-        }
-    }
-
-    
-
 
     public function trackorder($orderid, $trackingno)
     {

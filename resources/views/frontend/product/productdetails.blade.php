@@ -21,13 +21,7 @@
 	<div class="container">
 		<div class="card-deck sg-product">
 			<div class="col-md-12">
-				<!-- <div class="alert alert-success alert-dismissible fade show" role="alert" id="success{{ $productdetail->Id }}" style="display:none;">
-					<p></p>
-					<button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-				</div> -->
 				@includeIf('frontend.messages')
-				<div class="alert success" align="center" id="success{{ $productdetail->Id }}" style="display:none;"></div>
-				<div class="alert dancer" align="center" id="message{{ $productdetail->Id }}" style="display:none;"></div>
 				<div class="row">					
 					<div class="col-md-4">
 						<div class="sg-img">
@@ -117,13 +111,12 @@
 							<div>
 								<div class="product__details__text">
 									@php	
+										// Same calculation as the product cards. Prices are stored with GST included
+										// (Price::getGSTPrice returns SG prices unchanged), so these are the "with GST" prices.
 										$roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
-										$displayprice = $productdetail->Price;
 										$price = new \App\Models\Price();
 										$actualprice = $roundObj->roundDecimal($price->getGroupPrice($productdetail->Id));
 										$displayprice = $roundObj->roundDecimal($price->getDiscountPrice($productdetail->Id));
-										$gstprice = $price->getGSTPrice($displayprice, 'SG');
-										$actualgstprice = $price->getGSTPrice($actualprice, 'SG');
 									@endphp
 									<input type="hidden" name="displayprice" id="displayprice" value="{{ $displayprice }}">
 									<input type="hidden" name="productprice" id="productprice" value="{{ $displayprice }}">
@@ -211,6 +204,19 @@
 									<div class="emailus"><a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow" data-toggle="modal" data-target="#enquiryModal">Email US for More Enquiry</a></div>
 								@endif
 							@endif
+							</div>
+							{{-- Favourite toggle (.js-fav -> toggleFavourite() in layouts/app.blade.php); styles .fav-detail-btn in custom.css --}}
+							<div class="mt-3 prod-fav">
+								<a href="javascript:void(0);" role="button"
+									class="fav-detail-btn js-fav{{ $isFavourite ? ' is-fav' : '' }}"
+									data-product-id="{{ $productdetail->Id }}"
+									data-label-add="Add to Favourites"
+									data-label-remove="Remove from Favourites"
+									aria-pressed="{{ $isFavourite ? 'true' : 'false' }}">
+									<i class="fa {{ $isFavourite ? 'fa-heart' : 'fa-heart-o' }}" aria-hidden="true"></i>
+									<span class="fav-label">{{ $isFavourite ? 'Remove from Favourites' : 'Add to Favourites' }}</span>
+								</a>
+								<a href="{{ url('favourite-products') }}" class="fav-view-link" data-product-id="{{ $productdetail->Id }}" @style(['display:none' => ! $isFavourite])>View favourite list</a>
 							</div>
 							<div class=" mt-1">
 								<div class="col-5 prod-price-col" style="padding-left:0px;padding-top:20px;">MORE WAYS TO PAY:</div>
@@ -347,13 +353,12 @@
 						$id = $relatedproduct->Id;
 					@endphp
 				<div class="col-md-2 col-sm-4">
-					<div class="product__item">
+					<div class="product__item" style="position:relative;">
 						@if($relatedproduct->Quantity <= 0)
 							<div class="box-no-product"><span class="boxAdjest">Out of Stock</span></div>
 						@endif
-						<div class="box-Added-product" id="success{{ $id }}" style="display:none;">
-							<span class="boxAdjest">Item has been Added into Your Cart</span>
-						</div>
+						{{-- Favourite heart, same as the home page cards (toggleFavourite() in layouts/app.blade.php) --}}
+						@include('includes.fav-heart', ['productId' => $id])
 						<a href="{{ url('prod/'.$relatedproduct->UniqueKey) }}">
 							@if(trim($relatedproduct->Image) != '')
 								<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="card-img-top" src="{{ url('uploads/product/'.$relatedproduct->Image) }}"  alt="{{ $name }}" title="{{ $name }}">
@@ -368,14 +373,16 @@
 								</a>
 							</h6>
 							@if($relatedproduct->Price >0)
-							<div class="product__price">
-							@php	
-								$rdisplayprice = $relatedproduct->Price;
-								$price = new \App\Models\Price();
-								$rdisplayprice = $price->getPrice($id);
-								$rdisplayprice = $price->getGSTPrice($rdisplayprice, 'SG');
+							{{-- Same price as the product cards (includes/products.blade.php): discount price, group price struck out when higher --}}
+							@php
+								$ractualprice = $roundObj->roundDecimal($price->getGSTPrice($price->getGroupPrice($id), 'SG'));
+								$rdisplayprice = $roundObj->roundDecimal($price->getGSTPrice($price->getDiscountPrice($id), 'SG'));
 							@endphp
-							S${{ number_format($roundObj->roundDecimal($rdisplayprice), 2) }}
+							<div class="product__price">
+								S${{ number_format($rdisplayprice, 2) }}
+								@if($rdisplayprice < $ractualprice)
+									<del class="related-old-price" aria-label="Original price">S${{ number_format($ractualprice, 2) }}</del>
+								@endif
 							</div>
 							@else
 							<div class="prod-price-col-red" style="font-size:14px;">	
@@ -388,7 +395,7 @@
 							@if($relatedproduct->variants()->where('Status',1)->exists() || $relatedproduct->Price==0)
 								<a href="{{ url('prod/'.$relatedproduct->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 							@else
-								<a href="javascript:void(0);" data-product-id="{{ $id }}" class="site-btn bg-dark mx-auto textyellow relatedAddToCart" onclick="this.blur(); return false;">{{__('labels.add_to_cart')}}</a>
+								<a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow" onclick="addtocart('{{ $id }}', this); this.blur(); return false;">{{__('labels.add_to_cart')}}</a>
 							@endif
 						@else
 							<a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>
@@ -583,14 +590,16 @@ document.getElementById('options')?.addEventListener('change', function(){
 	webApi.post('{{ url("setOptionPrice") }}', {'prodid': actualProductId, 'optionid': variantId, 'displayprice': displayPrice})
 		.done(response => {
 			let result = response.split("#");
-			document.getElementById('actualprice').innerHTML = '$'+result[0];
-			document.getElementById('productprice').innerHTML = result[0];
+			// Same "S$" format as the price rendered on page load and on the product cards.
+			document.getElementById('actualprice').innerHTML = 'S$'+result[0];
+			document.getElementById('productprice').value = result[0];
 			let actualgstprice = document.getElementById('actualgstprice');
-			if(actualgstprice) actualgstprice.innerHTML = '$'+result[1];
-			if(result[2] == 1) {
-				document.getElementById('oldprice').innerHTML = '$'+result[3];
+			if(actualgstprice) actualgstprice.innerHTML = 'S$'+result[1];
+			let oldprice = document.getElementById('oldprice');
+			if(result[2] == 1 && oldprice) {
+				oldprice.innerHTML = 'S$'+result[3];
 				let oldgstprice = document.getElementById('oldgstprice');
-				if(oldgstprice) oldgstprice.innerHTML = '$'+result[4];
+				if(oldgstprice) oldgstprice.innerHTML = 'S$'+result[4];
 			}
 	}).fail(error => {
 		console.log("Error : " + JSON.stringify(error));
@@ -602,80 +611,49 @@ document.getElementById('options')?.addEventListener('change', function(){
 });
 
 
-// related product add to cart button click event
-document.querySelectorAll('.relatedAddToCart').forEach(function (btn) {
-	btn.addEventListener('click', async function () {
-		let productId = this.dataset.productId;
-		let results = await addToCartProduct({ productId: productId, qty: 1, variantId: null});
-		if(results.status){
-			document.getElementById('cartcount').innerText = results.data.cart_items;
-			document.getElementById('mcartcount').innerText = results.data.cart_items;
-			document.getElementById(`success${productId}`).style.display = "block";
-			$('.box-Added-product').delay(3000).fadeOut('fast');
-		}else{
-			alert(results.message);
-		}
-	});
-});
-
-// add to cart button click event
+// Main "Add to Cart" (quantity + variant). Related products use the shared addtocart() from the layout.
+// Results are shown at the top of the page (showAddToCartResult / showToast in layouts/app.blade.php).
 document.querySelectorAll('.addToCartBtn').forEach(function (btn) {
-    btn.addEventListener('click', async function () {
-        
+	btn.addEventListener('click', function () {
 		let btnObj = this;
-		btnObj.innerHTML = "{{__('labels.adding_to_cart')}}";
+		if (btnObj.disabled) return;
 
 		let productId = this.dataset.productId;
-		let redirecturl = '{{ request()->url() }}';
-		let qty = parseInt(document.getElementById('qty').value);
-		let optionsproduct = document.getElementById('optionsproduct').value;
+		let qty = parseInt(document.getElementById('qty').value, 10);
+		let maxqty = parseInt("{{ $maxqty }}", 10);
 		let variantId = null;
-		let allowSubmit = true;
-		let maxqty = parseInt("{{ $maxqty }}");
-		if(optionsproduct == 'YES') {
+
+		if (document.getElementById('optionsproduct').value == 'YES') {
 			variantId = document.getElementById('options').value;
-			let optionColor = '#ced4da';
-			if(variantId == ''){
-				allowSubmit = false;
-				optionColor = 'red';
-				btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
-			}
-			$('#options').css(`border`, `1px solid ${optionColor}`);
-		}
-
-		if(allowSubmit) {
-			if(qty > maxqty) {
-				window.location = "{{ url('addtocartstatus/?returnurl=') }}"+redirecturl+"&pid="+productId+"&status=notavailable";
-			} else {
-				btnObj.disabled = true;
-				let results = await addToCartProduct({ productId: productId, qty: qty, variantId: variantId }).always(() => {
-					btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
-					btnObj.disabled = false;
-				});
-
-				let returnValue = results.status;
-				if(returnValue) $('html, body').animate({ scrollTop: 0 }, 1000);
-
-				let alertDivS = document.getElementById(returnValue ? 'success'+productId : 'message'+productId);
-				alertDivS.style.display = 'block';
-				alertDivS.innerHTML = returnValue ? 
-					"\"{{ $productdetail->EnName }}\" successfully added in your shopping cart!" : 
-					(results.message || "Something went wrong while add product in your shopping cart!");
-
-				setTimeout(() => {
-					let alertDivST = returnValue ? document.getElementById('success'+productId) : 
-						document.getElementById('message'+productId);
-					if(alertDivST){
-						alertDivST.innerHTML = '';
-						alertDivST.style.display = 'none';
-					}
-				},3000);
-
-				btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
-				btnObj.disabled = false;
+			$('#options').css('border', '1px solid ' + (variantId == '' ? 'red' : '#ced4da'));
+			if (variantId == '') {
+				showToast('Please select an option.', true);
+				return;
 			}
 		}
-    });
+
+		if (!(qty >= 1)) {
+			showToast('Please enter a valid quantity.', true);
+			return;
+		}
+		if (qty > maxqty) {
+			showToast('Only ' + maxqty + ' of this item can be added to your cart.', true);
+			return;
+		}
+
+		setButtonLoading(btnObj, true); // same spinner as every other Add to Cart button (layouts/app.blade.php)
+
+		addToCartProduct({ productId: productId, qty: qty, variantId: variantId })
+			.done(function (results) {
+				showAddToCartResult(results);
+			})
+			.fail(function () {
+				showToast('Unable to add this item to the cart. Please try again.', true);
+			})
+			.always(function () {
+				setButtonLoading(btnObj, false);
+			});
+	});
 });
 
 // rating setup

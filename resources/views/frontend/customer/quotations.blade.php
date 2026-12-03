@@ -100,43 +100,7 @@
 					<div class="row"><div class="col-md-12">No Quotations Found!</div></div>
 				@endforelse
 
-				@if($orders->hasPages())
-				<div class="pagination-box" style="float:right;">
-					<ul class="list-unstyled list-inline text-center">
-						@if($orders->onFirstPage())
-							<li class="disabled list-inline-item"><span>&laquo;</span></li>
-						@else
-							<li class="list-inline-item"><a href="{{ $orders->previousPageUrl() }}" rel="prev">&laquo;</a></li>
-						@endif
-
-						@if($orders->currentPage() > 3)
-							<li class="hidden-xs list-inline-item"><a href="{{ $orders->url(1) }}">1</a></li>
-						@endif
-						@if($orders->currentPage() > 4)
-							<li class="list-inline-item"><span>...</span></li>
-						@endif
-						@foreach(range(max(1, $orders->currentPage() - 2), min($orders->lastPage(), $orders->currentPage() + 2)) as $i)
-							@if($i == $orders->currentPage())
-								<li class="active list-inline-item"><span>{{ $i }}</span></li>
-							@else
-								<li class="list-inline-item"><a href="{{ $orders->url($i) }}">{{ $i }}</a></li>
-							@endif
-						@endforeach
-						@if($orders->currentPage() < $orders->lastPage() - 3)
-							<li class="list-inline-item"><span>...</span></li>
-						@endif
-						@if($orders->currentPage() < $orders->lastPage() - 2)
-							<li class="hidden-xs list-inline-item"><a href="{{ $orders->url($orders->lastPage()) }}">{{ $orders->lastPage() }}</a></li>
-						@endif
-
-						@if($orders->hasMorePages())
-							<li class="list-inline-item"><a href="{{ $orders->nextPageUrl() }}" rel="next">&raquo;</a></li>
-						@else
-							<li class="disabled list-inline-item"><span>&raquo;</span></li>
-						@endif
-					</ul>
-				</div>
-				@endif
+				@include('includes.pagination', ['paginator' => $orders])
 			</div>
 		</div>
 	</div>

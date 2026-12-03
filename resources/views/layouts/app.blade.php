@@ -130,6 +130,10 @@
 
         @include('includes.footer')
 
+        {{-- Site-wide short message (see showToast() below) --}}
+        <div id="siteToast" class="alert success" role="status" aria-live="polite"
+            style="display:none; position:fixed; top:20px; left:50%; transform:translateX(-50%); z-index:10000; min-width:280px; max-width:90%; text-align:center; background:#fff; border:1px solid #ddd; box-shadow:0 2px 8px rgba(0,0,0,.2);"></div>
+
          <!-- Javascripts & Jquery -->
         <script src="{{ asset('frontend/js/jquery-3.2.1.min.js') }}"></script>
         <script src="{{ asset('frontend/js/bootstrap.min.js') }}"></script>
@@ -224,32 +228,118 @@
                 });
             }
 
+            // Result of an add-to-cart request (CartController::addtocart): update the cart counters and
+            // show the message at the top of the page, like the favourite messages.
+            function showAddToCartResult(results) {
+                if (results && results.status) {
+                    $('#cartcount, #mcartcount').text(results.data.cart_items);
+                    showToast(results.message);
+                } else {
+                    showToast((results && results.message) || 'Unable to add this item to the cart.', true);
+                }
+            }
+
+            // Loader on a button while its request runs: same size, label hidden, spinner shown
+            // (.btn-loading in custom.css), not clickable. Screen readers get aria-busy.
+            function setButtonLoading(btn, loading) {
+                var $btn = $(btn);
+                $btn.toggleClass('btn-loading', loading).attr('aria-busy', loading ? 'true' : null);
+                if ($btn.is('button')) $btn.prop('disabled', loading);
+            }
+
             // Shared handler for simple (no-variant, qty 1) "Add to Cart" buttons:
             // onclick="addtocart('ID', this)"
             function addtocart(productId, btn) {
                 var $btn = btn ? $(btn) : $('#addcart' + productId);
-                if ($btn.data('adding')) return;
-                var label = $btn.html();
-                $btn.data('adding', true).html("{{ __('labels.adding_to_cart') }}");
+                if ($btn.hasClass('btn-loading')) return;
+                setButtonLoading($btn, true);
 
                 addToCartProduct({ productId: productId, qty: 1, variantId: null })
                     .done(function (results) {
-                        if (results && results.status) {
-                            $('#cartcount, #mcartcount').text(results.data.cart_items);
-                            var $badge = $('#success' + productId);
-                            if ($badge.length) {
-                                $badge.show().delay(5000).fadeOut('fast');
-                            } else {
-                                window.location = "{{ url('/addtocartstatus') }}?returnurl=" + encodeURIComponent(window.location.href) + "&pid=" + productId + "&status=success";
-                            }
-                        } else {
-                            alert((results && results.message) || 'Unable to add this item to the cart.');
-                        }
+                        showAddToCartResult(results);
+                    })
+                    .fail(function () {
+                        showToast('Unable to add this item to the cart. Please try again.', true);
                     })
                     .always(function () {
-                        $btn.data('adding', false).html(label);
+                        setButtonLoading($btn, false);
                     });
             }
+
+            // Short message at the top of the page; fades out by itself.
+            function showToast(message, isError) {
+                $('#siteToast').stop(true, true)
+                    .toggleClass('success', !isError).toggleClass('dancer', !!isError)
+                    .text(message).fadeIn('fast').delay(4000).fadeOut('fast');
+            }
+
+            /*
+             * Favourite toggle for every .js-fav button (card hearts from includes/fav-heart.blade.php and the
+             * product details button). Needs data-product-id; optional data-label-add / data-label-remove.
+             * Outline heart -> add, solid heart -> remove. While the request runs the button shows a skeleton
+             * (.is-loading in custom.css). Guests are sent to login; the product is added after sign-in (LoginController).
+             */
+            var favouriteBusy = {};
+
+            function favouriteButtons(productId) {
+                return $('.js-fav[data-product-id="' + productId + '"]');
+            }
+
+            // Show one product's favourite state on all its buttons on the page.
+            function setFavouriteState(productId, isFav) {
+                favouriteButtons(productId).each(function () {
+                    var $btn = $(this);
+                    var label = isFav ? $btn.data('label-remove') : $btn.data('label-add');
+                    $btn.toggleClass('is-fav', isFav).attr('aria-pressed', isFav ? 'true' : 'false');
+                    $btn.find('.fa').toggleClass('fa-heart', isFav).toggleClass('fa-heart-o', !isFav);
+                    if (label) {
+                        $btn.attr('title', label);
+                        $btn.find('.fav-label').text(label);
+                    }
+                });
+                $('.fav-view-link[data-product-id="' + productId + '"]').toggle(isFav);
+            }
+
+            function toggleFavourite(productId) {
+                if (favouriteBusy[productId]) return;
+
+                var $buttons = favouriteButtons(productId);
+                var wasFav = $buttons.first().hasClass('is-fav');
+                favouriteBusy[productId] = true;
+                $buttons.addClass('is-loading').attr('aria-busy', 'true');
+
+                var done = function () {
+                    favouriteBusy[productId] = false;
+                    $buttons.removeClass('is-loading').removeAttr('aria-busy');
+                };
+
+                webApi.post(wasFav ? '{{ url("removefromfavorite") }}' : '{{ url("addtofavorite") }}', { prodid: productId })
+                    .done(function (res) {
+                        done();
+                        setFavouriteState(productId, !wasFav);
+                        showToast(res.message); // added or removed: same message at the top of the page
+                        // Pages can react, e.g. the favourites page removes the row: $(document).on('favourite:changed', fn(e, id, isFav))
+                        $(document).trigger('favourite:changed', [productId, !wasFav]);
+                    })
+                    .fail(function (xhr) {
+                        var res = xhr.responseJSON || {};
+                        if (xhr.status === 401 && res.redirect) {
+                            window.location = res.redirect; // keep the skeleton while the login page loads
+                            return;
+                        }
+                        done();
+                        showToast(res.message || 'Could not update your favourite list. Please try again.', true);
+                    });
+            }
+
+            $(document).on('click', '.js-fav', function (e) {
+                e.preventDefault();
+                toggleFavourite($(this).data('product-id'));
+            });
+
+            @if(session('favourite_added'))
+            $(function () { showToast(@json(session('favourite_added'))); });
+            @endif
             </script>
 	    @stack('child-scripts')
 	</body>

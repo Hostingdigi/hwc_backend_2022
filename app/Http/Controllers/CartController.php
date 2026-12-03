@@ -257,7 +257,7 @@ class CartController extends Controller
 		
 		return response()->json([
 			'status' => true,
-			'message' => 'Successfully item has been added in the cart.',
+			'message' => '"' . $product->EnName . '" has been added to your cart.',
 			'data' => [
 				'cart_items' => $cartCount
 			]
@@ -319,21 +319,6 @@ class CartController extends Controller
 		$productName = HWCModel\Product::where('Id', $productid)->value('EnName');
 		return redirect('cart')->with('success', '"'.$productName.'" successfully removed from your shopping cart!');
 	}
-
-    public function addtocartstatus(Request $request)
-    {
-        $redirecturl = $request->returnurl;
-        $productid = $request->pid;
-        $status = $request->status;
-        $product = Product::where('Id', '=', $productid)->select('EnName')->first();
-        if ($status == 'success') {
-            return redirect($redirecturl)->with('success', '"' . $product->EnName . '" successfully added in your shopping cart!');
-        } elseif ($status == 'notavailable') {
-            return redirect($redirecturl)->with('message', 'Required quantity not available for this item!');
-        } else {
-            return redirect($redirecturl)->with('message', 'Something went wrong while add product in your shopping cart!');
-        }
-    }
 
     public function clearcart()
     {
@@ -574,12 +559,18 @@ class CartController extends Controller
     /**
      * POST /placeorder: the checkout form. Saves the details, then redirects to GET /placeorder
      * (Post/Redirect/Get), so refreshing or going back to the payment page never re-posts the form.
+     * "Request for Quote" (checkout_action=quotation) instead turns the cart into a quotation right away,
+     * using the details just saved: same as "Convert to Quotation" on the place-order page.
      */
     public function storeCheckout(Request $request)
     {
         if (! auth()->user()->cartDetails()->exists()) return redirect('cart');
 
         $this->saveCheckoutDetails($request); // on failure, back to checkout with the errors
+
+        if ($request->input('checkout_action') === 'quotation') {
+            return $this->quotation($request); // redirects to the quotation's invoice page
+        }
 
         return redirect('placeorder');
     }

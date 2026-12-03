@@ -47,6 +47,7 @@ class LoginController extends Controller
         ]);
 
         $this->restoreCart($request, $customer);
+        $this->addPendingFavourite($request, $customer);
 
         if ($returnUrl = $request->session()->pull('returnurl')) return redirect(ltrim($returnUrl, '/'));
         return redirect()->intended($request->session()->has('cartdata') ? 'cart' : 'orders');
@@ -97,6 +98,27 @@ class LoginController extends Controller
         }
 
         $request->session()->put('cartdata', $cartdata);
+    }
+
+    /**
+     * A guest who clicked "favourite" was sent here to sign in (CustomerController::addtofavorite).
+     * Add that product now and flash a message for the page they return to.
+     * Ignored after 30 minutes, so an abandoned click doesn't surface on a later, unrelated login.
+     */
+    private function addPendingFavourite(Request $request, Customer $customer): void
+    {
+        $pending = $request->session()->pull('pending_favourite');
+        if (! is_array($pending) || empty($pending['product_id'])) return;
+        if (time() - (int) ($pending['at'] ?? 0) > 30 * 60) return;
+
+        $product = HWCModel\Product::where(['Id' => (int) $pending['product_id'], 'ProdStatus' => 1])
+            ->select('Id', 'EnName')
+            ->first();
+        if (! $product) return;
+
+        HWCModel\FavouriteProducts::addForCustomer($customer->cust_id, $product->Id);
+
+        $request->session()->flash('favourite_added', '"' . $product->EnName . '" has been added to your favourite list.');
     }
 
     public function logout(Request $request): RedirectResponse

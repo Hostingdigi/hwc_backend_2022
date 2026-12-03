@@ -391,9 +391,13 @@ class ProductController extends Controller
 		$relatedproducts = Product::select(['Id','EnName','UniqueKey','Image','Quantity','Price'])->where([['Types', '=', $typeid],['UniqueKey', '!=', $productKey],['ProdStatus', '=', 1]])
 			->orderByRaw('RAND()')->take(6)->get();
 
-		return view('frontend.product.productdetails', compact('productdetail', 'category', 'categoryurl', 'subcategory', 
-			'subcategoryurl', 'childcategory', 'childcategoryurl', 'relatedproducts', 
-			'variants', 'galleries', 'reviews', 'rating','paymentmethods','brandObj'));
+		// Favourite ids for the main product's button and the related product hearts (empty for guests).
+		$favproducts = getFavProductsIds();
+		$isFavourite = in_array($productdetail->Id, $favproducts);
+
+		return view('frontend.product.productdetails', compact('productdetail', 'category', 'categoryurl', 'subcategory',
+			'subcategoryurl', 'childcategory', 'childcategoryurl', 'relatedproducts',
+			'variants', 'galleries', 'reviews', 'rating','paymentmethods','brandObj','isFavourite','favproducts'));
     }
 
     public function promotions(Request $request)
@@ -598,13 +602,9 @@ class ProductController extends Controller
                 if ($product->Quantity <= 0) {
                     $content .= '<div class="box-no-product"><span class="boxAdjest">Out of Stock</span></div>';
                 }
-                $content .= '<div class="box-Added-product" id="success' . $product->Id . '" style="display:none;"><span class="boxAdjest">Item has been Added into Your Cart</span></div>';
-                $content .= '<div class="box-Added-product" id="setfav' . $product->Id . '" style="display:none;"><span class="boxAdjest">Item has been Added into Your Favourite List</span></div>';
-                $content .= '<div class="box-no-product" id="setfaverror' . $product->Id . '" style="display:none;"><span class="boxAdjest">Please Login to Add Favourite</span></div>';
                 $url = url('/prod/' . $product->UniqueKey);
                 $image = url('/uploads/product/' . $product->Image);
                 $noimage = url('/images/noimage.png');
-                $favimage = url('/images/it-fav.png');
                 $content .= '<a href="' . $url . '">';
                 if ($product->Image != '') {
                     $content .= '<img class="main-img img-fluid" src="' . $image . '" alt="' . $product->EnName . '">';
@@ -614,12 +614,8 @@ class ProductController extends Controller
                 }
                 $content .= '</a>';
 
-                if (in_array($product->Id, $favproducts)) {
-                    $content .= '<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>';
-                } else {
-                    $content .= '<div class="layer-box" id="heart' . $product->Id . '">';
-                    $content .= '<a href="javascript:void(0);" class="it-fav" data-toggle="tooltip" data-placement="left" title="Favourite" onclick="setfavorite(' . $product->Id . ')"><img src="' . $favimage . '" alt=""></a></div>';
-                }
+                // Same favourite heart as the server-rendered cards.
+                $content .= view('includes.fav-heart', ['productId' => $product->Id, 'favproducts' => $favproducts])->render();
                 $content .= '</div>';
                 $content .= '<div class="tab-heading">';
                 $content .= '<p><a href="' . $url . '">';

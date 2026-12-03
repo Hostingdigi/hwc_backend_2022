@@ -1,24 +1,14 @@
 @extends('layouts.app')
 @section('content')
-
-<!-- Header section end -->
-<section id="breadcrumbs" class="breadcrumbs">
-  <div class="container">
-
-	<ol>
-	  <li><a href="{{ url('/') }}">Home</a></li>
-	  <li><div class="pageheading">Wishlist</div></li>
-	</ol>
-  </div>
-</section>
+@includeIf('includes.breadcrumb',['page_title' => 'Favorites'])
 @includeIf('frontend.messages')
 <!-- Wishlist -->
 <section class="shopping-cart">
 	<div class="container">
 		<div class="row">
 			<div class="col-md-12">
-				
-				<div class="cart-table wsh-list table-responsive">
+
+				<div class="cart-table wsh-list table-responsive mb-0">
 					<table class="table">
 						<thead>
 							<tr>
@@ -26,58 +16,12 @@
 								<th class="t-price">Price</th>
 								<th class="t-qty">Stock</th>
 								<th class="t-total">Add To Cart</th>
-								<th class="t-rem"></th>
+								<th class="t-rem">Favourite</th>
 							</tr>
 						</thead>
-						<tbody>
-						@if($products)
-							@foreach($products as $product)
-							<tr>
-								<td class="t-pro d-flex">
-									<div class="t-img">
-										<a href="{{ url('/prod/'.$product->UniqueKey) }}">
-										@if($product->Image != '')
-											<img src="{{ url('/uploads/product/'.$product->Image) }}" width="100" alt="{{ $product->EnName }}">
-										@else
-											<img src="{{ url('/images/noimage.png') }}" width="100" alt="{{ $product->EnName }}">
-										@endif
-										</a>
-									</div>
-									<div class="t-content">
-										<p class="t-heading"><a href="">{{ $product->EnName }}</a></p>
-										<!--div class="wid_full">
-										@php
-											$productrating = '';
-											$rating = new \App\Models\ProductReviews();
-											$productrating = $rating->productRating($product->Id);
-										@endphp
-										{!! $productrating !!}
-										</div-->
-									</div>
-								</td>
-								<td class="t-price">
-									@php	
-										$displayprice = $product->StandardPrice;
-										$price = new \App\Models\Price();
-										$displayprice = $price->getPrice($product->Id);
-									@endphp
-									${{ number_format($displayprice, 2) }}
-								</td>
-								<td class="t-stk">@if($product->Quantity > 0) In Stock @else Out of Stock @endif</td>
-								<td class="t-add">
-								@if($product->Quantity > 0)
-									@if($product->variants()->where('Status',1)->exists())
-										<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow" onclick="viewdetails('{{ $product->UniqueKey }}');">View Details</button>
-									@else
-										<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow" onclick="addtocart('{{ $product->Id }}', this);">Add to Cart</button>
-									@endif
-								@else
-									<button type="button" name="button" class="site-btn bg-dark mx-auto textyellow">Out of Stock</button>
-								@endif
-								</td>
-								<td class="t-rem"><a href="{{ url('/removefavproduct/'.$product->Id) }}"><i class="fa fa-trash-o"></i></a></td>
-							</tr>
-							@endforeach
+						<tbody id="favRows">
+						@if($products->isNotEmpty())
+							@include('frontend.customer.partials.favourite-rows')
 						@else
 							<tr>
 								<td colspan="5" style="text-align:center;">No Items Found!</td>
@@ -86,6 +30,9 @@
 						</tbody>
 					</table>
 				</div>
+
+				{{-- 20 per page, ?page=N in the address bar --}}
+				@include('includes.pagination', ['paginator' => $products])
 			</div>
 		</div>
 	</div>
@@ -95,10 +42,31 @@
 @push('child-scripts')
 
 <script type="text/javascript">
-// addtocart() is defined in layouts/app.blade.php (no inline badge here, so it redirects via addtocartstatus to flash the message)
+// Add to Cart: addtocart() and remove favourite: toggleFavourite() are both in layouts/app.blade.php,
+// each with a loader while its request runs and the result shown at the top of the page.
 
-function viewdetails(prodkey) {
-	window.location = "{{ url('/prod/') }}"+prodkey;
-}
+// The list has more than one page (then emptying this page reloads it instead of showing "No Items Found!").
+var favHasOtherPages = @json($products->lastPage() > 1);
+
+// Once an item is removed from the favourite list, fade its row out and delete it.
+// If that empties this page: with other pages, reload after the message has been seen (the server shows
+// this page again, or the last page if this one no longer exists); otherwise show "No Items Found!".
+$(document).on('favourite:changed', function (e, productId, isFav) {
+	if (isFav) return;
+
+	var $rows = $('#favRows');
+	$rows.find('.fav-row').filter(function () {
+		return $(this).find('.js-fav[data-product-id="' + productId + '"]').length > 0;
+	}).fadeOut(300, function () {
+		$(this).remove();
+		if ($rows.find('.fav-row').length > 0) return;
+
+		if (favHasOtherPages) {
+			setTimeout(function () { window.location.reload(); }, 1500);
+		} else {
+			$rows.html('<tr><td colspan="5" style="text-align:center;">No Items Found!</td></tr>');
+		}
+	});
+});
 </script>
 @endpush

@@ -9,9 +9,6 @@
 			@if($product->Quantity <= 0)
 				<div class="box-no-product"><span class="boxAdjest">Out of Stock</span></div>
 			@endif
-			<div class="box-Added-product" id="success{{ $id }}" style="display:none;"><span class="boxAdjest">Item has been Added into Your Cart</span></div>
-			<div class="box-Added-product" id="setfav{{ $id }}" style="display:none;"><span class="boxAdjest">Item has been Added into Your Favourite List</span></div>
-			<div class="box-no-product" id="setfaverror{{ $id }}" style="display:none;"><span class="boxAdjest">Please Login to Add Favourite</span></div>
 			<div class="img-box">
 			<a href="{{ url('prod/'.$product->UniqueKey) }}">
 			@if($product->Image != '')
@@ -22,15 +19,7 @@
 			@endif
 			</a>
 			</div>
-			@if(in_array($id, $favproducts))
-				<div class="heartIcon"><a href="#"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></a></div>
-			@else
-				<div class="layer-box" id="heart{{ $id }}">     
-					<a href="javascript:void(0);" class="it-fav" data-toggle="tooltip" data-placement="left" title="Favourite" onclick="setfavorite('{{ $id }}')">
-						<img loading="lazy" src="{{ url('/images/it-fav.png') }}" alt="">
-					</a>
-				</div>
-			@endif
+			@include('includes.fav-heart', ['productId' => $id])
 		</div>
 		<div class="tab-heading">
 			<p><a href="{{ url('prod/'.$product->UniqueKey) }}" alt="{{ $name }}" title="{{ $name }}">@if(strlen($name) > 30){{ substr($name, 0, 30) }}...@else {{ $name }} @endif</a></p>

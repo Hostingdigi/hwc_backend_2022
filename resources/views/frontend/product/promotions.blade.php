@@ -62,9 +62,6 @@
 											@if($product->Quantity <= 0)
 												<div class="box-no-product"><span class="boxAdjest">Out of Stock</span></div>
 											@endif
-											<div class="box-Added-product" id="success{{ $product->Id }}" style="display:none;"><span class="boxAdjest">Item has been Added into Your Cart</span></div>
-											<div class="box-Added-product" id="setfav{{ $product->Id }}" style="display:none;"><span class="boxAdjest">Item has been Added into Your Favourite List</span></div>
-											<div class="box-no-product" id="setfaverror{{ $product->Id }}" style="display:none;"><span class="boxAdjest">Please Login to Add Favourite</span></div>
 											<div class="img-box">
 											<a href="{{ url('prod/'.$product->UniqueKey) }}">
 											@if(trim($product->Image) != '')
@@ -75,13 +72,7 @@
 											@endif
 											</a>
 											</div>
-											@if(in_array($product->Id, $favproducts))
-												<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>
-											@else
-												<div class="layer-box" id="heart{{ $product->Id }}">
-												<a href="javascript:void(0);" class="it-fav" data-toggle="tooltip" data-placement="left" title="Favourite" onclick="setfavorite('{{ $product->Id }}')"><img src="{{ url('/images/it-fav.png') }}" alt=""></a>
-												</div>
-											@endif
+											@include('includes.fav-heart', ['productId' => $product->Id])
 										</div>
 										<div class="tab-heading">
 											<p><a href="{{ url('prod/'.$product->UniqueKey) }}" title="{{ $name }}" alt="{{ $name }}">
@@ -141,7 +132,7 @@
 													@if($product->variants()->where('Status',1)->exists() || $product->Price ==0)
 														<a href="{{ url('/prod/'.$product->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
 													@else
-														<a href="javascript:void(0);" data-product-id="{{ $product->Id }}" class="site-btn bg-dark mx-auto textyellow addToCartBtn">Add to Cart</a>
+														<a href="javascript:void(0);" onclick="addtocart('{{ $product->Id }}', this);" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>
 													@endif
 												@elseif($product->onlineExclusive == 1 || $product->enquiryProduct ==1)
 													<a href="{{ url('/prod/'.$product->UniqueKey) }}" class="site-btn bg-dark mx-auto textyellow">More Details</a>
@@ -246,51 +237,6 @@ $(document).ready(function() {
 
 
 
-// add to cart button click event
-document.querySelectorAll('.addToCartBtn').forEach(function (btn) {
-    btn.addEventListener('click', async function () {
-		let btnObj = this;
-		btnObj.innerHTML = "{{__('labels.adding_to_cart')}}";
-		let productId = this.dataset.productId;
-		btnObj.disabled = true;
-		let results = await addToCartProduct({ productId: productId, qty: 1, variantId: null}).always(() => {
-			btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
-			btnObj.disabled = false;
-		});
-		if(results.status)
-		{
-			console.log(results.data.cart_items);
-			document.getElementById('cartcount').innerText = results.data.cart_items;
-			document.getElementById('mcartcount').innerText = results.data.cart_items;
-			$('#success'+productId).show();
-			$('.box-Added-product').delay(5000).fadeOut('fast');
-		}
-		btnObj.innerHTML = "{{__('labels.add_to_cart')}}";
-		btnObj.disabled = false;
-    });
-});
 
-function setfavorite(ProdId) {
-	var token = "{!! csrf_token() !!}";
-	$.ajax({
-		type: "POST",
-		url: '{{ url("/") }}/addtofavorite',				
-		data: {'prodid': ProdId},
-		headers: {'X-CSRF-TOKEN': token},		
-		success: function(response) {
-			console.log(response);
-			if(response == 'Success') {				
-				$('#setfav'+ProdId).show();
-				$('.box-Added-product').delay(5000).fadeOut('fast');
-				$('#heart'+ProdId).html('<div class="heartIcon"><i class="fa fa-heart-o" aria-hidden="true" style="padding: 10px 15px; color: #999; font-size: 21px;"></i></div>');
-			} else {
-				$('#setfaverror'+ProdId).show();
-				$('#setfaverror'+ProdId).delay(5000).fadeOut('fast');	
-			}
-		},error: function(ts) {				
-			console.log("Error:"+ts.responseText);  
-		}
-	});
-}
 </script>
 @endpush

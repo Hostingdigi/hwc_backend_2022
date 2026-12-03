@@ -24,7 +24,7 @@
 @endphp
 <!-- Checkout -->
 <section class="checkout">
-	<form action="{{ url('placeorder') }}" method="post" name="checkoutfrm" id="checkoutfrm" onsubmit="return checkoutvalidate();">
+	<form action="{{ url('placeorder') }}" method="post" name="checkoutfrm" id="checkoutfrm" onsubmit="return checkoutvalidate(event);">
 		@csrf
 		<input type="hidden" name="user_id" id="user_id" value="{{ $user->cust_id ?? '' }}">
 		<div class="container">
@@ -254,7 +254,12 @@
 								<strong>{{ $selfcollectmsg }}</strong>								
 							</div>
 							@endif
-							<button type="submit" name="button" class="ord-btn" id="placeorder">Proceed</button>
+							{{-- Proceed: to the payment page. Request for Quote: saves the cart as a quotation and emails it
+							     (CartController::storeCheckout -> quotation). Both need the details above. --}}
+							<div class="checkout-actions">
+								<button type="submit" name="checkout_action" value="payment" class="ord-btn" id="placeorder">Proceed</button>
+								<button type="submit" name="checkout_action" value="quotation" class="ord-btn ord-btn--secondary" id="requestquote">Request for Quote</button>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -376,7 +381,7 @@ function updateShippingMethods(country)
 	}).always(() => {});
 }
 
-function checkoutvalidate()
+function checkoutvalidate(event)
 {
 	let allowsubmit = 0;
 	document.querySelectorAll('input[name="deliverymethod"]').forEach(function(el) {
@@ -384,7 +389,24 @@ function checkoutvalidate()
 	});
 	document.getElementById('deliveryerror').style.display = allowsubmit > 0 ? 'none' : 'block';
 	if(allowsubmit == 0) return false;
+
+	// "Request for Quote" empties the cart, so ask first (same message as "Convert to Quotation").
+	let isQuote = event && event.submitter && event.submitter.value === 'quotation';
+	if (isQuote && !confirm('Convert this cart to a quotation? Your cart will be emptied and the quotation emailed to you.')) {
+		return false;
+	}
+
+	// Block double clicks (e.g. two quotations). Disabled buttons are not sent, so pass the choice on.
+	let form = document.getElementById('checkoutfrm');
+	let action = form.querySelector('input[type="hidden"][name="checkout_action"]') || form.appendChild(Object.assign(document.createElement('input'), { type: 'hidden', name: 'checkout_action' }));
+	action.value = isQuote ? 'quotation' : 'payment';
+	form.querySelectorAll('.checkout-actions button').forEach(function(btn) { btn.disabled = true; });
 }
+
+// Back/forward cache: re-enable the buttons if the customer comes back to this page.
+window.addEventListener('pageshow', function() {
+	document.querySelectorAll('.checkout-actions button').forEach(function(btn) { btn.disabled = false; });
+});
 
 </script>
 @endpush
