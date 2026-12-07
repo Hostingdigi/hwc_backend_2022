@@ -34,7 +34,7 @@ Route::prefix('admin')->group(function () {
         Route::post('/category/{id}/{status}/updatestatus', [Admin\CategoryController::class, 'updatestatus']);
         Route::post('/category/bulkupdate', [Admin\CategoryController::class, 'bulkupdate']);
 
-        Route::resource('/brands', Admin\BrandController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::resource('brands', Admin\BrandController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('/brands/{id}/destroy', [Admin\BrandController::class, 'destroy']);
         Route::post('/brands/{id}/{status}/updatestatus', [Admin\BrandController::class, 'updatestatus']);
         Route::post('/brands/bulkupdate', [Admin\BrandController::class, 'bulkupdate']);

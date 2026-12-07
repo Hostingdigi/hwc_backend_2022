@@ -191,27 +191,3 @@
     <div class="drag-target"></div>   
 
 @include('admin.includes.footer')
-
-
-
-
- 
-<td height="30" width="30%" class="postaddcontent"><span class="whitefont">Total Quantity</span></td>          
-<td width="70%">{{ $product->Quantity }}</td>    	 </tr>        <tr valign="top">           
-<td height="30" width="30%" class="postaddcontent">
-<span class="whitefont">Purchased Quantity</span></td>          
-<td width="70%">0</td>    	 </tr>		 <tr valign="top">            
-<td height="30" width="30%" class="postaddcontent"><span class="whitefont">Remaining Quantity</span></td>          
-<td width="70%">{{ $product->Quantity }}</td>    	 </tr>		 
-<tr valign="top">             <td height="30" width="30%" class="postaddcontent">
-<span class="whitefont">Add Extra(Quantity)</span></td>            <td width="70%">
-<input type="text" name="Quantity" value="" class="mediumtxtbox">            </td>    	 </tr>             <tr valign="top" class="postaddcontent">           </tr><tr valign="top" class="postaddcontent">             
-<td colspan="2"><div align="center">                 
-<input type="hidden" name="submit_action" value="save">                                            
-</div></td>          </tr>          <tr>            
-<td align="center" colspan="2"><a href="#"><img align="absmiddle" src="{{ url('images/reset.jpg') }}" onclick="window.document.products_frm.reset();" border="0"></a>&nbsp;&nbsp;&nbsp;&nbsp;             
-<input type="image" src="{{ url('/images/submit.jpg') }}" name="Submit" border="0" style="border:0px;" align="absmiddle">               <input type="hidden" value="0" name="boolcheck"> </td>          </tr>          <tr>            
-<td colspan="2" height="8px"> </td>          </tr>  </tbody></table>			</form>		</div>		</td>	</tr>	</tbody></table></div> 
-@include('admin.includes.mainfooter')
-<script src="https://cdn.ckeditor.com/ckeditor5/23.0.0/classic/ckeditor.js"></script>
-<script>	ClassicEditor		.create( document.querySelector( '#editor' ), {			// toolbar: [ 'heading', '|', 'bold', 'italic', 'link' ]            height: 500		} )		.then( editor => {			window.editor = editor;		} )		.catch( err => {			console.error( err.stack );		} );   </script>

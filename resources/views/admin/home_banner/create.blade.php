@@ -113,18 +113,18 @@
     <div class="drag-target"></div>   
 @include('admin.includes.footer')
 
-<script src="https://cdn.ckeditor.com/ckeditor5/23.0.0/classic/ckeditor.js"></script>
+<script src="{{ asset('backend/js/tinymce/tinymce.min.js') }}" referrerpolicy="origin"></script>
+
 <script>
-	ClassicEditor
-		.create( document.querySelector( '#editor' ), {
-			// toolbar: [ 'heading', '|', 'bold', 'italic', 'link' ]
-		} )
-		.then( editor => {
-			window.editor = editor;
-		} )
-		.catch( err => {
-			console.error( err.stack );
-		} );
+
+        tinymce.init({
+        selector: '#editor',
+        license_key: 'gpl',
+        base_url: '/backend/js/tinymce/',   // the working path
+        suffix: '.min',
+        plugins: 'link image lists table code',
+        toolbar: 'undo redo | bold italic | bullist numlist | link image | code'
+    }); 
 </script>
 <!--script src="{{ asset('app-assets/vendors/js/editors/quill/katex.min.js') }}"></script>
 <script src="{{ asset('app-assets/vendors/js/editors/quill/highlight.min.js') }}"></script>

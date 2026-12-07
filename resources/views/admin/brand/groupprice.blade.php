@@ -141,11 +141,9 @@
 																<select name="GroupId" class="form-control" required>              
 
 																	   <option value="0" selected="">Select</option>					
-																		@if(@groups)
 																			@foreach($groups as $group)
 																			<option value="{{ $group->Id }}" @if($editprice) @if($editprice->GroupId == $group->Id) selected @endif @endif>{{ $group->GroupTitle }}</option>
 																			@endforeach
-																		@endif	
 																	                
 
 																</select>
@@ -288,7 +286,7 @@ $('.dataex-html5-selectors').DataTable( {	dom: 'Bfrtip',	buttons: [			]});
 function chkdelete(id, brandid) {
 	var chk = confirm('Are you sure! you want to delete this brand group price?');
 	if(chk) {
-		adminPost("{{ url('/admin/brands/groupprice') }}/"+id+"/"+brandid+"/destroygroupprice");	
+		window.location = "{{ url('/admin/brands/groupprice') }}/"+id+"/"+brandid+"/destroygroupprice";	
 	}
 }
 

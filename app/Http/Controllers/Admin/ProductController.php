@@ -336,7 +336,7 @@ class ProductController extends Controller
         if ($prods) {
             $displayorder = $prods->Id + 1;
         }
-        return view('admin/product.create', compact('brands', 'categories', 'displayorder'));
+        return view('admin.product.create', compact('brands', 'categories', 'displayorder'));
     }
     public function store(Request $request)
     {
@@ -456,7 +456,7 @@ class ProductController extends Controller
         if (Session::has('priority')) {
             $adminrole = Session::get('priority');
         }
-        return view('admin/product.edit', compact('product', 'brands', 'categories', 'adminrole'));
+        return view('admin.product.edit', compact('product', 'brands', 'categories', 'adminrole'));
     }
     public function update(Request $request)
     {
@@ -584,7 +584,7 @@ class ProductController extends Controller
     public function quantity($id)
     {
         $product = Product::find($id);
-        return view('admin/product.quantity', compact('product'));
+        return view('admin.product.quantity', compact('product'));
     }
 
     public function updatequantity(Request $request)
@@ -606,7 +606,7 @@ class ProductController extends Controller
     {
         $product = Product::where('Id', '=', $id)->first();
         $galleries = ProductGallery::where('ProdId', '=', $id)->get();
-        return view('admin/product.gallery', compact('galleries', 'product'));
+        return view('admin.product.gallery', compact('galleries', 'product'));
     }
 
     public function addgallery(Request $request)
@@ -663,7 +663,7 @@ class ProductController extends Controller
         if (Session::has('priority')) {
             $adminrole = Session::get('priority');
         }
-        return view('admin/product.options', compact('prodoptions', 'product', 'editoption', 'id', 'adminrole'));
+        return view('admin.product.options', compact('prodoptions', 'product', 'editoption', 'id', 'adminrole'));
     }
 
     public function addoptions(Request $request)
@@ -700,7 +700,7 @@ class ProductController extends Controller
         if (Session::has('priority')) {
             $adminrole = Session::get('priority');
         }
-        return view('admin/product.options', compact('prodoptions', 'product', 'editoption', 'adminrole'));
+        return view('admin.product.options', compact('prodoptions', 'product', 'editoption', 'adminrole'));
     }
 
     public function updateoptions(Request $request)
@@ -899,7 +899,7 @@ class ProductController extends Controller
         $groupprices = ProductPrices::where('Prod', '=', $id)->get();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
         $editprice = [];
-        return view('admin/product.groupprice', compact('groupprices', 'product', 'editprice', 'groups'));
+        return view('admin.product.groupprice', compact('groupprices', 'product', 'editprice', 'groups'));
     }
 
     public function addgroupprice(Request $request)
@@ -919,7 +919,7 @@ class ProductController extends Controller
         $groups = CustomerGroup::where('Status', '=', '1')->get();
         $groupprices = ProductPrices::where('Prod', '=', $productid)->get();
         $editprice = ProductPrices::where('Prod', '=', $productid)->where('Id', '=', $id)->first();
-        return view('admin/product.groupprice', compact('product', 'groups', 'groupprices', 'editprice'));
+        return view('admin.product.groupprice', compact('product', 'groups', 'groupprices', 'editprice'));
     }
 
     public function updategroupprice(Request $request)

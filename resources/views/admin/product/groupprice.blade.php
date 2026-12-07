@@ -141,12 +141,9 @@
 																<select name="GroupId" class="form-control" required>              
 
 																	   <option value="0" selected="">Select</option>					
-																		@if(@groups)
 																			@foreach($groups as $group)
 																			<option value="{{ $group->Id }}" @if($editprice) @if($editprice->GroupId == $group->Id) selected @endif @endif>{{ $group->GroupTitle }}</option>
 																			@endforeach
-																		@endif	
-																	                
 
 																</select>
 
@@ -268,7 +265,7 @@
 function chkdelete(id, productid) {
 	var chk = confirm('Are you sure! you want to delete this product group price?');
 	if(chk) {
-		adminPost("{{ url('/admin/products/groupprice') }}/"+id+"/"+productid+"/destroygroupprice");	
+		window.location = "{{ url('/admin/products/groupprice') }}/"+id+"/"+productid+"/destroygroupprice";	
 	}
 }
 

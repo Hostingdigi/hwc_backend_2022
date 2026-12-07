@@ -136,9 +136,16 @@
     <div class="sidenav-overlay"></div>
     <div class="drag-target"></div>   
 @include('admin.includes.footer')
-<script src="https://cdn.ckeditor.com/4.22.0/standard/ckeditor.js"></script>
+<script src="{{ asset('backend/js/tinymce/tinymce.min.js') }}" referrerpolicy="origin"></script>
 <script>
-   CKEDITOR.replace( 'editor' );   
+   tinymce.init({
+    selector: '#editor',
+    license_key: 'gpl',
+    base_url: '/backend/js/tinymce/',   // the working path
+    suffix: '.min',
+    plugins: 'link image lists table code',
+    toolbar: 'undo redo | bold italic | bullist numlist | link image | code'
+});   
 
     $images = $('.imageOutput')
 
