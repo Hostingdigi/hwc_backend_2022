@@ -11,5 +11,10 @@ class PunchoutSession extends Model
 
     // "cxml" was missing, so Eloquent silently dropped it and punchout checkout
     // (which parses the stored setup request) could not work.
-    protected $fillable = ['buyer_cookie', 'payload_id', 'deployment', 'browser_form_post_url', 'supplier_setup_url', 'cxml'];
+    protected $fillable = ['punchout_client_id', 'buyer_cookie', 'payload_id', 'deployment', 'browser_form_post_url', 'supplier_setup_url', 'cxml'];
+
+    public function client()
+    {
+        return $this->belongsTo(PunchoutClient::class, 'punchout_client_id');
+    }
 }

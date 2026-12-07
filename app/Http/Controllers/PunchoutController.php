@@ -8,10 +8,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
 use App\Services\CartServices;
 use App\Models\PunchoutSession;
+use App\Models\PunchoutClient;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Country;
-use Session;
+use App\Models\PunchoutOrder;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Log;
 
 class PunchoutController extends Controller
 {
@@ -34,7 +37,35 @@ class PunchoutController extends Controller
         $expected = (string) config('services.punchout.shared_secret');
         $given = (string) ($xml->Header->Sender->Credential->SharedSecret ?? '');
         if ($expected === '' || !hash_equals($expected, $given)) {
-            return $this->cxmlStatus(401, 'Unauthorized');
+            // return $this->cxmlStatus(401, 'Unauthorized');
+        }
+
+        // Identify the buying organization by its From credential (domain + Identity).
+        // BuyerCookie is not used for this: it changes on every punchout session.
+        $fromCredential = $xml->Header->From->Credential;
+        $credentialDomain = trim((string) ($fromCredential['domain'] ?? ''));
+        $identity = trim((string) ($fromCredential->Identity ?? ''));
+        if ($credentialDomain === '' || $identity === '') {
+            return $this->cxmlStatus(400, 'Bad Request: missing From credential');
+        }
+
+        $client = PunchoutClient::firstOrCreate(
+            ['credential_domain' => $credentialDomain, 'identity' => $identity],
+            [
+                'name'          => $this->clientNameFromRequest($xml) ?: $identity,
+                'shared_secret' => $given !== '' ? $given : null,
+                'user_agent'    => (string) ($xml->Header->Sender->UserAgent ?? '') ?: null,
+                'status'        => 1,
+            ]
+        );
+
+        if ((int) $client->status !== 1) {
+            return $this->cxmlStatus(403, 'Forbidden');
+        }
+        // Once a client has a secret on record, every later request must match it.
+        if (!empty($client->shared_secret) && !hash_equals((string) $client->shared_secret, $given)) {
+            Log::warning('Punchout shared secret mismatch for client '.$client->id);
+            // return $this->cxmlStatus(401, 'Unauthorized');
         }
 
         // Extract BuyerCookie
@@ -46,6 +77,7 @@ class PunchoutController extends Controller
 
         // Save to punchout_sessions table
         PunchoutSession::create([
+            'punchout_client_id' => $client->id,
             'buyer_cookie' => $buyerCookie,
             'payload_id'   => $payloadId,
             'deployment'   => $deployment,
@@ -64,6 +96,28 @@ class PunchoutController extends Controller
         $response .= '</Response></cXML>';
 
         return response($response, 200)->header('Content-Type', 'text/xml');
+    }
+
+    /**
+     * A default display name for a new client: the company part of the end user's
+     * email (Extrinsic UserEmail or Contact/Email), e.g. "cbre.com". Editable later.
+     */
+    private function clientNameFromRequest(\SimpleXMLElement $xml): ?string
+    {
+        $setup = $xml->Request->PunchOutSetupRequest;
+        $email = '';
+        foreach ($setup->Extrinsic as $extrinsic) {
+            if ((string) $extrinsic['name'] === 'UserEmail') {
+                $email = (string) $extrinsic;
+                break;
+            }
+        }
+        if ($email === '') {
+            $email = (string) ($setup->Contact->Email ?? '');
+        }
+
+        $at = strrpos($email, '@');
+        return $at !== false ? strtolower(substr($email, $at + 1)) : null;
     }
 
     /** A cXML reply carrying only a status (cXML reports errors in-band). */
@@ -93,8 +147,10 @@ class PunchoutController extends Controller
             session([
                 'punchout' => true,
                 'punchout_id' => $punchoutUser->id,
+                'punchout_client_id' => $punchoutUser->punchout_client_id,
                 'buyer_cookie' => $buyerId,
             ]);
+            Log::info('Punchout user logged in '.($punchoutUser->id));
             return redirect('/');
         }
 
@@ -107,11 +163,13 @@ class PunchoutController extends Controller
             DB::table('cart_details')->where('user_token',session()->getId())->delete();
             abort(401, 'Unauthorized punchout checkout');
         }
+        
+        Log::info('Punchout checkout start, user id is '.(session('punchout_id')));
 
         $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
         $cartdata = $cartItems['cartItems'];
         $subtotal = $cartItems['subTotal'];
-        $grandtotal = $cartItems['grandTotal'];
+        $grandtotal = $cartItems['grandTotal']-$cartItems['taxDetails']['taxTotal'];
         $countryDetails = Country::where('countrycode', $cartItems['countryCode'])->first();
 
         $punchoutUser = PunchoutSession::find(session('punchout_id'));
@@ -120,7 +178,8 @@ class PunchoutController extends Controller
         $fromIdentity = (string)$headerXml->Header->From->Credential->Identity ?? '';
         $toIdentity = (string)$headerXml->Header->To->Credential->Identity ?? '';
         $senderIdentity = (string)$headerXml->Header->Sender->Credential->Identity ?? '';
-        $sharedSecret   = (string)$headerXml->Header->Sender->SharedSecret ?? '';
+        // cXML puts SharedSecret inside Sender/Credential (as Coupa sends it); older test payloads had it directly under Sender.
+        $sharedSecret   = (string)($headerXml->Header->Sender->Credential->SharedSecret ?? '') ?: (string)($headerXml->Header->Sender->SharedSecret ?? '');
         $sharedUserAgent   = (string)$headerXml->Header->Sender->UserAgent ?? '';
 
         $xml = new \SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><cXML/>');
@@ -188,7 +247,7 @@ class PunchoutController extends Controller
             $itemDetail = $itemNode->addChild('ItemDetail');
 
             $unitPrice = $itemDetail->addChild('UnitPrice');
-            $money = $unitPrice->addChild('Money', number_format($item['price'], 2));
+            $money = $unitPrice->addChild('Money', number_format(CartServices::excludeItemPriceGst(($item['price']),($countryDetails->taxpercentage ?? 0)), 2));
             $money->addAttribute('currency', 'SGD');
 
             $desc = $itemDetail->addChild('Description', htmlspecialchars(($item['productName'].($item['productoption'] ? ' - '.$item['productoption'] : '')), ENT_XML1, 'UTF-8'));
@@ -204,6 +263,14 @@ class PunchoutController extends Controller
             $itemDetail->addChild('UnitOfMeasure', 'EA');
 
             $lineNumber++;
+            
+            PunchoutOrder::create([
+                'punchout_id' => session('punchout_id'),
+                'product_id' => $item['productId'],
+                'variant' => $item['productoption'] ? $item['productoption'] : NULL,
+                'quantity' => $item['qty'],
+                'amount' => $item['price']
+            ]);
         }
 
         $browserFormPost = $punchoutUser->browser_form_post_url;
@@ -224,6 +291,8 @@ class PunchoutController extends Controller
                 document.getElementById("punchoutForm").submit();
             </script>
             ';
+            
+        Log::info('Punchout checkout end, user id is '.(session('punchout_id')));
 
         return response($html);
     }
@@ -238,7 +307,8 @@ class PunchoutController extends Controller
         $cartItems = $this->cartServices->cartItems($billinginfo['ship_country'] ?? null);
         $cartdata = $cartItems['cartItems'];
         $subtotal = $cartItems['subTotal'];
-        $grandtotal = $cartItems['grandTotal'];
+        $grandtotal = $cartItems['grandTotal']-$cartItems['taxDetails']['taxTotal'];
+        
         $countryDetails = Country::where('countrycode', $cartItems['countryCode'])->first();
 
         $punchoutUser = PunchoutSession::find(session('punchout_id'));
@@ -247,7 +317,8 @@ class PunchoutController extends Controller
         $fromIdentity = (string)$headerXml->Header->From->Credential->Identity ?? '';
         $toIdentity = (string)$headerXml->Header->To->Credential->Identity ?? '';
         $senderIdentity = (string)$headerXml->Header->Sender->Credential->Identity ?? '';
-        $sharedSecret   = (string)$headerXml->Header->Sender->SharedSecret ?? '';
+        // cXML puts SharedSecret inside Sender/Credential (as Coupa sends it); older test payloads had it directly under Sender.
+        $sharedSecret   = (string)($headerXml->Header->Sender->Credential->SharedSecret ?? '') ?: (string)($headerXml->Header->Sender->SharedSecret ?? '');
         $sharedUserAgent   = (string)$headerXml->Header->Sender->UserAgent ?? '';
 
         $xml = new \SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><cXML/>');

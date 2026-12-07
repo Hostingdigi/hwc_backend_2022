@@ -404,4 +404,9 @@ class CartServices
 
         return $shipamt;
     }
+
+    public static function excludeItemPriceGst($itemPrice, $gstPercent)
+    {
+        return round(($itemPrice - (($itemPrice * $gstPercent) / (100 + $gstPercent))), 2);
+    }
 }
