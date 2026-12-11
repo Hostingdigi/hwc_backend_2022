@@ -87,9 +87,19 @@ class SiteLayout
 
         $objects = fn (array $rows) => collect($rows)->map(fn ($row) => (object) $row);
 
+        // The cache is shared by all visitors, so brands hidden from the current
+        // punchout client are removed here, after reading it.
+        $brands = $header['brands'];
+        $hiddenBrandIds = Brand::listHiddenForPunchoutIds();
+        if ($hiddenBrandIds) {
+            $hiddenKeys = Brand::whereIn('BrandId', $hiddenBrandIds)
+                ->selectRaw('LOWER(UniqueKey) as UniqueKey')->pluck('UniqueKey')->all();
+            $brands = array_values(array_filter($brands, fn ($row) => !in_array($row['UniqueKey'] ?? null, $hiddenKeys, true)));
+        }
+
         return array_merge($header, [
             'main_menus' => $objects($header['main_menus']),
-            'brands' => $objects($header['brands']),
+            'brands' => $objects($brands),
             'social_media' => $objects($header['social_media']),
         ]);
     }

@@ -1,7 +1,7 @@
 # Cutover runbook: Laravel 13 app and mobile API v2
 
 This runbook moves the shop from the old Laravel 8 app to this one on shared
-cPanel hosting, then retires the original mobile API. There are four stages.
+cPanel hosting. There are three stages.
 Each stage can be undone until the next one starts.
 
 | Stage | What happens | Undo |
@@ -9,13 +9,11 @@ Each stage can be undone until the next one starts.
 | A. Staging | This app runs on a staging subdomain against a scrubbed copy of production | Delete the subdomain |
 | B. App release | The mobile app built on `/api/v2` ships to the stores | Old app versions keep working |
 | C. Production switch | The domain points at this app | Point it back (see [Rollback](#rollback)) |
-| D. Retire v1 | The original `/api/...` endpoints answer 410 | `LEGACY_MOBILE_API=on` |
 
-Three commands support the cutover:
+Two commands support the cutover:
 
 - `php artisan app:preflight` checks one server: PHP, `.env`, database, migrations, cron, gateway modes and keys, and the queue. It exits non-zero when a check fails.
 - `php artisan app:scrub-staging` makes a production copy safe. It puts every gateway in test mode, replaces customer emails with `@example.invalid` addresses, and clears tokens and queued jobs. It refuses to run when `APP_ENV=production`.
-- `php artisan api:legacy-usage` shows daily calls to the old mobile API.
 
 ---
 
@@ -72,7 +70,7 @@ Three commands support the cutover:
 ## B. Mobile app release on v2
 
 1. The app team builds against `docs/api-v2.md` and tests against staging.
-2. Release the new version to both stores. **Don't force the update yet.** Old versions keep working on the original endpoints, which now send `Deprecation` headers and are counted.
+2. Release the new version to both stores. **Don't force the update yet.** Old versions keep working on the original endpoints.
 3. Add the new version to the `mobileversions` table, so `GET /api/v2/app/version` reports it.
 
 ## C. Production switch
@@ -102,16 +100,6 @@ Pick a quiet hour, and keep the old app's folder untouched for rollback.
 2. Point the cron line back at the old folder, and run `php artisan up` there.
 3. Leave the database as it is. Orders taken by the new app stay valid. New-app items that the old app ignores: password-reset links (they stop working), v2 app sign-ins (the v2 app stops working until you switch forward again), and jobs left in the `jobs` table. The old app has no queue worker, so either clear the `jobs` table or switch forward again soon, because those emails won't be sent.
 
-## D. Retire the original mobile API
+## The original mobile API
 
-The original endpoints (`/api/customerlogin`, `/api/createorder`, and so on, plus their copies at the site root) live in the `legacy.mobile` route group.
-
-1. **Watch usage** with `php artisan api:legacy-usage --days=30`. Calls fall as customers update.
-2. **Announce a date.** Set `LEGACY_MOBILE_API_SUNSET=YYYY-MM-DD` and run `php artisan config:cache`. Old-app responses then carry a `Sunset` header.
-3. **Prompt the stragglers.** Add a newer version to `mobileversions`, so old apps that check `mobileversions` prompt for the update.
-4. **Switch off.** When usage is down to a trickle (for example, a few customers a day for two weeks), set `LEGACY_MOBILE_API=off` and run `php artisan config:cache`. The old endpoints then answer `410` with `{"response":"failed","message":"This version of the app is no longer supported..."}`. These keep working:
-   - `mobileversions`, so old apps can still prompt for the update
-   - the key-protected sync partner endpoints
-   - the PayPal button endpoints used by the web checkout
-5. **Undo** if needed by setting `LEGACY_MOBILE_API=on` and running `config:cache`.
-6. **Remove the code** after a few weeks with no complaints: the `legacy.mobile` route groups in `routes/api.php` and `routes/web.php`, `CustomerMobileController`, `CartMobileController`, `CommonMobileController`, `ProductMobileController`, their CSRF exceptions in `bootstrap/app.php`, and their tests.
+The original endpoints (`/api/customerlogin`, `/api/createorder`, and so on, plus their copies at the site root) stay up at the same paths. They are being optimised in place rather than retired, so the old app keeps working after the switch.

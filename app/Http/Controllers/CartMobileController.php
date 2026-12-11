@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cart;
+use App\Models\CartDetail;
 use App\Models\Country;
 use App\Models\Couponcode;
 use App\Models\CouponCodeUsage;
@@ -18,14 +19,14 @@ use App\Models\ProductOptions;
 use App\Models\Settings;
 use App\Models\ShippingMethods;
 use App\Services\CartServices;
-use DB;
+use Illuminate\Support\Facades\DB;
 use App\Services\MobileCheckoutQuote;
 use App\Services\OrderLines;
 use App\Services\PaymentVerifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
-use Mail;
-use Session;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Session;
 use Stripe;
 use App\Models\CategoryShippingCharge;
 use App\Models\Category;
@@ -61,189 +62,135 @@ class CartMobileController extends Controller
     ];
 
     /**
-     * Show the application dashboard.
+     * The cart lines the original app endpoints list, from cart_details. Lines
+     * whose product is out of stock are left out.
      *
-     * @return \Illuminate\Contracts\Support\Renderable
+     * The responses are pinned by tests/Feature/Mobile/MobileCartTest.php,
+     * including two KNOWN BUGs kept until each is fixed together with its test:
+     *  - a line without an option shows the title and price of the option line
+     *    before it ($optionPrice / $optionTitle carry over between lines);
+     *  - a product deleted while in the cart makes the endpoint fail (500).
+     *
+     * $zeroOptionId: cart/list sends 0 for "no option", the others send the
+     * stored value (0 or null). $rows: how many cart_details rows were read.
      */
-    public function cartLists(Request $request)
+    private function legacyCartLines($customerId, bool $zeroOptionId = false, ?int &$rows = null): array
     {
-        $data = [];
-        $subtotal = $grandtotal = $cartcount = 0;
-        $sesid = $request->customerid;
+        $cartRows = DB::table('cart_details')->where('user_id', $customerId)->get();
+        $rows = count($cartRows);
 
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
+        $price = new Price();
+        $lines = [];
+        $optionPrice = 0;
+        $optionTitle = '';
 
-        $cart = $cartdata = [];
-        $optionprice = 0;
-        $prodoption = '';
-
-        if (count($cartdetails) > 0) {
-            foreach ($cartdetails as $orderdetail) {
-
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $optionid = !empty($orderdetail->prod_option_id) ? $orderdetail->prod_option_id : 0;
-
-                    $price = new \App\Models\Price();
-                    $productprice = $price->getDiscountPrice($productid);
-                    if ($optionid > 0) {
-
-                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                        if ($options) {
-                            $optionprice = $options->Price;
-                            $optionprice = $price->getOptionPrice($productid, $optionid);
-                            $prodoption = $options->Title;
-                        }
-                    }
-
-                    $productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-                    $cart['image'] = ($product->MobileImage != '') ? url('/uploads/product') . '/' . $product->MobileImage : (($product->Image != '') ? url('/uploads/product') . '/' . $product->Image : url('/images/noimage.png'));
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    $cartdata[$sesid][] = $cart;
-                }
+        foreach ($cartRows as $row) {
+            $product = Product::where('Id', $row->prod_id)->first();
+            if (!($product->Quantity > 0)) {
+                continue;
             }
-            Session::put('cartdata', $cartdata);
+
+            $optionId = $zeroOptionId ? (!empty($row->prod_option_id) ? $row->prod_option_id : 0) : $row->prod_option_id;
+            if ($optionId > 0 && ($option = ProductOptions::where('Id', $optionId)->first())) {
+                $optionPrice = $price->getOptionPrice($row->prod_id, $optionId);
+                $optionTitle = $option->Title;
+            }
+
+            $unitPrice = $price->getDiscountPrice($row->prod_id) + $optionPrice;
+
+            $lines[] = [
+                'productId' => $row->prod_id,
+                'productName' => $product->EnName,
+                'qty' => $row->prod_quantity,
+                'price' => $unitPrice,
+                'total' => $row->prod_quantity * $unitPrice,
+                'image' => $this->legacyCartImage($product),
+                'productoption' => $optionTitle,
+                'option_id' => $optionId,
+                'weight' => $product->Weight,
+                'productWeight' => $product->Weight,
+                'productcode' => $product->Code,
+                'color' => $product->Color,
+                'size' => $product->Size,
+                'shippingbox' => $product->ShippingBox,
+            ];
         }
 
-        $cart = new \App\Models\Cart();
+        return $lines;
+    }
+
+    private function legacyCartImage(Product $product): string
+    {
+        if ($product->MobileImage != '') {
+            return url('/uploads/product') . '/' . $product->MobileImage;
+        }
+
+        return $product->Image != '' ? url('/uploads/product') . '/' . $product->Image : url('/images/noimage.png');
+    }
+
+    /**
+     * The listing keyed by customer id, as shoppingcart, updateshoppingcart and
+     * removeshoppingcartitem send it: [] when every line is out of stock.
+     */
+    private function legacyCartByCustomer($customerId, array $lines, int $rows): array
+    {
+        if ($rows === 0) {
+            return [$customerId => []];
+        }
+
+        return $lines ? [$customerId => $lines] : [];
+    }
+
+    public function cartLists(Request $request)
+    {
+        $sesid = $request->customerid;
+        $rows = 0;
+        $lines = $this->legacyCartLines($sesid, true, $rows);
+        if ($rows > 0) {
+            Session::put('cartdata', $lines ? [$sesid => $lines] : []);
+        }
+
+        $cart = new Cart();
         $country = $request->has('country_code') && !empty($request->country_code) ? trim($request->country_code) : '';
         $country = empty($country) ? 'SG' : $country;
-        $subtotal = $cart->getCartSubTotal($sesid);
-        $subtotal = (float) str_replace(',', '', $subtotal);
-        //Exclude default tax amount
+        $subtotal = (float) str_replace(',', '', $cart->getCartSubTotal($sesid));
+
+        // Prices include the country's tax: show the subtotal without it
         $countryDetails = Country::where('countrycode', $country)->first();
         $taxAmount = round((($subtotal * $countryDetails->taxpercentage) / (100 + $countryDetails->taxpercentage)), 2);
         $subtotal = round($subtotal - $taxAmount, 2);
 
-        $gst = $cart->getGST($subtotal, $country);
         $taxDetails = $this->cartServices->getTax($subtotal, $country);
-        $gstText = $taxDetails['taxLabel'];
         $gst = $taxDetails['taxTotal'];
-
-        /*if (!empty($country)) {
-        $taxes = $cart->getGST($subtotal, $country);
-        if ($country != '') {
-        $taxvals = @explode("|", $taxes);
-        $gstText = $taxvals[0];
-        $gst = $taxvals[1];
-        } else {
-        $gst = $taxes;
-        }
-        }*/
         $grandtotal = $cart->getGrandTotal($subtotal, $gst);
 
-        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'gstText' => $gstText,
-            'subtotal_text' => 'w/o ' . $taxDetails['taxLabelOnly'], 'subtotal' => number_format($subtotal, 2), 'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => isset($cartdata[$sesid]) ? count($cartdata[$sesid]) : 0, 'cartdetails' => $cartdata[$sesid] ?? []]);
+        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'gstText' => $taxDetails['taxLabel'],
+            'subtotal_text' => 'w/o ' . $taxDetails['taxLabelOnly'], 'subtotal' => number_format($subtotal, 2), 'gst' => $gst,
+            'grandtotal' => $grandtotal, 'cartcount' => count($lines), 'cartdetails' => $lines]);
     }
 
     public function shoppingcart(Request $request)
     {
-        $data = [];
-        $cartdata = [];
-        $subtotal = $grandtotal = $cartcount = 0;
         $sesid = $request->customerid;
-
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $optionprice = 0;
-        $prodoption = '';
-
-        if (count($cartdetails) > 0) {
-            foreach ($cartdetails as $orderdetail) {
-                //echo $orderdetail->user_id;
-
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    //$cart = array();
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $optionid = $orderdetail->prod_option_id;
-
-                    $price = new \App\Models\Price();
-                    $productprice = $price->getDiscountPrice($productid);
-                    if ($optionid > 0) {
-
-                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                        $optionprice = $options->Price;
-                        $optionprice = $price->getOptionPrice($productid, $optionid);
-                        $prodoption = $options->Title;
-                    }
-
-                    $productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-                    //$cart['image'] = $product->Image;
-
-                    if ($product->MobileImage != '') {
-                        $cart['image'] = url('/uploads/product') . '/' . $product->MobileImage;
-                    } else {
-                        if ($product->Image != '') {
-                            $cart['image'] = url('/uploads/product') . '/' . $product->Image;
-                        } else {
-                            $cart['image'] = url('/images/noimage.png');
-                        }
-                    }
-
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    //$cartdata[$sesid][$cartcount] = $cart;
-                    $cartdata[$sesid][] = $cart;
-                    //$cartdata[] = $cart;
-                    ++$cartcount;
-                }
-            }
+        $rows = 0;
+        $lines = $this->legacyCartLines($sesid, false, $rows);
+        $cartdata = $this->legacyCartByCustomer($sesid, $lines, $rows);
+        if ($rows > 0) {
             Session::put('cartdata', $cartdata);
-        } else {
-            $cartdata[$sesid] = [];
-            $cartcount = 0;
         }
 
-        $cart = new \App\Models\Cart();
+        $cart = new Cart();
         $subtotal = $cart->getCartSubTotal($sesid);
+        // KNOWN BUG (pinned): adds 7% GST on top of tax-inclusive prices
         $gst = $cart->getGST($subtotal);
         $grandtotal = $cart->getGrandTotal($subtotal, $gst);
 
-        $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata, 'subtotal' => $subtotal, 'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => $cartcount]);
-        return $data;
-    }
+        // KNOWN BUG (pinned): cartcount is one more than the number of lines
+        $cartcount = $rows > 0 ? count($lines) + 1 : 0;
 
+        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata,
+            'subtotal' => $subtotal, 'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => $cartcount]);
+    }
     public function addItem(Request $request)
     {
 
@@ -265,22 +212,20 @@ class CartMobileController extends Controller
                 'productName' => $product->EnName,
                 'price' => 0,
                 'total' => 0,
-                'image' => $product->Image,
+                'image' => $product->Image ? url('/uploads/product') . '/' . $product->Image : url('/images/noimage.png'),
                 'option' => $prodoption,
                 'option_id' => $optionid,
                 'qty' => $qty,
                 'weight' => $product->Weight,
                 'productWeight' => $product->Weight,
-                'price' => 0,
-                'total' => 0,
                 'code' => $product->Code,
                 'color' => $product->Color,
                 'size' => $product->Size,
                 'shippingbox' => $product->ShippingBox,
-                'image' => $product->Image ? url('/uploads/product') . '/' . $product->Image : url('/images/noimage.png'),
             ];
 
-            $cartProducts = DB::table('cart_details')->where([['user_id', '=', $sesid], ['prod_id', '=', $productid], ['prod_option_id', '=', $optionid]])->first();
+            // forOption: a line the web added without an option has NULL, not 0.
+            $cartProducts = CartDetail::where([['user_id', '=', $sesid], ['prod_id', '=', $productid]])->forOption($optionid)->orderBy('detail_id')->first();
 
             if ($cartProducts) { //Already product is available
 
@@ -296,7 +241,8 @@ class CartMobileController extends Controller
                 $cartdata['price'] = $ses_productprice;
                 $cartdata['total'] = $qty * $ses_productprice;
 
-                DB::table('cart_details')->where([['user_id', '=', $sesid], ['prod_id', '=', $productid]])->update(['prod_quantity' => $qty, 'prod_unit_price' => $ses_productprice]);
+                // Only this line: the product's other options keep their own quantity and price.
+                DB::table('cart_details')->where('detail_id', $cartProducts->detail_id)->update(['prod_quantity' => $qty, 'prod_unit_price' => $ses_productprice]);
 
             } else { //New product
 
@@ -336,95 +282,53 @@ class CartMobileController extends Controller
 
         $cart = $cartdata = [];
         $cartcount = 0;
-        $exist = 0;
         $optionprice = 0;
         $prodoption = '';
         $sesid = $request->customerid;
         $product = Product::where('Id', '=', $productid)->first();
         if ($product) {
-            if (Session::has('cartdata')) {
-                $cartdata = Session::get('cartdata');
-                //$cartcount = count($cartdata[$sesid]) + 1;
-                if (!empty($cartdata)) {
-                    foreach ($cartdata as $key => $val) {
-                        if (is_array($val)) {
-                            foreach ($val as $datakey => $dataval) {
-                                if ($dataval['productId'] == $productid) {
-                                    if ($optionid > 0) {
-                                        if ($optionid == $dataval['option_id']) {
-                                            $exist = 1;
-                                            if ($qty >= $cartdata[$key][$datakey]['qty']) {
-                                                $cartdata[$key][$datakey]['total'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['price'];
-                                                $cartdata[$key][$datakey]['qty'] = $cartdata[$key][$datakey]['qty'] + $qty;
-                                                $cartdata[$key][$datakey]['weight'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['weight'];
-                                            } else {
-                                                $cartdata[$key][$datakey]['total'] = $qty * $cartdata[$key][$datakey]['price'];
-                                                $cartdata[$key][$datakey]['qty'] = $qty;
-                                                $cartdata[$key][$datakey]['weight'] = $qty * $product->Weight;
-                                            }
-                                        }
-                                    } else {
-                                        $exist = 1;
-                                        if ($qty >= $cartdata[$key][$datakey]['qty']) {
-                                            $cartdata[$key][$datakey]['total'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['price'];
-                                            $cartdata[$key][$datakey]['qty'] = $cartdata[$key][$datakey]['qty'] + $qty;
-                                            $cartdata[$key][$datakey]['weight'] = ($cartdata[$key][$datakey]['qty'] + $qty) * $cartdata[$key][$datakey]['weight'];
-                                        } else {
-                                            $cartdata[$key][$datakey]['total'] = $qty * $cartdata[$key][$datakey]['price'];
-                                            $cartdata[$key][$datakey]['qty'] = $qty;
-                                            $cartdata[$key][$datakey]['weight'] = $qty * $product->Weight;
-                                        }
-                                    }
+            $price = new \App\Models\Price();
+            $ses_productprice = $price->getDiscountPrice($productid);
 
-                                    DB::table('cart_details')->where('user_id', '=', $sesid)->where('row_key', '=', $datakey)->where('prod_id', '=', $productid)->update(array('prod_quantity' => $qty));
-                                }
-                            }
-                        }
-                    }
-                }
+            if ($optionid > 0) {
+                $options = ProductOptions::where('Id', '=', $optionid)->first();
+                $optionprice = $price->getOptionPrice($productid, $optionid);
+                $prodoption = $options->Title;
             }
-            if ($exist == 0) {
-                $ses_productid = $productid;
-                $ses_productname = $product->EnName;
-                $ses_qty = $qty;
 
-                $price = new \App\Models\Price();
-                //$ses_productprice = $price->getPrice($productid);
-                $ses_productprice = $price->getDiscountPrice($productid);
+            $ses_productprice = $ses_productprice + $optionprice;
 
-                if ($optionid > 0) {
-                    $options = ProductOptions::where('Id', '=', $optionid)->first();
-                    //$oprice = new \App\Models\Price();
-                    $optionprice = $options->Price;
-                    $optionprice = $price->getOptionPrice($productid, $optionid);
+            // The product + option already in the cart (from the app or the web, which stores
+            // "no option" as NULL instead of 0): add to that line instead of starting a second one.
+            // (This used to look in the session, which the API never has, so it always added a line.)
+            $existing = CartDetail::where([['user_id', '=', $sesid], ['prod_id', '=', $productid]])->forOption($optionid)->orderBy('detail_id')->first();
+            $ses_qty = $existing ? $existing->prod_quantity + $qty : $qty;
 
-                    $prodoption = $options->Title;
-                }
+            $cart['productId'] = $productid;
+            $cart['productName'] = $product->EnName;
+            $cart['qty'] = $ses_qty;
+            $cart['price'] = $ses_productprice;
+            $cart['total'] = $ses_qty * $ses_productprice;
+            $cart['image'] = $product->Image;
+            $cart['option'] = $prodoption;
+            $cart['option_id'] = $optionid;
+            $cart['weight'] = $product->Weight;
+            $cart['productWeight'] = $product->Weight;
+            $cart['code'] = $product->Code;
+            $cart['color'] = $product->Color;
+            $cart['size'] = $product->Size;
+            $cart['shippingbox'] = $product->ShippingBox;
+            if ($product->Image) {
+                $cart['image'] = url('/uploads/product') . '/' . $product->Image;
+            } else {
+                $cart['image'] = url('/images/noimage.png');
+            }
+            $cartdata[$sesid][] = $cart;
 
-                $ses_productprice = $ses_productprice + $optionprice;
-                $ses_total = $qty * $ses_productprice;
-                $cart['productId'] = $ses_productid;
-                $cart['productName'] = $ses_productname;
-                $cart['qty'] = $ses_qty;
-                $cart['price'] = $ses_productprice;
-                $cart['total'] = $ses_total;
-                $cart['image'] = $product->Image;
-                $cart['option'] = $prodoption;
-                $cart['option_id'] = $optionid;
-                $cart['weight'] = $product->Weight;
-                $cart['productWeight'] = $product->Weight;
-                $cart['code'] = $product->Code;
-                $cart['color'] = $product->Color;
-                $cart['size'] = $product->Size;
-                $cart['shippingbox'] = $product->ShippingBox;
-                if ($product->Image) {
-                    $cart['image'] = url('/uploads/product') . '/' . $product->Image;
-                } else {
-                    $cart['image'] = url('/images/noimage.png');
-                }
-                $cartdata[$sesid][] = $cart;
-
-                DB::table('cart_details')->insert(array('user_id' => $sesid, 'prod_id' => $productid, 'prod_name' => $ses_productname, 'prod_option' => $prodoption, 'prod_quantity' => $ses_qty, 'prod_unit_price' => $ses_productprice, 'prod_code' => $product->Code, 'Weight' => $product->Weight, 'row_key' => $cartcount, 'prod_option_id' => $optionid));
+            if ($existing) {
+                DB::table('cart_details')->where('detail_id', $existing->detail_id)->update(['prod_quantity' => $ses_qty, 'prod_unit_price' => $ses_productprice]);
+            } else {
+                DB::table('cart_details')->insert(array('user_id' => $sesid, 'prod_id' => $productid, 'prod_name' => $product->EnName, 'prod_option' => $prodoption, 'prod_quantity' => $ses_qty, 'prod_unit_price' => $ses_productprice, 'prod_code' => $product->Code, 'Weight' => $product->Weight, 'row_key' => $cartcount, 'prod_option_id' => $optionid));
             }
             Session::put('cartdata', $cartdata);
         }
@@ -434,503 +338,123 @@ class CartMobileController extends Controller
 
     public function removeshoppingcartitem(Request $request)
     {
-        $data = [];
         $sesid = $request->customerid;
-        $productid = $request->productid;
-        $cartdata = Session::get('cartdata');
-        if (!empty($cartdata[$sesid])) {
-            foreach ($cartdata as $key => $val) {
-                if (is_array($val)) {
-                    foreach ($val as $datakey => $dataval) {
-                        if ($dataval['productId'] == $productid) {
-                            unset($cartdata[$key][$datakey]);
-                        }
-                    }
-                }
-            }
-        }
+        // With optionid (0 = the line without option), only that line goes. Without it the app
+        // does not say which line, so every line of the product goes (the original behaviour).
+        CartDetail::where([['user_id', '=', $sesid], ['prod_id', '=', $request->productid]])
+            ->when($request->has('optionid'), fn ($q) => $q->forOption($request->optionid))
+            ->delete();
 
-        $whereCondtion = [
-            ['user_id', '=', $sesid], ['prod_id', '=', $productid],
-        ];
-
-        DB::table('cart_details')->where($whereCondtion)->delete();
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $optionprice = 0;
-        $prodoption = '';
-        if (count($cartdetails) > 0) {
-            foreach ($cartdetails as $orderdetail) {
-                //echo $orderdetail->user_id;
-
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    //$cart = array();
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $optionid = $orderdetail->prod_option_id;
-
-                    $price = new \App\Models\Price();
-                    $productprice = $price->getDiscountPrice($productid);
-                    if ($optionid > 0) {
-                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                        $optionprice = $options->Price;
-                        $optionprice = $price->getOptionPrice($productid, $optionid);
-                        $prodoption = $options->Title;
-                    }
-
-                    $productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-                    //$cart['image'] = $product->Image;
-                    if ($product->MobileImage != '') {
-                        $cart['image'] = url('/uploads/product') . '/' . $product->MobileImage;
-                    } else {
-                        if ($product->Image != '') {
-                            $cart['image'] = url('/uploads/product') . '/' . $product->Image;
-                        } else {
-                            $cart['image'] = url('/images/noimage.png');
-                        }
-                    }
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    //$cartdata[$sesid][$cartcount] = $cart;
-                    $cartdata[$sesid][] = $cart;
-                    //$cartdata[] = $cart;
-                    ++$cartcount;
-                }
-            }
-            Session::put('cartdata', $cartdata);
-        } else {
-            $cartdata[$sesid] = [];
-            $cartcount = 0;
-        }
-        if (!empty($cartdata[$sesid])) {
-            $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata]);
-        } else {
+        $lines = $this->legacyCartLines($sesid);
+        if (!$lines) {
             Session::forget('cartdata');
-            $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => '']);
+
+            return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => '']);
         }
-        return $data;
+
+        Session::put('cartdata', [$sesid => $lines]);
+
+        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => [$sesid => $lines]]);
     }
 
     public function updateItem(Request $request)
     {
-        $data = [];
-        $qtyfield = $itemqty = '';
         $sesid = $request->customerid;
         $productid = $request->products;
         $qty = !empty($request->quantities) ? $request->quantities : 1;
         $optionid = !empty($request->optionid) ? $request->optionid : 0;
-
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $optionprice = 0;
-        $prodoption = '';
         $message = 'Shopping Cart';
 
-        $cartProducts = DB::table('cart_details')->where([['user_id', '=', $sesid], ['prod_id', '=', $productid], ['prod_option_id', '=', $optionid]])->first();
+        $line = CartDetail::where([['user_id', '=', $sesid], ['prod_id', '=', $productid]])->forOption($optionid)->orderBy('detail_id')->first();
 
-        if (empty($cartProducts)) {
-            $cartProducts = DB::table('cart_details')->where([['user_id', '=', $sesid], ['prod_id', '=', $productid], ['prod_option_id', '=', null]])->first();
-        }
-
-        if ($cartProducts) {
-
-            $price = new \App\Models\Price();
-            $ses_productprice = $price->getDiscountPrice($productid);
-
-            $optionprice = ($optionid > 0) ? $price->getOptionPrice($productid, $optionid) : 0;
-            $ses_productprice = $ses_productprice + $optionprice;
-
-            DB::table('cart_details')->where('detail_id', $cartProducts->detail_id)->update(['prod_quantity' => $qty, 'prod_unit_price' => $ses_productprice]);
+        if ($line) {
+            $price = new Price();
+            $unitPrice = $price->getDiscountPrice($productid) + (($optionid > 0) ? $price->getOptionPrice($productid, $optionid) : 0);
+            DB::table('cart_details')->where('detail_id', $line->detail_id)->update(['prod_quantity' => $qty, 'prod_unit_price' => $unitPrice]);
         } else {
             $message = 'Product is not found';
         }
 
-        //List
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-        $cart = $cartdata = [];
-        $cartcount = 0;
-        $optionprice = 0;
-        $prodoption = '';
-        if (count($cartdetails) > 0) {
-            foreach ($cartdetails as $orderdetail) {
-                //echo $orderdetail->user_id;
-
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    //$cart = array();
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $optionid = $orderdetail->prod_option_id;
-
-                    $price = new \App\Models\Price();
-                    $productprice = $price->getDiscountPrice($productid);
-                    if ($optionid > 0) {
-                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                        $optionprice = $options->Price;
-                        $optionprice = $price->getOptionPrice($productid, $optionid);
-                        $prodoption = $options->Title;
-                    }
-
-                    $productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-
-                    $cart['image'] = $product->MobileImage != '' ? url('/uploads/product') . '/' . $product->MobileImage : ($product->Image != '' ? url('/uploads/product') . '/' . $product->Image : url('/images/noimage.png'));
-
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    $cartdata[$sesid][] = $cart;
-                    ++$cartcount;
-                }
-            }
-            Session::put('cartdata', $cartdata);
-        } else {
-            $cartdata[$sesid] = [];
+        $rows = 0;
+        $lines = $this->legacyCartLines($sesid, false, $rows);
+        if ($rows > 0) {
+            Session::put('cartdata', $lines ? [$sesid => $lines] : []);
         }
 
-        $cart = new \App\Models\Cart();
+        $cart = new Cart();
         $subtotal = $cart->getCartSubTotal($sesid);
 
+        // KNOWN BUG (pinned): adds tax on top of tax-inclusive prices (7% "GST" without a country)
         $country = $request->has('country_code') && !empty($request->country_code) ? trim($request->country_code) : '';
         $gstText = 'GST(7%)';
         $gst = $cart->getGST($subtotal, $country);
         if (!empty($country)) {
-            $taxes = $cart->getGST($subtotal, $country);
-            if ($country != '') {
-                $taxvals = @explode("|", $taxes);
-                $gstText = $taxvals[0];
-                $gst = $taxvals[1];
-            } else {
-                $gst = $taxes;
-            }
+            [$gstText, $gst] = array_pad(explode('|', (string) $gst, 2), 2, null);
         }
 
         $grandtotal = $cart->getGrandTotal($subtotal, $gst);
 
-        return response()->json(['response' => 'success', 'message' => $message, 'subtotal' => $subtotal, 'gstText' => $gstText, 'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => isset($cartdata[$sesid]) ? count($cartdata[$sesid]) : 0, 'cartdetails' => $cartdata[$sesid]]);
+        return response()->json(['response' => 'success', 'message' => $message, 'subtotal' => $subtotal, 'gstText' => $gstText,
+            'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => count($lines), 'cartdetails' => $lines]);
     }
 
     public function updateshoppingcart(Request $request)
     {
-        $data = [];
-        $qtyfield = $itemqty = '';
-        $products = $request->products;
-        if ($products) {
-            $products = @explode(",", $products);
-        }
-        $quantities = $request->quantities;
-        if ($quantities) {
-            $quantities = @explode(",", $quantities);
-        }
-
-        $cartdata = Session::get('cartdata');
         $sesid = $request->customerid;
+        // Without products / quantities nothing is changed and the cart is returned as it is
+        // (a missing "products" used to end in a 500).
+        $products = $request->products ? explode(',', $request->products) : [];
+        $quantities = $request->quantities ? explode(',', $request->quantities) : [];
 
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $optionprice = 0;
-        $prodoption = '';
-        if (count($cartdetails) > 0) {
-            foreach ($cartdetails as $orderdetail) {
-                //echo $orderdetail->user_id;
-
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    //$cart = array();
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $optionid = $orderdetail->prod_option_id;
-
-                    $price = new \App\Models\Price();
-                    $productprice = $price->getDiscountPrice($productid);
-                    if ($optionid > 0) {
-                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                        $optionprice = $options->Price;
-                        $optionprice = $price->getOptionPrice($productid, $optionid);
-                        $prodoption = $options->Title;
-                    }
-
-                    $productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-                    $cart['image'] = $product->Image;
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    //$cartdata[$sesid][$cartcount] = $cart;
-                    $cartdata[$sesid][] = $cart;
-                    //$cartdata[] = $cart;
-                    ++$cartcount;
-                }
-            }
-            Session::put('cartdata', $cartdata);
-        }
-
-        if (!empty($cartdata)) {
-            $x = 0;
-            foreach ($cartdata as $key => $val) {
-                if (is_array($val)) {
-                    foreach ($val as $datakey => $dataval) {
-                        if (in_array($dataval['productId'], $products)) {
-
-                            if (isset($quantities[$x])) {
-
-                                $itemqty = $quantities[$x];
-
-                                if ($cartdata[$key][$datakey]['qty'] != $itemqty) {
-                                    $cartdata[$key][$datakey]['total'] = $itemqty * $cartdata[$key][$datakey]['price'];
-                                    $cartdata[$key][$datakey]['qty'] = $itemqty;
-                                    DB::table('cart_details')->where('user_id', '=', $sesid)->where('prod_id', '=', $dataval['productId'])->update(array('prod_quantity' => $itemqty));
-                                }
-                            }
-                        }
-                        ++$x;
-                    }
-                }
+        // KNOWN BUG (pinned): the n-th quantity goes to the n-th line in the cart,
+        // not to the n-th entry in "products"
+        foreach ($this->legacyCartLines($sesid) as $x => $line) {
+            if (in_array($line['productId'], $products) && isset($quantities[$x]) && $line['qty'] != $quantities[$x]) {
+                // Only this line's option: the product's other options keep their own quantity.
+                CartDetail::where([['user_id', '=', $sesid], ['prod_id', '=', $line['productId']]])
+                    ->forOption($line['option_id'])
+                    ->update(['prod_quantity' => $quantities[$x]]);
             }
         }
 
-        $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-        $cart = $cartdata = [];
-        $cartcount = 1;
-        $optionprice = 0;
-        $prodoption = '';
-        if (count($cartdetails) > 0) {
-            foreach ($cartdetails as $orderdetail) {
-                //echo $orderdetail->user_id;
-
-                $product = Product::where('Id', '=', $orderdetail->prod_id)->first();
-
-                if ($product->Quantity > 0) {
-                    //$cart = array();
-                    $ses_productid = $orderdetail->prod_id;
-                    $productid = $orderdetail->prod_id;
-                    $ses_productname = $product->EnName;
-                    $ses_qty = $orderdetail->prod_quantity;
-                    $optionid = $orderdetail->prod_option_id;
-
-                    $price = new \App\Models\Price();
-                    $productprice = $price->getDiscountPrice($productid);
-                    if ($optionid > 0) {
-                        $options = ProductOptions::where('Id', '=', $optionid)->first();
-                        $optionprice = $options->Price;
-                        $optionprice = $price->getOptionPrice($productid, $optionid);
-                        $prodoption = $options->Title;
-                    }
-
-                    $productprice = $productprice + $optionprice;
-
-                    $ses_productprice = $productprice;
-                    $ses_total = $ses_qty * $productprice;
-                    $cart['productId'] = $ses_productid;
-                    $cart['productName'] = $ses_productname;
-                    $cart['qty'] = $ses_qty;
-                    $cart['price'] = $ses_productprice;
-                    $cart['total'] = $ses_total;
-                    //$cart['image'] = $product->Image;
-                    if ($product->MobileImage != '') {
-                        $cart['image'] = url('/uploads/product') . '/' . $product->MobileImage;
-                    } else {
-                        if ($product->Image != '') {
-                            $cart['image'] = url('/uploads/product') . '/' . $product->Image;
-                        } else {
-                            $cart['image'] = url('/images/noimage.png');
-                        }
-                    }
-                    $cart['productoption'] = $prodoption;
-                    $cart['option_id'] = $optionid;
-                    $cart['weight'] = $product->Weight;
-                    $cart['productWeight'] = $product->Weight;
-                    $cart['productcode'] = $product->Code;
-                    $cart['color'] = $product->Color;
-                    $cart['size'] = $product->Size;
-                    $cart['shippingbox'] = $product->ShippingBox;
-                    //$cartdata[$sesid][$cartcount] = $cart;
-                    $cartdata[$sesid][] = $cart;
-                    //$cartdata[] = $cart;
-                    ++$cartcount;
-                }
-            }
-            Session::put('cartdata', $cartdata);
-        } else {
-            $cartdata[$sesid] = [];
-            $cartcount = 0;
-        }
-
+        $rows = 0;
+        $lines = $this->legacyCartLines($sesid, false, $rows);
+        $cartdata = $this->legacyCartByCustomer($sesid, $lines, $rows);
         Session::put('cartdata', $cartdata);
-        $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata]);
-        return $data;
+
+        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata]);
     }
 
     public function removeItem(Request $request)
     {
-        $optionId = 0;
-        $whereCondtion = [
-            ['user_id', '=', $request->customerId], ['prod_id', '=', $request->productId],
-        ];
-
-        if ($request->has('optionId')) {
-            $optionId = !empty($request->optionId) ? $request->optionId : 0;
-        }
-
-        $whereCondtion[] = ['prod_option_id', '=', $optionId];
-
         $sesid = $request->customerId;
-        $productid = $request->productId;
+        $optionId = $request->has('optionId') && !empty($request->optionId) ? $request->optionId : 0;
+        $where = [['user_id', '=', $sesid], ['prod_id', '=', $request->productId]];
 
-        $isProductAvailable = DB::table('cart_details')->where($whereCondtion)->first();
-        $message = 'Product is not found';
-        $cartdata = [];
+        $line = CartDetail::where($where)->forOption($optionId)->orderBy('detail_id')->first();
 
-        if (empty($isProductAvailable)) {
-            $whereCondtion[2] = ['prod_option_id', '=', null];
-            $isProductAvailable = DB::table('cart_details')->where($whereCondtion)->first();
+        if (!$line) {
+            return response()->json(['response' => 'success', 'message' => 'Product is not found', 'cartdetails' => []]);
         }
 
-        if ($isProductAvailable) {
-            DB::table('cart_details')->where('detail_id', $isProductAvailable->detail_id)->delete();
-            $message = 'Product has been removed';
+        DB::table('cart_details')->where('detail_id', $line->detail_id)->delete();
 
-            $cartdetails = DB::table('cart_details')->where('user_id', $sesid)->get();
-
-            $optionprice = 0;
-            $prodoption = '';
-
-            if (count($cartdetails) > 0) {
-                foreach ($cartdetails as $orderdetail) {
-
-                    $product = Product::where('Id', $orderdetail->prod_id)->first();
-
-                    if ($product->Quantity > 0) {
-
-                        $ses_productid = $orderdetail->prod_id;
-                        $productid = $orderdetail->prod_id;
-                        $ses_productname = $product->EnName;
-                        $ses_qty = $orderdetail->prod_quantity;
-                        $optionid = $orderdetail->prod_option_id;
-
-                        $price = new \App\Models\Price();
-                        $productprice = $price->getDiscountPrice($productid);
-                        if ($optionid > 0) {
-                            $options = ProductOptions::where('Id', '=', $optionid)->first();
-                            $optionprice = $options->Price;
-                            $optionprice = $price->getOptionPrice($productid, $optionid);
-                            $prodoption = $options->Title;
-                        }
-
-                        $productprice = $productprice + $optionprice;
-
-                        $ses_productprice = $productprice;
-                        $ses_total = $ses_qty * $productprice;
-                        $cart['productId'] = $ses_productid;
-                        $cart['productName'] = $ses_productname;
-                        $cart['qty'] = $ses_qty;
-                        $cart['price'] = $ses_productprice;
-                        $cart['total'] = $ses_total;
-                        //$cart['image'] = $product->Image;
-                        if ($product->MobileImage != '') {
-                            $cart['image'] = url('/uploads/product') . '/' . $product->MobileImage;
-                        } else {
-                            if ($product->Image != '') {
-                                $cart['image'] = url('/uploads/product') . '/' . $product->Image;
-                            } else {
-                                $cart['image'] = url('/images/noimage.png');
-                            }
-                        }
-                        $cart['productoption'] = $prodoption;
-                        $cart['option_id'] = $optionid;
-                        $cart['weight'] = $product->Weight;
-                        $cart['productWeight'] = $product->Weight;
-                        $cart['productcode'] = $product->Code;
-                        $cart['color'] = $product->Color;
-                        $cart['size'] = $product->Size;
-                        $cart['shippingbox'] = $product->ShippingBox;
-                        $cartdata[] = $cart;
-                    }
-                }
-            }
-        }
-
-        return response()->json(['response' => 'success', 'message' => $message, 'cartdetails' => $cartdata]);
+        return response()->json(['response' => 'success', 'message' => 'Product has been removed', 'cartdetails' => $this->legacyCartLines($sesid)]);
     }
 
     public function clearshoppingcart(Request $request)
     {
-        $data = [];
         $sesid = $request->customerid;
         DB::table('cart_details')->where('user_id', '=', $sesid)->delete();
-        $cdata[$sesid] = [];
-        $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cdata]);
         Session::forget('cartdata');
-        return $data;
+
+        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => [$sesid => []]]);
     }
 
     public function clearcustomershoppingcart(Request $request)
     {
-        $data = [];
-        $sesid = $request->customerid;
-        DB::table('cart_details')->where('user_id', '=', $sesid)->delete();
-        $cdata[$sesid] = [];
-        $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cdata]);
-        Session::forget('cartdata');
-        return $data;
+        return $this->clearshoppingcart($request);
     }
-
     public function ListShippingmethods(Request $request)
     {
 
@@ -1685,7 +1209,7 @@ class CartMobileController extends Controller
 
         $orderid = $request->orderid;
         $userid = $grandtotal = 0;
-        $stripekey = $request->apikey;
+        // $stripekey = $request->apikey;
         $apikey = $request->apikey;
 
         $order = OrderMaster::where('order_id', '=', $orderid)->first();
@@ -1721,7 +1245,7 @@ class CartMobileController extends Controller
 
         Stripe\Stripe::setApiKey($apisignature);
 
-        $token = $orderinfo['token'];
+        // $token = $orderinfo['token'];
 
         return view('public/Payment.stripepayment', compact('orderid', 'order', 'orderdetails', 'apikey', 'apisignature', 'userid', 'currency', 'grandtotal'));
     }

@@ -96,6 +96,19 @@ it('reuses the customer\'s existing unfulfilled order instead of creating a new 
         ->and(DB::table('order_details')->where('order_id', $first)->count())->toBe(2);
 });
 
+it('does not reuse an unpaid app order or quotation: those are left as they are', function () {
+    $appOrder = Fixtures::insert('order_master', ['user_id' => $this->customer, 'order_type' => 1, 'order_from' => 1,
+        'is_fulfilled' => 0, 'order_status' => 0, 'payable_amount' => 12.34]);
+    $quotation = Fixtures::insert('order_master', ['user_id' => $this->customer, 'order_type' => 2, 'order_from' => 0,
+        'is_fulfilled' => 0, 'order_status' => 0, 'payable_amount' => 56.78]);
+
+    $orderId = app(OrderServices::class)->createOrder()['orderId'];
+
+    expect($orderId)->not->toBeIn([$appOrder, $quotation])
+        ->and((float) DB::table('order_master')->where('order_id', $appOrder)->value('payable_amount'))->toEqual(12.34)
+        ->and((float) DB::table('order_master')->where('order_id', $quotation)->value('payable_amount'))->toEqual(56.78);
+});
+
 it('succeeds when retried within the same second', function () {
     // Fixed in Phase 3: MySQL reports 0 changed rows here, which used to fail checkout
     \Illuminate\Support\Carbon::setTestNow('2026-10-31 10:00:00');

@@ -6,73 +6,17 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Fixtures;
 
-// Phase 5 cutover tooling: retiring the original mobile API, preflight checks,
-// scrubbing a production copy for staging. See docs/cutover.md.
+// Phase 5 cutover tooling: preflight checks, scrubbing a production copy for staging. See docs/cutover.md.
 
-describe('original mobile API', function () {
-    it('serves the same body with deprecation headers and counts each call per endpoint', function () {
-        config(['shop.legacy_mobile_api' => 'on']);
-        $body = (string) app(\App\Http\Controllers\CommonMobileController::class)->allcountries()->getContent();
+// The original mobile API stays at /api (it is being optimised, not retired).
+it('serves the original mobile API on both copies without deprecation headers', function () {
+    $body = (string) app(\App\Http\Controllers\CommonMobileController::class)->allcountries()->getContent();
 
-        $response = $this->get('/api/allcountries')->assertOk()
-            ->assertHeader('Deprecation', 'true')
-            ->assertHeaderMissing('Sunset');
-        expect($response->getContent())->toBe($body)
-            ->and($response->headers->get('Link'))->toContain('/api/v2>; rel="successor-version"');
-
-        $this->get('/api/allcountries');
-        $this->get('/allcountries')->assertHeader('Deprecation', 'true');
-
-        expect(DB::table('legacy_api_hits')->where('path', 'api/allcountries')->value('hits'))->toBe(2)
-            ->and(DB::table('legacy_api_hits')->where('path', 'allcountries')->value('hits'))->toBe(1);
-    });
-
-    it('records the route pattern rather than the raw URL', function () {
-        $this->get('/api/brandbyfilter/a');
-        $this->get('/api/brandbyfilter/b');
-
-        expect(DB::table('legacy_api_hits')->where('path', 'api/brandbyfilter/{filter}')->value('hits'))->toBe(2);
-    });
-
-    it('announces the switch-off date as a Sunset header', function () {
-        config(['shop.legacy_mobile_api_sunset' => '2027-03-31']);
-
-        $this->get('/api/allcountries')->assertHeader('Sunset', 'Wed, 31 Mar 2027 00:00:00 GMT');
-    });
-
-    it('answers 410 on the api and root copies once switched off', function () {
-        config(['shop.legacy_mobile_api' => 'off']);
-
-        $this->getJson('/api/allcountries')->assertStatus(410)->assertJson(['response' => 'failed']);
-        $this->postJson('/api/customerlogin', ['email' => 'a@b.test', 'password' => 'x'])->assertStatus(410);
-        $this->postJson('/customerlogin', ['email' => 'a@b.test', 'password' => 'x'])->assertStatus(410);
-        $this->postJson('/api/createorder', [])->assertStatus(410);
-
-        // still counted, so usage after the switch-off is visible
-        expect(DB::table('legacy_api_hits')->where('path', 'api/allcountries')->value('hits'))->toBe(1);
-    });
-
-    it('keeps mobileversions, the sync partner API, the PayPal button and v2 up when switched off', function () {
-        config(['shop.legacy_mobile_api' => 'off']);
-
-        $this->getJson('/api/mobileversions')->assertOk()->assertHeader('Deprecation', 'true');
-        $this->getJson('/mobileversions')->assertOk();
-        $this->postJson('/api/create_category', [])->assertStatus(401);
-        expect($this->postJson('/api/paypal/orders/999999', [])->status())->not->toBe(410);
-        $this->getJson('/api/v2/countries')->assertOk()->assertHeaderMissing('Deprecation');
-    });
-
-    it('reports usage per day and endpoint', function () {
-        DB::table('legacy_api_hits')->insert([
-            ['day' => now()->toDateString(), 'path' => 'api/createorder', 'hits' => 7, 'last_seen_at' => now()],
-            ['day' => now()->subDay()->toDateString(), 'path' => 'api/createorder', 'hits' => 3, 'last_seen_at' => now()->subDay()],
-            ['day' => now()->subDays(40)->toDateString(), 'path' => 'api/orderlist', 'hits' => 99, 'last_seen_at' => now()->subDays(40)],
-        ]);
-
-        $this->artisan('api:legacy-usage', ['--days' => 14])->assertSuccessful()
-            ->expectsOutputToContain('api/createorder')
-            ->doesntExpectOutputToContain('api/orderlist');
-    });
+    foreach (['/api/allcountries', '/allcountries', '/api/mobileversions'] as $uri) {
+        $response = $this->get($uri)->assertOk()->assertHeaderMissing('Deprecation')->assertHeaderMissing('Sunset');
+        expect($response->headers->get('Link'))->toBeNull();
+    }
+    expect($this->get('/api/allcountries')->getContent())->toBe($body);
 });
 
 describe('app:preflight', function () {

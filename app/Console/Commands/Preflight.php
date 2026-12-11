@@ -77,9 +77,6 @@ class Preflight extends Command
             $mode = (string) config($key);
             $this->check($mode === 'enforce', $env, $mode, 'warn');
         }
-
-        $legacy = (string) config('shop.legacy_mobile_api');
-        $this->rows[] = ['ok', 'Old mobile API', "LEGACY_MOBILE_API=$legacy".(config('shop.legacy_mobile_api_sunset') ? ', sunset '.config('shop.legacy_mobile_api_sunset') : '')];
     }
 
     private function database(): bool
@@ -103,7 +100,7 @@ class Preflight extends Command
         }
 
         $missing = array_values(array_filter(
-            ['customer_master', 'order_master', 'paymentmethods', 'personal_access_tokens', 'password_resets', 'jobs', 'failed_jobs', 'legacy_api_hits'],
+            ['customer_master', 'order_master', 'paymentmethods', 'personal_access_tokens', 'password_resets', 'jobs', 'failed_jobs'],
             fn ($t) => !Schema::hasTable($t),
         ));
         $this->check(!$missing, 'Tables', $missing ? 'missing: '.implode(', ', $missing) : 'present');

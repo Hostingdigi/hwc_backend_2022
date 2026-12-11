@@ -107,7 +107,9 @@ class OrderServices
 
         $fuelSettings = PaymentSettings::where('Id', '1')->select('fuelcharge_percentage')->first();
         
-        $isUnFulfilledOrderExist = OrderMaster::where(['user_id' => $userid,'is_fulfilled' => 0])->latest()->first();
+        // Reuse only this customer's unpaid web cart order (order_from 0). Orders from the app
+        // (order_from 1, e.g. an unpaid v2 order) and quotations (order_type 2) are not touched.
+        $isUnFulfilledOrderExist = OrderMaster::where(['user_id' => $userid, 'is_fulfilled' => 0, 'order_type' => 1, 'order_from' => 0])->latest()->first();
 
         $orderData = [
             'shipping_cost' => $deliverycost,

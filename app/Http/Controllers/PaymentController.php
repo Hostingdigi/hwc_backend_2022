@@ -71,6 +71,7 @@ class PaymentController extends Controller
 
         $sessionCart = SessionCart::where('cust_id', $user->cust_id)->first();
         if (! $sessionCart || ! Session::has('billinginfo')) return redirect('checkout');
+        if ($this->cartChangedSinceCheckout($user)) return $this->backToReviewChangedCart();
 
         $problems = \App\Services\Payments\StripeConfig::problems();
         if ($problems) {
@@ -275,6 +276,7 @@ class PaymentController extends Controller
         $user = $request->user();
         if (! $user->cartDetails()->exists()) return [null, redirect('cart')];
         if (! SessionCart::where('cust_id', $user->cust_id)->exists() || ! Session::has('billinginfo')) return [null, redirect('checkout')];
+        if ($this->cartChangedSinceCheckout($user)) return [null, $this->backToReviewChangedCart()];
 
         $orderCreate = $this->orderServices->createOrder();
         if (! $orderCreate['status']) {
@@ -282,6 +284,22 @@ class PaymentController extends Controller
         }
 
         return [OrderMaster::where('order_id', $orderCreate['orderId'])->first(), null];
+    }
+
+    /**
+     * True when the cart is not the one the place-order page worked the totals out for
+     * (lines added, removed or changed since, e.g. in the app, which shares cart_details).
+     * The session_cart totals would then not match the order lines.
+     */
+    private function cartChangedSinceCheckout($user): bool
+    {
+        return ! hash_equals((string) Session::get('checkout_cart_signature', ''), \App\Models\CartDetail::signature($user->cust_id));
+    }
+
+    /** Back to the place-order page, which works the totals out again for the current cart. */
+    private function backToReviewChangedCart()
+    {
+        return redirect('placeorder')->with('error', 'Your cart has changed (for example in our app). Please check the updated total and choose your payment method again.');
     }
 
     /** The signed-in customer's own cart order a gateway sent them back for (?order=ID). */

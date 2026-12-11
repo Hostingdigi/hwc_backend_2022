@@ -53,7 +53,7 @@ class ProductController extends Controller
 
         if (!$categorydata)
         {
-            $brands = Brand::select('BrandId as id','EnName as name')->where('BrandStatus', 1)->orderBy('DisplayOrder')->get();
+            $brands = Brand::select('BrandId as id','EnName as name')->where('BrandStatus', 1)->visibleToPunchout()->orderBy('DisplayOrder')->get();
         }
 
         if ($categorydata)
@@ -94,22 +94,25 @@ class ProductController extends Controller
                 $join .= $join != '' ? ' AND Brand IN (' . $bid . ')' : 'Brand IN (' . $bid . ')';
             }
             
-            $brandids = Product::whereIn('Types', $catids)->where('ProdStatus', 1)
+            $brandids = Product::whereIn('Types', $catids)->where('ProdStatus', 1)->visibleToPunchout()
                 ->distinct()->pluck('Brand')->toArray();
             $brands = Brand::select('BrandId as id','EnName as name')->where('BrandStatus',1)
+                ->visibleToPunchout()
                 ->when($brandids, fn($q) => $q->whereIn('BrandId', $brandids))
                 ->orderBy('DisplayOrder')->get();
         }
 
         $producttags = Product::where(['Types' => $categoryid, 'ProdStatus' => 1])
+            ->visibleToPunchout()
             ->whereNotNull('ProdTags')
             ->where('ProdTags', '<>', '')
             ->when($join, fn($q) => $q->whereRaw($join))
             ->distinct()
             ->orderBy('ProdTags')
             ->pluck('ProdTags');
-        
+
         $products = Product::where(['Types' => $categoryid, 'ProdStatus' => 1])
+            ->visibleToPunchout()
             ->when($join, fn($q) => $q->whereRaw($join))
             ->orderByDesc($sortby)->paginate($show);
 
@@ -302,17 +305,20 @@ class ProductController extends Controller
             }
         }
 
-        $branddata = Brand::whereRaw("LOWER(UniqueKey) = '".trim($brand)."'")->first();
+        // A brand hidden from the current punchout client shows only the products allowed
+        // for that client (products.show_for_puchout_clients); with none, it is not found.
+        $branddata = Brand::whereRaw("LOWER(UniqueKey) = '".trim($brand)."'")->visibleToPunchout()->first();
 
         if ($branddata) {
             $bid = $branddata->BrandId;
-            $categoryids = Product::where('Brand', $bid)->select('Types')->pluck('Types');
+            $categoryids = Product::where('Brand', $bid)->visibleToPunchout()->select('Types')->pluck('Types');
 
             if (!empty($categoryids)) $categories = Category::select('TypeId as id','EnName as name')->whereIn('TypeId', $categoryids)->where('TypeStatus', '=', '1')->get();
         }
 
         $producttags = Product::when($branddata, fn($q) => $q->where(['Brand' => $bid, 'ProdStatus' => 1]),
                 fn($q) => $q->whereRaw('1=2'))
+            ->visibleToPunchout()
             ->whereNotNull('ProdTags')
             ->where('ProdTags', '<>', '')
             ->when($join, fn($q) => $q->whereRaw($join))
@@ -323,6 +329,7 @@ class ProductController extends Controller
         $products = Product::select('Id','UniqueKey','Image','EnName','Price','Quantity')
             ->when($branddata, fn($q) => $q->where(['Brand' => $bid, 'ProdStatus' => 1]),
                 fn($q) => $q->whereRaw('1=2'))
+            ->visibleToPunchout()
             ->when($join, fn($q) => $q->whereRaw($join))
             ->orderByDesc($sortby)->paginate($show);
 
@@ -337,7 +344,7 @@ class ProductController extends Controller
 
         $productdetail = HWCModel\Product::where(['UniqueKey' => $productKey, 'ProdStatus' => 1])->first();
 
-		if(empty($productKey) || !$productdetail){
+		if(empty($productKey) || !$productdetail || $productdetail->isHiddenForPunchout()){
 			$staticpage = HWCModel\PageContent::where('UniqueKey', 'page-not-found')->first();
 			$bannerads = HWCModel\Bannerads::where(['ban_status' => '1', 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
 			return view('frontend.staticpages', compact('staticpage', 'bannerads'));
@@ -389,6 +396,7 @@ class ProductController extends Controller
         $paymentmethods = HWCModel\PaymentMethods::select(['id','payment_logo'])->where(['type' => 1, 'status' => 1])->get();
 		$brandObj = HWCModel\Brand::select('youtube_available')->where('BrandId', $productdetail->Brand)->first();
 		$relatedproducts = Product::select(['Id','EnName','UniqueKey','Image','Quantity','Price'])->where([['Types', '=', $typeid],['UniqueKey', '!=', $productKey],['ProdStatus', '=', 1]])
+			->visibleToPunchout()
 			->orderByRaw('RAND()')->take(6)->get();
 
 		// Favourite ids for the main product's button and the related product hearts (empty for guests).
@@ -425,7 +433,8 @@ class ProductController extends Controller
             ->orderBy('DisplayOrder')->get();
 
         $brands = HWCModel\Brand::select('BrandId as id','EnName as name')
-            ->whereHas('products', fn ($q) => $q->where(['isPromotion' => 1, 'ProdStatus' => 1])
+            ->visibleToPunchout()
+            ->whereHas('products', fn ($q) => $q->where(['isPromotion' => 1, 'ProdStatus' => 1])->visibleToPunchout()
                 ->when($catids, fn($q1) => $q1->whereIn('Types', $catids)))
             ->orderBy('EnName')
             ->get();
@@ -451,6 +460,7 @@ class ProductController extends Controller
         }
 
         $producttags = HWCModel\Product::where(['isPromotion' => 1, 'ProdStatus' => 1])
+            ->visibleToPunchout()
             ->whereNotNull('ProdTags')
             ->where('ProdTags', '<>', '')
             ->when($join, fn($q) => $q->whereRaw($join))
@@ -460,6 +470,7 @@ class ProductController extends Controller
 
         $products = Product::select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
             ->where(['ProdStatus' => 1, 'isPromotion' => 1])
+            ->visibleToPunchout()
             ->when($join, fn($q) => $q->whereRaw($join))
             ->orderByDesc($sortby)->paginate($show);
 
@@ -496,10 +507,13 @@ class ProductController extends Controller
             $typebrands = DB::table('products')->select('Brand')->where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->groupBy('Brand');
         }
 
+        $hiddenBrandIds = HWCModel\Brand::listHiddenForPunchoutIds();
         $brands = DB::table('brands')
             ->joinSub($typebrands, 'products', function ($join) {
                 $join->on('brands.BrandId', '=', 'products.Brand');
-            })->get();
+            })
+            ->when($hiddenBrandIds, fn($q) => $q->whereNotIn('brands.BrandId', $hiddenBrandIds))
+            ->get();
 
         $join = $parentcategory = '';
         $producttags = [];
@@ -523,6 +537,7 @@ class ProductController extends Controller
         }
 
         $producttags = HWCModel\Product::where('ProdStatus', 1)
+            ->visibleToPunchout()
             ->whereNotNull('ProdTags')
             ->where('ProdTags', '<>', '')
             ->when($join, fn($q) => $q->where('isPromotion',  1)->whereRaw($join))
@@ -532,6 +547,7 @@ class ProductController extends Controller
 
         $products = HWCModel\Product::select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
             ->where('ProdStatus', 1)
+            ->visibleToPunchout()
             ->when($join, fn($q) => $q->where('isPromotion', 1)->whereRaw($join))
             ->orderByDesc($sortby)->paginate($show);
 
@@ -586,9 +602,9 @@ class ProductController extends Controller
 
         //echo $join;
         if ($join) {
-            $products = Product::where('ProdStatus', '=', '1')->whereRaw($join)->orderBy($sortby, 'desc')->paginate($show);
+            $products = Product::where('ProdStatus', '=', '1')->visibleToPunchout()->whereRaw($join)->orderBy($sortby, 'desc')->paginate($show);
         } else {
-            $products = Product::where('ProdStatus', '=', '1')->orderBy($sortby, 'desc')->paginate($show);
+            $products = Product::where('ProdStatus', '=', '1')->visibleToPunchout()->orderBy($sortby, 'desc')->paginate($show);
         }
 
         $favproducts = getFavProductsIds();
@@ -767,14 +783,17 @@ class ProductController extends Controller
 
             $search = $this->productSearchClause($searchkey);
 
-            $catids = Product::getcategories($search, 0);
+            // Categories only from products the current punchout client may see.
+            $punchoutVisible = Product::punchoutVisibleSql();
+            $catids = Product::getcategories($search . ($punchoutVisible ? ' AND ' . $punchoutVisible : ''), 0);
 
             $categories = $catids ? Category::select('TypeId as id','EnName as name')->where('TypeStatus', 1)
                 ->when($catids, fn($q) => $q->whereIn('TypeId', $catids))
                 ->orderBy('DisplayOrder')->get() : collect([]);
 
             $brands = HWCModel\Brand::select('BrandId as id','EnName as name')
-                ->whereHas('products', fn ($q) => $q->where('ProdStatus', 1)->whereRaw($search))
+                ->visibleToPunchout()
+                ->whereHas('products', fn ($q) => $q->where('ProdStatus', 1)->visibleToPunchout()->whereRaw($search))
                 ->orderBy('EnName')
                 ->get();
 
@@ -791,10 +810,12 @@ class ProductController extends Controller
             }
 
             $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')
+                ->visibleToPunchout()
                 ->when($join, fn($q) => $q->whereRaw($join))
                 ->orderBy($sortby, 'desc')->paginate($show)->withQueryString();
 
             $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')
+                ->visibleToPunchout()
                 ->when($join, fn($q) => $q->whereRaw($join))
                 ->whereNotNull('ProdTags')->where('ProdTags', '<>', '')
                 ->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();

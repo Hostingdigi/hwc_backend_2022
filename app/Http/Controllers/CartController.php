@@ -95,7 +95,7 @@ class CartController extends Controller
 		
 		$prodoption = NULL;
 		$sesid = session()->getId();
-		$product = Product::where(['Id' => $productid, 'ProdStatus' => 1])->first();
+		$product = Product::where(['Id' => $productid, 'ProdStatus' => 1])->visibleToPunchout()->first();
 
 		if(!$product) return [
 			'status' => false, 
@@ -154,11 +154,11 @@ class CartController extends Controller
 		{
 			$userId = auth()->id();
 
+			// forOption: the app stores "no option" as 0, the web as NULL; both are the same line.
 			$isProductAdded = HWCModel\CartDetail::where([
 				'user_id' => $userId,
 				'prod_id' => $productid,
-				'prod_option_id' => $optionid
-			])->first();
+			])->forOption($optionid)->orderBy('detail_id')->first();
 
 			if($isProductAdded){
 				$isProductAdded->prod_quantity += $qty;
@@ -369,8 +369,8 @@ class CartController extends Controller
 
 		if(auth()->check())
 		{
-			$userCartItem = HWCModel\CartDetail::where(['detail_id' => $rowid, 'user_id' => $user->cust_id, 
-				'prod_id' => $prodid, 'prod_option_id' => $optionid])->first();
+			$userCartItem = HWCModel\CartDetail::where(['detail_id' => $rowid, 'user_id' => $user->cust_id,
+				'prod_id' => $prodid])->forOption($optionid)->first();
 
 			if(!$userCartItem) return response()->json([
 				'status' => false,
@@ -630,6 +630,10 @@ class CartController extends Controller
             'discount' => $discount,
             'discounttext' => $discounttext,
         ])->save();
+
+        // The cart these totals were worked out for: payment checks it is still the same
+        // (the app can change the same cart_details meanwhile).
+        Session::put('checkout_cart_signature', HWCModel\CartDetail::signature($user->cust_id));
 
         $paymentmethods = PaymentMethods::available()->select('Id', 'payment_name', 'payment_logo')->where(['type' => 1, 'status' => 1])->get()
             // GrabPay only when configured for the current mode (test mode needs GRABPAY_TEST_*).

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CartDetail;
 use App\Models\Price;
 use App\Models\Product;
 use App\Models\ProductOptions;
@@ -48,7 +49,8 @@ class CartStore
     public function add(int $customerId, Product $product, ?ProductOptions $option, int $quantity): void
     {
         $optionId = $option ? $option->Id : 0;
-        $existing = DB::table('cart_details')->where(['user_id' => $customerId, 'prod_id' => $product->Id, 'prod_option_id' => $optionId])->first();
+        // forOption: a line the web added without an option has NULL, not 0.
+        $existing = CartDetail::where(['user_id' => $customerId, 'prod_id' => $product->Id])->forOption($optionId)->orderBy('detail_id')->first();
 
         if ($existing) {
             DB::table('cart_details')->where('detail_id', $existing->detail_id)

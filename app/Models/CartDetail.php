@@ -90,6 +90,33 @@ class CartDetail extends Model
     }
 
     /**
+     * Lines for one option of a product. "No option" is stored as NULL by the web
+     * and as 0 by the mobile API (v1 and v2), so an empty $optionId matches both;
+     * otherwise a lookup on one side misses the other side's line and the same
+     * product ends up in the cart twice.
+     */
+    public function scopeForOption(Builder $query, $optionId): void
+    {
+        if (empty($optionId)) {
+            $query->where(fn (Builder $q) => $q->whereNull('prod_option_id')->orWhere('prod_option_id', 0));
+            return;
+        }
+
+        $query->where('prod_option_id', $optionId);
+    }
+
+    /**
+     * Fingerprint of a customer's cart (lines, options, quantities). The web place-order
+     * page keeps it, so payment can tell when the cart changed in the meantime, e.g. from the app.
+     */
+    public static function signature(int $customerId): string
+    {
+        return md5(static::forCustomer($customerId)->orderBy('detail_id')->get()
+            ->map(fn (self $line) => $line->detail_id . ':' . $line->prod_id . ':' . (int) $line->prod_option_id . ':' . $line->prod_quantity)
+            ->implode('|'));
+    }
+
+    /**
      * Move a guest's cart lines to the customer, keeping one line per product + option.
      *
      * Guest lines and the customer's existing lines are grouped by prod_id + prod_option_id.

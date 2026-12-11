@@ -100,9 +100,7 @@ The live code had several holes anyone could use. Fixed:
 
 ## Phase 5: Cutover tooling
 
-- **Old app API switch:** all original app endpoints, under `/api/...` and their copies at the site root, sit in one `legacy.mobile` group.
-  - **While on:** responses are unchanged, but they carry `Deprecation` and `Sunset` headers, and calls are counted per day (`php artisan api:legacy-usage`).
-  - **When off (`LEGACY_MOBILE_API=off`):** they answer 410 "please update the app". `mobileversions`, the sync partner API and the PayPal button keep working.
+- **Old app API:** the original endpoints under `/api/...` and their copies at the site root stay up. (A switch to retire them, `LEGACY_MOBILE_API`, was added and later removed: they are being optimised in place instead.)
 - **`php artisan app:preflight`:** a server health check covering config, database, migrations, cron, gateway modes and keys, and the queue. It exits non-zero on a failure.
 - **`php artisan app:scrub-staging`:** makes a copy of production safe for staging. Gateways go to test mode, customer emails become `@example.invalid`, and tokens and jobs are cleared. It refuses to run in production.
 - **Twilio SID and token** were hardcoded in `app/Models/SMS.php`. They now come from `.env`. SMS sending itself is still commented out, as before.
@@ -193,9 +191,6 @@ TWILIO_SID=
 TWILIO_TOKEN=
 TWILIO_MESSAGING_SERVICE=
 
-# Old mobile app endpoints: "on" until the v2 app has replaced it (Phase 5 / cutover.md D)
-LEGACY_MOBILE_API=on
-LEGACY_MOBILE_API_SUNSET=
 ```
 
 To generate a random key for `INTEGRATION_API_KEY`:
@@ -222,7 +217,6 @@ php artisan config:cache
   They only add things, and each one skips anything that already exists, so the old app still runs on the same database if you roll back. They add:
   - `personal_access_tokens` (v2 logins)
   - `jobs`, `job_batches`, `failed_jobs` (queue)
-  - `legacy_api_hits` (old-API usage counts)
   - `password_resets`, if missing
   - `order_master.mobile_platform`, if missing
   - any of the 12 legacy tables that don't exist yet
@@ -256,7 +250,7 @@ The PHP path differs by host. Without this line queued emails are never sent (or
 
 - [ ] **Catalogue/order sync partner:** they must send `X-Api-Key: <INTEGRATION_API_KEY>` on every call, or get 401.
 - [ ] **Punchout buyer:** agree a SharedSecret and set `PUNCHOUT_SHARED_SECRET`. Setup requests are refused until it's set.
-- [ ] **App team:** build the new app on `docs/api-v2.md`. Old app versions keep working until you switch v1 off (cutover.md, stage D).
+- [ ] **App team:** build the new app on `docs/api-v2.md`. Old app versions keep working: the original endpoints stay up.
 
 ## 8. Final checks after deploying
 

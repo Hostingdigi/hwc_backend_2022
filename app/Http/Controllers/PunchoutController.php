@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Crypt;
 use App\Services\CartServices;
 use App\Models\PunchoutSession;
 use App\Models\PunchoutClient;
+use App\Models\Brand;
+use App\Models\CartDetail;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Country;
@@ -151,10 +153,53 @@ class PunchoutController extends Controller
                 'buyer_cookie' => $buyerId,
             ]);
             Log::info('Punchout user logged in '.($punchoutUser->id));
+            $this->removeHiddenBrandItemsFromCart();
             return redirect('/');
         }
 
         abort(401, 'Unauthorized punchout request');
+    }
+
+    /**
+     * Drop cart lines whose product belongs to a brand hidden from the current
+     * punchout client (brands.hide_puchout_clients). Covers the guest cart in the
+     * session and, for a signed-in customer, their cart_details rows.
+     */
+    private function removeHiddenBrandItemsFromCart(): void
+    {
+        if (!Brand::hiddenForPunchoutIds()) {
+            return;
+        }
+
+        // Hidden brand, unless the product lists this client in show_for_puchout_clients.
+        $hiddenProductIds = fn (array $productIds) => $productIds
+            ? Product::whereIn('Id', array_unique($productIds))->hiddenFromPunchout()
+                ->pluck('Id')->map(fn ($id) => (int) $id)->all()
+            : [];
+
+        // Guest cart: session('cartdata'), one array per line with productId.
+        $cartItems = session('cartdata', []);
+        if (is_array($cartItems) && $cartItems) {
+            $hidden = $hiddenProductIds(array_map(fn ($item) => (int) ($item['productId'] ?? 0), $cartItems));
+            if ($hidden) {
+                $kept = array_values(array_filter($cartItems, fn ($item) => !in_array((int) ($item['productId'] ?? 0), $hidden, true)));
+                session(['cartdata' => $kept]);
+                Log::info('Punchout: removed hidden-brand products from session cart', ['products' => $hidden]);
+            }
+        }
+
+        // Server-side cart lines: the signed-in customer's, and any keyed by this session.
+        $lines = CartDetail::where(function ($q) {
+            $q->where('user_token', session()->getId());
+            if (auth()->check()) {
+                $q->orWhere('user_id', auth()->id());
+            }
+        });
+        $hidden = $hiddenProductIds($lines->clone()->pluck('prod_id')->map(fn ($id) => (int) $id)->all());
+        if ($hidden) {
+            $lines->whereIn('prod_id', $hidden)->delete();
+            Log::info('Punchout: removed hidden-brand products from cart_details', ['products' => $hidden]);
+        }
     }
 
     public function checkout(Request $request)

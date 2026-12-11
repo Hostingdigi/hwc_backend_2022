@@ -163,11 +163,8 @@ Route::middleware([CheckStatus::class])->group(function(){
 
 });
 // Mobile App - Start
-// Original mobile app, replaced by /api/v2 (see App\Http\Middleware\LegacyMobileApi)
-// Still answers when LEGACY_MOBILE_API=off, so the old app can prompt for the update
-Route::get('/mobileversions', [CommonMobileController::class, 'mobileversions'])->middleware('legacy.mobile:always');
+Route::get('/mobileversions', [CommonMobileController::class, 'mobileversions']);
 
-Route::middleware('legacy.mobile')->group(function () {
     Route::post('/storecustomer', [CustomerMobileController::class, 'storecustomer']);
     Route::match(['get', 'post'], '/chkcustomeravailable', [CustomerMobileController::class, 'chkcustomeravailable']);
     Route::post('/customerlogin', [CustomerMobileController::class, 'customerlogin']);
@@ -228,7 +225,6 @@ Route::middleware('legacy.mobile')->group(function () {
 
     Route::match(['get', 'post'], '/successorder', [CartMobileController::class, 'successorder']);
     Route::match(['get', 'post'], '/cancelorder', [CartMobileController::class, 'cancelorder']);
-});
 
 // Route::get('prod_price_update', [HomeController::class, 'prodPriceUpdate']);
 // Route::get('prod_option_price_update', [HomeController::class, 'prodOptionPriceUpdate']);

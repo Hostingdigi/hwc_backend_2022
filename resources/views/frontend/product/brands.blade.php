@@ -87,12 +87,12 @@
 										@php											
 											$brands = [];
 											if($filter == '0-9' || ($alpha == '0-9' && $brandname == '')) {
-												$brands = \App\Models\Brand::where('BrandStatus', '=', '1')->where('EnName', 'LIKE', '0%')->orWhere('EnName', 'LIKE', '1%')->orWhere('EnName', 'LIKE', '2%')->orWhere('EnName', 'LIKE', '3%')->orWhere('EnName', 'LIKE', '4%')->orWhere('EnName', 'LIKE', '5%')->orWhere('EnName', 'LIKE', '6%')->orWhere('EnName', 'LIKE', '7%')->orWhere('EnName', 'LIKE', '8%')->orWhere('EnName', 'LIKE', '9%')->orderBy('EnName', 'ASC')->get();											
+												$brands = \App\Models\Brand::where('BrandStatus', '=', '1')->visibleToPunchout()->where(fn ($q) => $q->where('EnName', 'LIKE', '0%')->orWhere('EnName', 'LIKE', '1%')->orWhere('EnName', 'LIKE', '2%')->orWhere('EnName', 'LIKE', '3%')->orWhere('EnName', 'LIKE', '4%')->orWhere('EnName', 'LIKE', '5%')->orWhere('EnName', 'LIKE', '6%')->orWhere('EnName', 'LIKE', '7%')->orWhere('EnName', 'LIKE', '8%')->orWhere('EnName', 'LIKE', '9%'))->orderBy('EnName', 'ASC')->get();
 											} else {
 												if($brandname != '') {
-													$brands = \App\Models\Brand::where('BrandStatus', '=', '1')->where('EnName', 'LIKE', $alpha.'%')->where('EnName', 'LIKE', '%'.$brandname.'%')->orderBy('EnName', 'ASC')->get();
+													$brands = \App\Models\Brand::where('BrandStatus', '=', '1')->visibleToPunchout()->where('EnName', 'LIKE', $alpha.'%')->where('EnName', 'LIKE', '%'.$brandname.'%')->orderBy('EnName', 'ASC')->get();
 												} else {
-													$brands = \App\Models\Brand::where('BrandStatus', '=', '1')->where('EnName', 'LIKE', $alpha.'%')->orderBy('EnName', 'ASC')->get();
+													$brands = \App\Models\Brand::where('BrandStatus', '=', '1')->visibleToPunchout()->where('EnName', 'LIKE', $alpha.'%')->orderBy('EnName', 'ASC')->get();
 												}
 											}												
 										@endphp

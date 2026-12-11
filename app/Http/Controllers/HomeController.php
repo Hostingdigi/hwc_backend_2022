@@ -40,6 +40,7 @@ class HomeController extends Controller
         $favproducts = getFavProductsIds();
         $bannerads = HWCModel\Bannerads::select('Video','ban_link','EnBanimage','ban_name')->where(['ban_status' => 1, 'PageId' => 'home'])->orderBy('display_order')->get();
 		$promoitems = HWCModel\Product::select('Id','EnName','Image','Price','Quantity','UniqueKey','enquiryProduct','onlineExclusive')->where(['IsPromotion' => 1,'ProdStatus' => 1])
+            ->visibleToPunchout()
             ->where('Quantity', '>', '0')->orderByRaw('RAND()')->take(12)->get();
 	    $homecategories = HWCModel\Category::selectRaw('TypeId, Image, LOWER(UniqueKey) as UniqueKey, EnName')
             ->where(['TypeStatus' => 1,'offerCategory' => 1,'ParentLevel' => 0])
@@ -56,7 +57,7 @@ class HomeController extends Controller
                             ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])]);
             }])
             ->orderBy('DisplayOrder')->skip(0)->take(8)->get();
-	    $homebrands = HWCModel\Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')->where(['BrandStatus' => '1','ParentLevel' => '0','PopularBrand' => '1'])->orderBy('DisplayOrder')->skip(0)->take(18)->get();
+	    $homebrands = HWCModel\Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')->where(['BrandStatus' => '1','ParentLevel' => '0','PopularBrand' => '1'])->visibleToPunchout()->orderBy('DisplayOrder')->skip(0)->take(18)->get();
 	    $homeban2 = HWCModel\MastheadImage::select('ban_link','EnBanimage','ban_name')->where('ban_status', 1)->orderBy('display_order')->skip(1)->take(1)->first();
 		$welcomecontent = HWCModel\PageContent::select('banner_image', 'ChContent')->where(['page_link' => 'about-hardwarecity','display_status' => '1'])->first();
 
