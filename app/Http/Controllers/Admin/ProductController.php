@@ -11,338 +11,127 @@ use App\Models\ProductGallery;
 use App\Models\ProductOptions;
 use App\Models\ProductPrices;
 use Illuminate\Http\Request;
-use Session;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Session;
 
 class ProductController extends Controller
 {
+    /** Product list filters: request field => session key it is remembered under. */
+    private const SEARCH_FILTERS = [
+        'status' => 'searchStatus',
+        'Types' => 'searchTypes',
+        'Brand' => 'searchBrand',
+        'Nametype' => 'searchNametype',
+        'EnName' => 'searchEnName',
+        'Qtytype' => 'searchQtytype',
+        'Qty' => 'searchQty',
+        'productcode' => 'searchProductCode',
+        'barcode' => 'searchbarcode',
+        'IsNewarrival' => 'searchIsNewarrival',
+        'IsPromotion' => 'searchIsPromotion',
+        'sortcolumn' => 'searchSortColumn',
+    ];
+
+    /** sortcolumn value => [column, direction]; anything else sorts by newest first. */
+    private const SORT_OPTIONS = [
+        1 => ['Brand', 'asc'],
+        2 => ['Types', 'asc'],
+        3 => ['EnName', 'asc'],
+        4 => ['EnName', 'desc'],
+    ];
+
+    private const UPLOAD_DIR = 'uploads/product';
+
     public function index(Request $request)
     {
-        $status = $Types = $Brand = $Nametype = $EnName = $Qtytype = $Qty = $productcode = $barcode = $IsPromotion = $IsNewarrival = $sortcolumn = '';
-        $sortby = 'Id';
-        $sortorder = 'DESC';
-        $join = 'Id > 0 ';
-        /*$status = $request->status;
-        $Types = $request->Types;
-        $Brand = $request->Brand;
-        $Nametype = $request->Nametype;
-        $EnName = $request->EnName;
-        $Qtytype = $request->Qtytype;
-        $Qty = $request->Qty;
-        $productcode = $request->productcode;
-        $IsPromotion = $request->IsPromotion;
-        $sortcolumn = $request->sortcolumn;*/
+        $filters = $this->rememberSearchFilters($request);
+        [$sortby, $sortorder] = $this->productSort($filters['sortcolumn']);
 
-        if (isset($request->status)) {
-            $status = $request->status;
-            Session::put('searchStatus', $status);
-        } elseif (Session::has('searchStatus')) {
-            $status = Session::get('searchStatus');
-        }
+        $products = Product::whereRaw($this->productFilterSql($filters))->orderBy($sortby, $sortorder)->paginate(100);
+        $categories = Category::where('ParentLevel', '=', 0)->orderBy('EnName', 'asc')->get();
+        $brands = Brand::where('ParentLevel', '=', 0)->orderBy('EnName', 'asc')->get();
+        $moduleaccess = Session::get('accessrights', []);
+        $adminrole = $this->adminRole(0);
 
-        if (isset($request->Types)) {
-            $Types = $request->Types;
-            Session::put('searchTypes', $Types);
-        } elseif (Session::has('searchTypes')) {
-            $Types = Session::get('searchTypes');
-        }
-
-        if (isset($request->Brand)) {
-            $Brand = $request->Brand;
-            Session::put('searchBrand', $Brand);
-        } elseif (Session::has('searchBrand', $Brand)) {
-            $Brand = Session::get('searchBrand', $Brand);
-        }
-
-        if (isset($request->Nametype)) {
-            $Nametype = $request->Nametype;
-            Session::put('searchNametype', $Nametype);
-        } elseif (Session::has('searchNametype', $Nametype)) {
-            $Nametype = Session::get('searchNametype', $Nametype);
-        }
-
-        if (isset($request->EnName)) {
-            $EnName = $request->EnName;
-            Session::put('searchEnName', $EnName);
-        } elseif (Session::has('searchEnName', $EnName)) {
-            $EnName = Session::get('searchEnName', $EnName);
-        }
-
-        if (isset($request->Qtytype)) {
-            $Qtytype = $request->Qtytype;
-            Session::put('searchQtytype', $Qtytype);
-        } elseif (Session::has('searchQtytype', $Qtytype)) {
-            $Qtytype = Session::get('searchQtytype', $Qtytype);
-        }
-
-        if (isset($request->Qty)) {
-            $Qty = $request->Qty;
-            Session::put('searchQty', $Qty);
-        } elseif (Session::has('searchQty', $Qty)) {
-            $Qty = Session::get('searchQty', $Qty);
-        }
-
-        if (isset($request->productcode)) {
-            $productcode = $request->productcode;
-            Session::put('searchProductCode', $productcode);
-        } elseif (Session::has('searchProductCode', $productcode)) {
-            $productcode = Session::get('searchProductCode', $productcode);
-        }
-        if (isset($request->barcode)) {
-            $barcode = $request->barcode;
-            Session::put('searchbarcode', $barcode);
-        } elseif (Session::has('searchbarcode', $barcode)) {
-            $barcode = Session::get('searchbarcode', $barcode);
-        }
-
-        if (isset($request->IsNewarrival)) {
-            $IsNewarrival = $request->IsNewarrival;
-            Session::put('searchIsNewarrival', $IsNewarrival);
-        } elseif (Session::has('searchIsNewarrival')) {
-            $IsNewarrival = Session::get('searchIsNewarrival', $IsNewarrival);
-        }
-
-        if (isset($request->IsPromotion)) {
-            $IsPromotion = $request->IsPromotion;
-            Session::put('searchIsPromotion', $IsPromotion);
-        } elseif (Session::has('searchIsPromotion', $IsPromotion)) {
-            $IsPromotion = Session::get('searchIsPromotion', $IsPromotion);
-        }
-
-        if (isset($request->sortcolumn)) {
-            $sortcolumn = $request->sortcolumn;
-            Session::put('searchSortColumn', $sortcolumn);
-        } elseif (Session::has('searchSortColumn', $sortcolumn)) {
-            $sortcolumn = Session::get('searchSortColumn', $sortcolumn);
-        }
-
-        if ($status != '') {
-            $join .= ' AND ProdStatus = ' . (int) $status;
-        }
-        if ($Types != '' && $Types > 0) {
-            $join .= ' AND Types = ' . (int) $Types;
-        }
-        if ($Brand != '' && $Brand > 0) {
-            $join .= ' AND Brand = ' . (int) $Brand;
-        }
-        if ($EnName != '') {
-            if ($Nametype == 1) {
-                $join .= " AND EnName = " . $this->sqlQuote($EnName) . "";
-            } else {
-                $join .= " AND EnName LIKE " . $this->sqlLike($EnName) . "";
-            }
-        }
-        if ($Qty > 0 && $Qty != '') {
-            if ($Qtytype == 1) {
-                $join .= ' AND Quantity = ' . (int) $Qty;
-            } else {
-                $join .= ' AND Quantity <= ' . (int) $Qty;
-            }
-        }
-        if ($productcode != '') {
-            $join .= ' AND Code = ' . $this->sqlQuote($productcode) . '';
-        }
-
-        if ($barcode != '') {
-            $prodoptions = ProductOptions::where('barcode', 'LIKE', '%' . $barcode . '%')->get();
-            if (isset($prodoptions)) {
-                $prod_array = array();
-                foreach ($prodoptions as $option) {
-                    if (!in_array($option->Prod, $prod_array)) {
-                        $prod_array[] = $option->Prod;
-                    }
-                }
-
-            }
-
-            // "0" when no option matches, instead of the invalid SQL "Id in()"
-            $product_ids = $this->sqlIdList($prod_array ?? []);
-
-            $join .= "AND  (barcode LIKE " . $this->sqlLike($barcode) . " or Id in(" . $product_ids . "))";
-        }
-
-        if ($IsPromotion != '') {
-            $join .= ' AND IsPromotion = ' . (int) $IsPromotion;
-        }
-        if ($IsNewarrival != '') {
-            $join .= ' AND IsNewarrival = ' . (int) $IsNewarrival;
-        }
-        if ($sortcolumn > 0) {
-            if ($sortcolumn == 1) {
-                $sortby = 'Brand';
-                $sortorder = 'asc';
-            } elseif ($sortcolumn == 2) {
-                $sortby = 'Types';
-                $sortorder = 'asc';
-            } elseif ($sortcolumn == 3) {
-                $sortby = 'EnName';
-                $sortorder = 'asc';
-            } elseif ($sortcolumn == 4) {
-                $sortby = 'EnName';
-                $sortorder = 'desc';
-            }
-        }
-
-        $products = Product::whereRaw($join)->orderBy($sortby, $sortorder)->paginate(100);
-        $categories = Category::where('ParentLevel', '=', 0)->orderby("EnName", 'asc')->get();
-        $brands = Brand::where('ParentLevel', '=', 0)->orderby("EnName", 'asc')->get();
-
-        $adminrole = 0;
-        $moduleaccess = [];
-        if (Session::has('accessrights')) {
-            $moduleaccess = Session::get('accessrights');
-        }
-
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
-
-        return view('admin.product.index', compact('products', 'categories', 'brands', 'status', 'Types', 'Brand', 'Nametype', 'EnName', 'Qty', 'Qtytype', 'productcode', 'barcode', 'IsPromotion', 'IsNewarrival', 'sortcolumn', 'moduleaccess', 'adminrole'));
+        return view('admin.product.index', array_merge($filters, compact('products', 'categories', 'brands', 'moduleaccess', 'adminrole')));
     }
 
     public function exportproducts(Request $request)
     {
-        $sortby = 'Id';
-        $sortorder = 'DESC';
-        $join = 'Id > 0 ';
-        $status = $request->status;
-        $Types = $request->Types;
-        $Brand = $request->Brand;
-        $Nametype = $request->Nametype;
-        $EnName = $request->EnName;
-        $Qtytype = $request->Qtytype;
-        $Qty = $request->Qty;
-        $productcode = $request->productcode;
-        $IsPromotion = $request->IsPromotion;
-        $sortcolumn = $request->sortcolumn;
+        $filters = [];
+        foreach (array_keys(self::SEARCH_FILTERS) as $field) {
+            $filters[$field] = $request->{$field} ?? '';
+        }
+        [$sortby, $sortorder] = $this->productSort($filters['sortcolumn']);
 
-        if ($status != '') {
-            $join .= ' AND ProdStatus = ' . (int) $status;
-        }
-        if ($Types != '' && $Types > 0) {
-            $join .= ' AND Types = ' . (int) $Types;
-        }
-        if ($Brand != '' && $Brand > 0) {
-            $join .= ' AND Brand = ' . (int) $Brand;
-        }
-        if ($EnName != '') {
-            if ($Nametype == 1) {
-                $join .= " AND EnName = " . $this->sqlQuote($EnName) . "";
-            } else {
-                $join .= " AND EnName LIKE " . $this->sqlLike($EnName) . "";
-            }
-        }
-        if ($Qty > 0 && $Qty != '') {
-            if ($Qtytype == 1) {
-                $join .= ' AND Quantity = ' . (int) $Qty;
-            } else {
-                $join .= ' AND Quantity <= ' . (int) $Qty;
-            }
-        }
-        if ($productcode != '') {
-            $join .= ' AND Code = ' . $this->sqlQuote($productcode) . '';
-        }
-        if ($IsPromotion != '') {
-            $join .= ' AND IsPromotion = ' . (int) $IsPromotion;
-        }
-        if ($sortcolumn > 0) {
-            if ($sortcolumn == 1) {
-                $sortby = 'Brand';
-                $sortorder = 'asc';
-            } elseif ($sortcolumn == 2) {
-                $sortby = 'Types';
-                $sortorder = 'asc';
-            } elseif ($sortcolumn == 3) {
-                $sortby = 'EnName';
-                $sortorder = 'asc';
-            } elseif ($sortcolumn == 4) {
-                $sortby = 'EnName';
-                $sortorder = 'desc';
-            }
+        $products = Product::whereRaw($this->productFilterSql($filters))->orderBy($sortby, $sortorder)->get();
+
+        // One query per lookup table instead of three queries per product.
+        $categoryNames = Category::pluck('EnName', 'TypeId');
+        $brandNames = Brand::pluck('EnName', 'BrandId');
+        $optionTitles = collect();
+        foreach ($products->pluck('Id')->chunk(1000) as $ids) {
+            $optionTitles = $optionTitles->union(
+                ProductOptions::whereIn('Prod', $ids->all())->orderBy('Id')->get(['Prod', 'Title'])->groupBy('Prod')
+            );
         }
 
-        $products = Product::whereRaw($join)->orderBy($sortby, $sortorder)->get();
+        $filename = 'products_' . date('YmdHis') . '.csv';
 
-        if ($products) {
-            $filename = 'products_' . date("YmdHis") . '.csv';
-
+        return response()->streamDownload(function () use ($products, $categoryNames, $brandNames, $optionTitles) {
             $fp = fopen('php://output', 'w');
+            $uploadUrl = url('/') . '/' . self::UPLOAD_DIR . '/';
+            $fileUrl = fn ($file) => $file != '' ? $uploadUrl . $file : '';
 
-            header('Content-type: application/csv');
-            header('Content-Disposition: attachment; filename=' . $filename);
-
-            $header = ['Product #', 'Name', 'Code', 'Category', 'Brand', 'Size', 'Color', 'Standard Price ($)', 'Price ($)', 'Vendor', 'Supplier', 'Quantity', 'Customer Qty Per Day', 'Shipping Box', 'Weight', 'Dimension', 'MOQ', 'Gebiz Item', 'IsFeatured', 'IsPromotion', 'Image', 'TDS', 'SDS', 'Options'];
-
-            fputcsv($fp, $header);
+            fputcsv($fp, ['Product #', 'Name', 'Code', 'Category', 'Brand', 'Size', 'Color', 'Standard Price ($)', 'Price ($)', 'Vendor', 'Supplier', 'Quantity', 'Customer Qty Per Day', 'Shipping Box', 'Weight', 'Dimension', 'MOQ', 'Gebiz Item', 'IsFeatured', 'IsPromotion', 'Image', 'TDS', 'SDS', 'Options']);
 
             foreach ($products as $product) {
-                $data = [];
-                $categoryname = $brandname = $image = $tds = $sds = '';
-                $options = '';
-                $productoptions = [];
-                $featured = $promotion = 'No';
-                $types = Category::where('TypeId', '=', $product->Types)->select('EnName')->first();
-                if ($types) {
-                    $categoryname = $types->EnName;
-                }
-
-                $brands = Brand::where('BrandId', '=', $product->Brand)->select('EnName')->first();
-                if ($brands) {
-                    $brandname = $brands->EnName;
-                }
-
-                if ($product->IsFeatured == 1) {
-                    $featured = 'Yes';
-                }
-                if ($product->IsPromotion == 1) {
-                    $promotion = 'Yes';
-                }
-                if ($product->Image != '') {
-                    $image = url('/') . '/uploads/product/' . $product->Image;
-                }
-                if ($product->Tds != '') {
-                    $tds = url('/') . '/uploads/product/' . $product->Tds;
-                }
-                if ($product->Sds != '') {
-                    $sds = url('/') . '/uploads/product/' . $product->Sds;
-                }
-
-                $prodoptions = ProductOptions::where('Prod', '=', $product->Id)->get();
-                if ($prodoptions) {
-                    foreach ($prodoptions as $prodoption) {
-                        $productoptions[] = $prodoption->Title;
-                    }
-                    if (!empty($productoptions)) {
-                        $options = @implode(',', $productoptions);
-                    }
-                }
-
-                $data = [$product->Id, $product->EnName, $product->Code, $categoryname, $brandname, $product->Size, $product->Color, $product->StandardPrice, $product->Price, $product->Vendor, $product->Supplier, $product->Quantity, $product->cust_qty_per_day, $product->ShippingBox, $product->Weight, $product->Dimension, $product->MOQ, $product->gebiz_item, $featured, $promotion, $image, $tds, $sds, $options];
-
-                fputcsv($fp, $data);
+                fputcsv($fp, [
+                    $product->Id,
+                    $product->EnName,
+                    $product->Code,
+                    $categoryNames[$product->Types] ?? '',
+                    $brandNames[$product->Brand] ?? '',
+                    $product->Size,
+                    $product->Color,
+                    $product->StandardPrice,
+                    $product->Price,
+                    $product->Vendor,
+                    $product->Supplier,
+                    $product->Quantity,
+                    $product->cust_qty_per_day,
+                    $product->ShippingBox,
+                    $product->Weight,
+                    $product->Dimension,
+                    $product->MOQ,
+                    $product->gebiz_item,
+                    $product->IsFeatured == 1 ? 'Yes' : 'No',
+                    $product->IsPromotion == 1 ? 'Yes' : 'No',
+                    $fileUrl($product->Image),
+                    $fileUrl($product->Tds),
+                    $fileUrl($product->Sds),
+                    isset($optionTitles[$product->Id]) ? $optionTitles[$product->Id]->pluck('Title')->implode(',') : '',
+                ]);
             }
 
             fclose($fp);
-
-            exit;
-        }
+        }, $filename, ['Content-Type' => 'application/csv']);
     }
 
     public function create()
     {
         $brands = Brand::all();
         $categories = Category::where('ParentLevel', '=', 0)->get();
-        $displayorder = 1;
-        $prods = Product::orderBy('Id', 'DESC')->skip(0)->take(1)->first();
-        if ($prods) {
-            $displayorder = $prods->Id + 1;
-        }
+        $displayorder = (int) Product::max('Id') + 1;
+
         return view('admin.product.create', compact('brands', 'categories', 'displayorder'));
     }
+
     public function store(Request $request)
     {
         $product = new Product();
         $product->EnName = $request->EnName;
-        if (isset($request->UniqueKey) && $request->UniqueKey != '') {
+        if ($request->UniqueKey != '') {
             $product->UniqueKey = $request->UniqueKey;
         } else {
             $uniqkey = str_replace([' ', '/', '&', '@', '#'], '-', $request->EnName);
@@ -356,11 +145,7 @@ class ProductController extends Controller
         $product->StandardPrice = $request->StandardPrice;
         $product->Vendor = $request->Vendor;
         $product->Supplier = $request->Supplier;
-        if (isset($request->gebiz_item)) {
-            $product->gebiz_item = $request->gebiz_item;
-        } else {
-            $product->gebiz_item = 0;
-        }
+        $product->gebiz_item = $request->gebiz_item ?? 0;
         $product->Color = $request->Color;
         $product->Size = $request->Size;
         $product->Specs = $request->Specs;
@@ -383,229 +168,122 @@ class ProductController extends Controller
         $product->MetaDesc = $request->MetaDesc;
         $product->ProdStatus = $request->ProdStatus;
         $product->ProdTags = $request->ProdTags;
-        $filename = $largefilename = $tdsfilename = $sdsfilename = '';
-        $mobilefilename = $mobilelargefilename = '';
-        if ($request->hasFile('Image')) {
-            $smallimage = $request->file('Image');
-            $small_image = time() . '.' . $smallimage->getClientOriginalExtension();
-            $filename = $this->safeUploadName($smallimage);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($smallimage, $destinationPath, $filename);
-        }
-        if ($request->hasFile('LargeImage')) {
-            $largeimage = $request->file('LargeImage');
-            $large_image = time() . '.' . $largeimage->getClientOriginalExtension();
-            $largefilename = $this->safeUploadName($largeimage);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($largeimage, $destinationPath, $largefilename);
-        }
 
-        if ($request->hasFile('MobileImage')) {
-            $smallimage = $request->file('MobileImage');
-            $small_image = time() . '.' . $smallimage->getClientOriginalExtension();
-            $mobilefilename = $this->safeUploadName($smallimage);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($smallimage, $destinationPath, $mobilefilename);
+        foreach (['Image', 'LargeImage', 'MobileImage', 'MobileLargeImage', 'Tds', 'Sds'] as $field) {
+            $product->{$field} = $this->uploadProductFile($request, $field);
         }
-        if ($request->hasFile('MobileLargeImage')) {
-            $largeimage = $request->file('MobileLargeImage');
-            $large_image = time() . '.' . $largeimage->getClientOriginalExtension();
-            $mobilelargefilename = $this->safeUploadName($largeimage);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($largeimage, $destinationPath, $mobilelargefilename);
-        }
-
-        if ($request->hasFile('Tds')) {
-            $filetds = $request->file('Tds');
-            $file_tds = time() . '.' . $filetds->getClientOriginalExtension();
-            $tdsfilename = $this->safeUploadName($filetds);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($filetds, $destinationPath, $tdsfilename);
-        }
-        if ($request->hasFile('Sds')) {
-            $filesds = $request->file('Sds');
-            $file_sds = time() . '.' . $filesds->getClientOriginalExtension();
-            $sdsfilename = $this->safeUploadName($filesds);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($filesds, $destinationPath, $sdsfilename);
-        }
-
-        $product->Image = $filename;
-        $product->LargeImage = $largefilename;
-        $product->MobileImage = $mobilefilename;
-        $product->MobileLargeImage = $mobilelargefilename;
-        $product->Tds = $tdsfilename;
-        $product->Sds = $sdsfilename;
 
         foreach ($this->productExtraFields($request) as $column => $value) {
             $product->{$column} = $value;
         }
 
         $product->DisplayOrder = $request->DisplayOrder;
-
         $product->save();
-        return redirect('/admin/products')->with('message', 'Product added successfully');
 
+        return redirect('/admin/products')->with('message', 'Product added successfully');
     }
+
     public function edit($id)
     {
         $brands = Brand::all();
         $categories = Category::where('ParentLevel', '=', 0)->get();
         $product = Product::find($id);
+        $adminrole = $this->adminRole();
 
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
         return view('admin.product.edit', compact('product', 'brands', 'categories', 'adminrole'));
     }
+
     public function update(Request $request)
     {
-        //print_r($request->all()); exit;
-
         $id = $request->id;
-        $filename = $largefilename = $tdsfilename = $sdsfilename = '';
-        $mobilefilename = $mobilelargefilename = '';
 
-        $adminrole = '';
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
+        if ($this->adminRole() == 5) {
+            Product::where('Id', '=', $id)->update(['barcode' => $request->barcode]);
+            return $this->redirectToProducts('Product Successfully Updated!');
         }
-        if ($adminrole == 5) {
-            Product::where('Id', '=', $id)->update(array('barcode' => $request->barcode));
-        } else {
-            if ($request->hasFile('Image')) {
-                $smallimage = $request->file('Image');
-                $small_image = time() . '.' . $smallimage->getClientOriginalExtension();
-                $filename = $this->safeUploadName($smallimage);
-                $destinationPath = public_path('uploads/product');
-                $this->storeUpload($smallimage, $destinationPath, $filename);
-            } else {
-                $filename = $request->ExistImage;
-            }
-            if ($request->hasFile('LargeImage')) {
-                $largeimage = $request->file('LargeImage');
-                $large_image = time() . '.' . $largeimage->getClientOriginalExtension();
-                $largefilename = $this->safeUploadName($largeimage);
-                $destinationPath = public_path('uploads/product');
-                $this->storeUpload($largeimage, $destinationPath, $largefilename);
-            } else {
-                $largefilename = $request->ExistLargeImage;
-            }
 
-            if ($request->hasFile('MobileImage')) {
-                $smallimage = $request->file('MobileImage');
-                $small_image = time() . '.' . $smallimage->getClientOriginalExtension();
-                $mobilefilename = $this->safeUploadName($smallimage);
-                $destinationPath = public_path('uploads/product');
-                $this->storeUpload($smallimage, $destinationPath, $mobilefilename);
-            } else {
-                $mobilefilename = $request->ExistMobileImage;
-            }
-            if ($request->hasFile('MobileLargeImage')) {
-                $largeimage = $request->file('MobileLargeImage');
-                $large_image = time() . '.' . $largeimage->getClientOriginalExtension();
-                $mobilelargefilename = $this->safeUploadName($largeimage);
-                $destinationPath = public_path('uploads/product');
-                $this->storeUpload($largeimage, $destinationPath, $mobilelargefilename);
-            } else {
-                $mobilelargefilename = $request->ExistMobileLargeImage;
-            }
+        $productdata = [
+            'EnName' => $request->EnName,
+            'UniqueKey' => $request->UniqueKey,
+            'ProdCode' => $request->ProdCode,
+            'barcode' => $request->barcode,
+            'Types' => $request->Types,
+            'Brand' => $request->Brand,
+            'Price' => $request->Price,
+            'StandardPrice' => $request->StandardPrice,
+            'Vendor' => $request->Vendor,
+            'Supplier' => $request->Supplier,
+            'gebiz_item' => $request->gebiz_item ?? 0,
+            'Color' => $request->Color,
+            'Size' => $request->Size,
+            'Specs' => $request->Specs,
+            'Dimension' => $request->Dimension,
+            'MOQ' => $request->MOQ,
+            'unspsc' => $request->unspsc,
+            'Quantity' => $request->Quantity,
+            'cust_qty_per_day' => $request->cust_qty_per_day,
+            'ShippingBox' => $request->ShippingBox,
+            'Weight' => $request->Weight,
+            'Video' => $request->Video,
+            'IsFeatured' => $request->IsFeatured,
+            'IsPromotion' => $request->IsPromotion,
+            'IsOverseasShippingTrue' => $request->IsOverseasShippingTrue,
+            'EnInfo' => $request->EnInfo,
+            'MetaTitle' => $request->MetaTitle,
+            'MetaKey' => $request->MetaKey,
+            'MetaDesc' => $request->MetaDesc,
+            'ProdStatus' => $request->ProdStatus,
+            'EnShortDesc' => $request->EnShortDesc,
+            'ProdTags' => $request->ProdTags,
+        ];
 
-            if ($request->hasFile('Tds')) {
-                $filetds = $request->file('Tds');
-                $file_tds = time() . '.' . $filetds->getClientOriginalExtension();
-                $tdsfilename = $this->safeUploadName($filetds);
-                $destinationPath = public_path('uploads/product');
-                $this->storeUpload($filetds, $destinationPath, $tdsfilename);
-            } else {
-                $tdsfilename = $request->ExistTds;
-            }
-            if ($request->hasFile('Sds')) {
-                $filesds = $request->file('Sds');
-                $file_sds = time() . '.' . $filesds->getClientOriginalExtension();
-                $sdsfilename = $this->safeUploadName($filesds);
-                $destinationPath = public_path('uploads/product');
-                $this->storeUpload($filesds, $destinationPath, $sdsfilename);
-            } else {
-                $sdsfilename = $request->ExistSds;
-            }
-
-            if (isset($request->gebiz_item)) {
-                $gebizitem = $request->gebiz_item;
-            } else {
-                $gebizitem = 0;
-            }
-
-            $productdata = array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'ProdCode' => $request->ProdCode, 'barcode' => $request->barcode, 'Types' => $request->Types, 'Brand' => $request->Brand, 'Price' => $request->Price, 'StandardPrice' => $request->StandardPrice, 'Vendor' => $request->Vendor, 'Supplier' => $request->Supplier, 'gebiz_item' => $gebizitem, 'Color' => $request->Color, 'Size' => $request->Size, 'Specs' => $request->Specs, 'Dimension' => $request->Dimension, 'MOQ' => $request->MOQ, 'unspsc' => $request->unspsc, 'Quantity' => $request->Quantity, 'cust_qty_per_day' => $request->cust_qty_per_day, 'ShippingBox' => $request->ShippingBox, 'Weight' => $request->Weight, 'Video' => $request->Video, 'IsFeatured' => $request->IsFeatured, 'IsPromotion' => $request->IsPromotion, 'IsOverseasShippingTrue' => $request->IsOverseasShippingTrue, 'EnInfo' => $request->EnInfo, 'MetaTitle' => $request->MetaTitle, 'MetaKey' => $request->MetaKey, 'MetaDesc' => $request->MetaDesc, 'ProdStatus' => $request->ProdStatus, 'Image' => $filename, 'LargeImage' => $largefilename, 'MobileImage' => $mobilefilename, 'MobileLargeImage' => $mobilelargefilename, 'Tds' => $tdsfilename, 'Sds' => $sdsfilename, 'EnShortDesc' => $request->EnShortDesc, 'ProdTags' => $request->ProdTags);
-            if ($request->has('IsNewarrival')) {
-                $productdata['IsNewarrival'] = (int) $request->IsNewarrival;
-            }
-            Product::where('Id', '=', $id)->update(array_merge($productdata, $this->productExtraFields($request)));
+        // A new upload replaces the file; otherwise keep the one the form posted back.
+        foreach (['Image', 'LargeImage', 'MobileImage', 'MobileLargeImage', 'Tds', 'Sds'] as $field) {
+            $productdata[$field] = $this->uploadProductFile($request, $field, $request->{'Exist' . $field});
         }
-        $filterqry = '';
-        if (Session::has('searchQtytype')) {
-            $filterqry = "?status=" . Session::get('searchStatus') . "&Types=" . Session::get('searchTypes') . "&Brand=" . Session::get('searchBrand') . "&Nametype=" . Session::get('searchNametype') . "&EnName=" . Session::get('searchEnName') . "&Qtytype=" . Session::get('searchQtytype') . "&Qty=" . Session::get('searchQty') . "&productcode=" . Session::get('searchProductCode') . "&IsPromotion=" . Session::get('searchIsPromotion') . "&sortcolumn=" . Session::get('searchSortColumn');
+
+        if ($request->has('IsNewarrival')) {
+            $productdata['IsNewarrival'] = (int) $request->IsNewarrival;
         }
-        return redirect('/admin/products' . $filterqry)->with('success', 'Product Successfully Updated!');
+
+        Product::where('Id', '=', $id)->update(array_merge($productdata, $this->productExtraFields($request)));
+
+        return $this->redirectToProducts('Product Successfully Updated!');
     }
 
-    /**
-     * Remove the specified resource from storage.
-     *
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
-     */
     public function destroy($id)
     {
         Product::where('Id', '=', $id)->delete();
-        $filterqry = '';
-        if (Session::has('searchQtytype')) {
-            $filterqry = "?status=" . Session::get('searchStatus') . "&Types=" . Session::get('searchTypes') . "&Brand=" . Session::get('searchBrand') . "&Nametype=" . Session::get('searchNametype') . "&EnName=" . Session::get('searchEnName') . "&Qtytype=" . Session::get('searchQtytype') . "&Qty=" . Session::get('searchQty') . "&productcode=" . Session::get('searchProductCode') . "&IsPromotion=" . Session::get('searchIsPromotion') . "&sortcolumn=" . Session::get('searchSortColumn');
-        }
-        return redirect('/admin/products' . $filterqry)->with('success', 'Product Successfully Deleted!');
+
+        return $this->redirectToProducts('Product Successfully Deleted!');
     }
 
     public function updatestatus($id, $status)
     {
-        $statusval = 1;
-        if ($status == 1) {
-            $statusval = 0;
-        }
-        Product::where('Id', '=', $id)->update(array('ProdStatus' => $statusval));
-        $filterqry = '';
+        Product::where('Id', '=', $id)->update(['ProdStatus' => $status == 1 ? 0 : 1]);
 
-        if (Session::has('searchQtytype')) {
-            $filterqry = "?status=" . Session::get('searchStatus') . "&Types=" . Session::get('searchTypes') . "&Brand=" . Session::get('searchBrand') . "&Nametype=" . Session::get('searchNametype') . "&EnName=" . Session::get('searchEnName') . "&Qtytype=" . Session::get('searchQtytype') . "&Qty=" . Session::get('searchQty') . "&productcode=" . Session::get('searchProductCode') . "&IsPromotion=" . Session::get('searchIsPromotion') . "&sortcolumn=" . Session::get('searchSortColumn');
-        }
-
-        return redirect('/admin/products' . $filterqry)->with('success', 'Product Status Successfully Updated!');
+        return $this->redirectToProducts('Product Status Successfully Updated!');
     }
 
     public function quantity($id)
     {
         $product = Product::find($id);
+
         return view('admin.product.quantity', compact('product'));
     }
 
     public function updatequantity(Request $request)
     {
-        $id = $request->id;
-        $remainingqty = $request->remaining_qty;
-        $qty = $request->Quantity + $remainingqty;
-        Product::where('Id', '=', $id)->update(array('Quantity' => $qty));
-        $filterqry = '';
+        Product::where('Id', '=', $request->id)->update(['Quantity' => $request->Quantity + $request->remaining_qty]);
 
-        if (Session::has('searchQtytype')) {
-            $filterqry = "?status=" . Session::get('searchStatus') . "&Types=" . Session::get('searchTypes') . "&Brand=" . Session::get('searchBrand') . "&Nametype=" . Session::get('searchNametype') . "&EnName=" . Session::get('searchEnName') . "&Qtytype=" . Session::get('searchQtytype') . "&Qty=" . Session::get('searchQty') . "&productcode=" . Session::get('searchProductCode') . "&IsPromotion=" . Session::get('searchIsPromotion') . "&sortcolumn=" . Session::get('searchSortColumn');
-        }
-
-        return redirect('/admin/products' . $filterqry)->with('success', 'Product Status Successfully Updated!');
+        return $this->redirectToProducts('Product Status Successfully Updated!');
     }
 
     public function gallery($id)
     {
         $product = Product::where('Id', '=', $id)->first();
         $galleries = ProductGallery::where('ProdId', '=', $id)->get();
+
         return view('admin.product.gallery', compact('galleries', 'product'));
     }
 
@@ -613,26 +291,11 @@ class ProductController extends Controller
     {
         $id = $request->id;
 
-        $filename = $largefilename = '';
-        if ($request->hasFile('Image')) {
-            $smallimage = $request->file('Image');
-            $small_image = time() . '.' . $smallimage->getClientOriginalExtension();
-            $filename = $this->safeUploadName($smallimage);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($smallimage, $destinationPath, $filename);
-        }
-        if ($request->hasFile('LargeImage')) {
-            $largeimage = $request->file('LargeImage');
-            $large_image = time() . '.' . $largeimage->getClientOriginalExtension();
-            $largefilename = $this->safeUploadName($largeimage);
-            $destinationPath = public_path('uploads/product');
-            $this->storeUpload($largeimage, $destinationPath, $largefilename);
-        }
         $productgallery = new ProductGallery();
         $productgallery->ProdId = $id;
         $productgallery->Title = $request->Title;
-        $productgallery->Image = $filename;
-        $productgallery->LargeImage = $largefilename;
+        $productgallery->Image = $this->uploadProductFile($request, 'Image');
+        $productgallery->LargeImage = $this->uploadProductFile($request, 'LargeImage');
         $productgallery->Status = $request->Status;
         $productgallery->save();
 
@@ -641,16 +304,8 @@ class ProductController extends Controller
 
     public function updategallerystatus($id, $status)
     {
-        $statusval = 1;
-        if ($status == 1) {
-            $statusval = 0;
-        }
-        ProductGallery::where('Id', '=', $id)->update(array('Status' => $statusval));
-        $productid = 0;
-        $productgallery = ProductGallery::where('Id', '=', $id)->select('ProdId')->first();
-        if ($productgallery) {
-            $productid = $productgallery->ProdId;
-        }
+        ProductGallery::where('Id', '=', $id)->update(['Status' => $status == 1 ? 0 : 1]);
+        $productid = ProductGallery::where('Id', '=', $id)->value('ProdId') ?? 0;
 
         return redirect('/admin/products/' . $productid . '/gallery')->with('success', 'Product Status Successfully Updated!');
     }
@@ -660,9 +315,8 @@ class ProductController extends Controller
         $product = Product::where('Id', '=', $id)->first();
         $prodoptions = ProductOptions::where('Prod', '=', $id)->get();
         $editoption = [];
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
+        $adminrole = $this->adminRole();
+
         return view('admin.product.options', compact('prodoptions', 'product', 'editoption', 'id', 'adminrole'));
     }
 
@@ -675,20 +329,13 @@ class ProductController extends Controller
         $productoptions->Title = $request->Title;
         $productoptions->barcode = $request->barcode;
         $productoptions->Price = $request->Price;
-        if (isset($request->Quantity)) {
-            $productoptions->Quantity = $request->Quantity;
-        } else {
-            $productoptions->Quantity = 0;
-        }
-        if (isset($request->cust_qty_per_day)) {
-            $productoptions->cust_qty_per_day = $request->cust_qty_per_day;
-        } else {
-            $productoptions->cust_qty_per_day = 0;
-        }
+        $productoptions->Quantity = $request->Quantity ?? 0;
+        $productoptions->cust_qty_per_day = $request->cust_qty_per_day ?? 0;
         $productoptions->ShippingBox = $request->ShippingBox;
         $productoptions->Weight = $request->Weight;
         $productoptions->Status = $request->Status;
         $productoptions->save();
+
         return redirect('/admin/products/' . $id . '/productoptions')->with('success', 'Product Options Successfully Added!');
     }
 
@@ -697,200 +344,75 @@ class ProductController extends Controller
         $product = Product::where('Id', '=', $prodid)->first();
         $prodoptions = ProductOptions::where('Prod', '=', $prodid)->get();
         $editoption = ProductOptions::where('Id', '=', $id)->first();
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
+        $adminrole = $this->adminRole();
+
         return view('admin.product.options', compact('prodoptions', 'product', 'editoption', 'adminrole'));
     }
 
     public function updateoptions(Request $request)
     {
-        $id = $request->id;
         $editid = $request->editid;
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
-        if ($adminrole == 5) {
-            ProductOptions::where('Id', '=', $editid)->update(array('barcode' => $request->barcode));
+
+        if ($this->adminRole() == 5) {
+            ProductOptions::where('Id', '=', $editid)->update(['barcode' => $request->barcode]);
         } else {
-            $qty = 0;
-            if (isset($request->Quantity)) {
-                $qty = $request->Quantity;
-            }
-            $cust_qty_per_day = 0;
-            if (isset($request->cust_qty_per_day)) {
-                $cust_qty_per_day = $request->cust_qty_per_day;
-            }
-
-            ProductOptions::where('Id', '=', $editid)->update(array('Title' => $request->Title, 'barcode' => $request->barcode, 'Price' => $request->Price, 'Quantity' => $qty, 'cust_qty_per_day' => $cust_qty_per_day, 'ShippingBox' => $request->ShippingBox, 'Weight' => $request->Weight, 'Status' => $request->Status));
+            ProductOptions::where('Id', '=', $editid)->update([
+                'Title' => $request->Title,
+                'barcode' => $request->barcode,
+                'Price' => $request->Price,
+                'Quantity' => $request->Quantity ?? 0,
+                'cust_qty_per_day' => $request->cust_qty_per_day ?? 0,
+                'ShippingBox' => $request->ShippingBox,
+                'Weight' => $request->Weight,
+                'Status' => $request->Status,
+            ]);
         }
 
-        return redirect('/admin/products/' . $id . '/productoptions')->with('success', 'Product Options Successfully Added!');
+        return redirect('/admin/products/' . $request->id . '/productoptions')->with('success', 'Product Options Successfully Added!');
     }
 
     public function updateoptionstatus($id, $status)
     {
-        $statusval = 1;
-        if ($status == 1) {
-            $statusval = 0;
-        }
-        $option = ProductOptions::where('Id', '=', $id)->select('Prod')->first();
-        ProductOptions::where('Id', '=', $id)->update(array('Status' => $statusval));
-        return redirect('/admin/products/' . $option->Prod . '/productoptions')->with('success', 'Product Option Status Successfully Updated!');
+        $prodid = ProductOptions::where('Id', '=', $id)->value('Prod');
+        ProductOptions::where('Id', '=', $id)->update(['Status' => $status == 1 ? 0 : 1]);
+
+        return redirect('/admin/products/' . $prodid . '/productoptions')->with('success', 'Product Option Status Successfully Updated!');
     }
 
     public function bulkoptionupdate(Request $request)
     {
-        //print_r($request->all());
-        $bulkaction = $request->bulk_action;
-        $optionids = $request->optionids;
-        $prodid = $request->prodid;
-        if ($bulkaction == 'delete') {
-            if (is_array($optionids)) {
-                foreach ($optionids as $optionid) {
-                    ProductOptions::where('Id', '=', $optionid)->delete();
-                }
-            }
-        } elseif ($bulkaction == 'update_price') {
-            if (is_array($optionids)) {
-                foreach ($optionids as $optionid) {
-                    $field = 'Price' . $optionid;
-                    $price = $request->{$field};
-                    ProductOptions::where('Id', '=', $optionid)->update(array('Price' => $price));
-                }
-            }
-        } elseif ($bulkaction == 'update_qty') {
-            if (is_array($optionids)) {
-                foreach ($optionids as $optionid) {
-                    $field = 'Quantity' . $optionid;
-                    $qty = $request->{$field};
-                    ProductOptions::where('Id', '=', $optionid)->update(array('Quantity' => $qty));
-                }
-            }
-        } elseif ($bulkaction == 'update_boxsize') {
-            if (is_array($optionids)) {
-                foreach ($optionids as $optionid) {
-                    $field = 'ShippingBox' . $optionid;
-                    $shipbox = $request->{$field};
-                    ProductOptions::where('Id', '=', $optionid)->update(array('ShippingBox' => $shipbox));
-                }
-            }
-        } elseif ($bulkaction == 'update_custqty') {
-            if (is_array($optionids)) {
-                foreach ($optionids as $optionid) {
-                    $field = 'custqty' . $optionid;
-                    $custqty = $request->{$field};
-                    ProductOptions::where('Id', '=', $optionid)->update(array('cust_qty_per_day' => $custqty));
-                }
-            }
-        }
-        return redirect('/admin/products/' . $prodid . '/productoptions')->with('success', 'Product Option Successfully Updated!');
+        $this->applyBulkAction(ProductOptions::class, $request, $request->optionids, [], [
+            // bulk_action => [request field prefix (+ option id), column]
+            'update_price' => ['Price', 'Price'],
+            'update_qty' => ['Quantity', 'Quantity'],
+            'update_boxsize' => ['ShippingBox', 'ShippingBox'],
+            'update_custqty' => ['custqty', 'cust_qty_per_day'],
+        ]);
+
+        return redirect('/admin/products/' . $request->prodid . '/productoptions')->with('success', 'Product Option Successfully Updated!');
     }
 
     public function bulkupdate(Request $request)
     {
-        //print_r($request->all());
-        $bulkaction = $request->bulk_action;
-        $productids = $request->productids;
-        if ($bulkaction == 'delete') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->delete();
-                }
-            }
-        } elseif ($bulkaction == 'assign_promo') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->update(array('IsPromotion' => 1));
-                }
-            }
-        } elseif ($bulkaction == 'remove_promo') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->update(array('IsPromotion' => 0));
-                }
-            }
-        } elseif ($bulkaction == 'assign_new') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->update(array('IsNewarrival' => 1));
-                }
-            }
-        } elseif ($bulkaction == 'remove_new') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->update(array('IsNewarrival' => 0));
-                }
-            }
-        } elseif ($bulkaction == 'status_active') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->update(array('ProdStatus' => 1));
-                }
-            }
-        } elseif ($bulkaction == 'status_inactive') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    Product::where('Id', '=', $productid)->update(array('ProdStatus' => 0));
-                }
-            }
-        } elseif ($bulkaction == 'update_price') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    $field = 'Price' . $productid;
-                    $price = $request->{$field};
-                    Product::where('Id', '=', $productid)->update(array('Price' => $price));
-                }
-            }
-        } elseif ($bulkaction == 'update_weight') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    $field = 'Weight' . $productid;
-                    $weight = $request->{$field};
-                    Product::where('Id', '=', $productid)->update(array('Weight' => $weight));
-                }
-            }
-        } elseif ($bulkaction == 'update_qty') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    $field = 'Qty' . $productid;
-                    $qty = $request->{$field};
-                    Product::where('Id', '=', $productid)->update(array('Quantity' => $qty));
-                }
-            }
-        } elseif ($bulkaction == 'update_boxsize') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    $field = 'ShippingBox' . $productid;
-                    $shipbox = $request->{$field};
-                    Product::where('Id', '=', $productid)->update(array('ShippingBox' => $shipbox));
-                }
-            }
-        } elseif ($bulkaction == 'update_custqty') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    $field = 'cust_qty' . $productid;
-                    $custqty = $request->{$field};
-                    Product::where('Id', '=', $productid)->update(array('cust_qty_per_day' => $custqty));
-                }
-            }
-        } elseif ($bulkaction == 'update_disporder') {
-            if (is_array($productids)) {
-                foreach ($productids as $productid) {
-                    $field = 'dorder' . $productid;
-                    $displayorder = $request->{$field};
-                    Product::where('Id', '=', $productid)->update(array('DisplayOrder' => $displayorder));
-                }
+        $this->applyBulkAction(Product::class, $request, $request->productids, [
+            // bulk_action => [column, value] set on every selected product
+            'assign_promo' => ['IsPromotion', 1],
+            'remove_promo' => ['IsPromotion', 0],
+            'assign_new' => ['IsNewarrival', 1],
+            'remove_new' => ['IsNewarrival', 0],
+            'status_active' => ['ProdStatus', 1],
+            'status_inactive' => ['ProdStatus', 0],
+        ], [
+            // bulk_action => [request field prefix (+ product id), column]
+            'update_price' => ['Price', 'Price'],
+            'update_weight' => ['Weight', 'Weight'],
+            'update_qty' => ['Qty', 'Quantity'],
+            'update_boxsize' => ['ShippingBox', 'ShippingBox'],
+            'update_custqty' => ['cust_qty', 'cust_qty_per_day'],
+            'update_disporder' => ['dorder', 'DisplayOrder'],
+        ]);
 
-            }
-        }
-        $filterqry = '';
-
-        if (Session::has('searchQtytype')) {
-            $filterqry = "?status=" . Session::get('searchStatus') . "&Types=" . Session::get('searchTypes') . "&Brand=" . Session::get('searchBrand') . "&Nametype=" . Session::get('searchNametype') . "&EnName=" . Session::get('searchEnName') . "&Qtytype=" . Session::get('searchQtytype') . "&Qty=" . Session::get('searchQty') . "&productcode=" . Session::get('searchProductCode') . "&IsPromotion=" . Session::get('searchIsPromotion') . "&sortcolumn=" . Session::get('searchSortColumn');
-        }
-
-        return redirect('/admin/products' . $filterqry)->with('success', 'Product Successfully Updated!');
+        return $this->redirectToProducts('Product Successfully Updated!');
     }
 
     public function groupprice($id)
@@ -899,6 +421,7 @@ class ProductController extends Controller
         $groupprices = ProductPrices::where('Prod', '=', $id)->get();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
         $editprice = [];
+
         return view('admin.product.groupprice', compact('groupprices', 'product', 'editprice', 'groups'));
     }
 
@@ -910,6 +433,7 @@ class ProductController extends Controller
         $productprice->Price = $request->Price;
         $productprice->Status = $request->Status;
         $productprice->save();
+
         return redirect('/admin/products/' . $request->productid . '/groupprice')->with('success', 'Group Price Successfully Added!');
     }
 
@@ -918,37 +442,166 @@ class ProductController extends Controller
         $product = Product::where('Id', '=', $productid)->first();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
         $groupprices = ProductPrices::where('Prod', '=', $productid)->get();
-        $editprice = ProductPrices::where('Prod', '=', $productid)->where('Id', '=', $id)->first();
+        $editprice = $groupprices->firstWhere('Id', $id);
+
         return view('admin.product.groupprice', compact('product', 'groups', 'groupprices', 'editprice'));
     }
 
     public function updategroupprice(Request $request)
     {
-        $editid = $request->editid;
-        ProductPrices::where('Id', '=', $editid)->update(array('GroupId' => $request->GroupId, 'Prod' => $request->productid, 'Price' => $request->Price, 'Status' => $request->Status));
+        ProductPrices::where('Id', '=', $request->editid)->update([
+            'GroupId' => $request->GroupId,
+            'Prod' => $request->productid,
+            'Price' => $request->Price,
+            'Status' => $request->Status,
+        ]);
+
         return redirect('admin/products/' . $request->productid . '/groupprice')->with('success', 'Group Price Successfully Updated');
     }
 
     public function destroygroupprice($id, $productid)
     {
         ProductPrices::where('Id', '=', $id)->delete();
+
         return redirect('admin/products/' . $productid . '/groupprice')->with('success', 'Group Price Successfully Deleted');
     }
 
     public function clearproductsearch()
     {
-        Session::forget('searchStatus');
-        Session::forget('searchTypes');
-        Session::forget('searchBrand');
-        Session::forget('searchNametype');
-        Session::forget('searchEnName');
-        Session::forget('searchQtytype');
-        Session::forget('searchQty');
-        Session::forget('searchProductCode');
-        Session::forget('searchIsPromotion');
-        Session::forget('searchIsNewarrival');
-        Session::forget('searchSortColumn');
+        Session::forget(array_values(self::SEARCH_FILTERS));
+
         return redirect('admin/products');
+    }
+
+    /**
+     * The list filters: a value in the request is used and remembered in the
+     * session; a filter the request leaves out falls back to the remembered one.
+     */
+    private function rememberSearchFilters(Request $request)
+    {
+        $filters = [];
+        foreach (self::SEARCH_FILTERS as $field => $sessionKey) {
+            if (isset($request->{$field})) {
+                Session::put($sessionKey, $request->{$field});
+            }
+            $filters[$field] = Session::get($sessionKey, '');
+        }
+
+        return $filters;
+    }
+
+    /**
+     * Raw WHERE clause for the product list and export. Numbers are cast and
+     * text is quoted, so no request value reaches the SQL as written.
+     */
+    private function productFilterSql(array $f)
+    {
+        $where = ['Id > 0'];
+
+        if ($f['status'] != '') {
+            $where[] = 'ProdStatus = ' . (int) $f['status'];
+        }
+        if ($f['Types'] != '' && $f['Types'] > 0) {
+            $where[] = 'Types = ' . (int) $f['Types'];
+        }
+        if ($f['Brand'] != '' && $f['Brand'] > 0) {
+            $where[] = 'Brand = ' . (int) $f['Brand'];
+        }
+        if ($f['EnName'] != '') {
+            $where[] = $f['Nametype'] == 1
+                ? 'EnName = ' . $this->sqlQuote($f['EnName'])
+                : 'EnName LIKE ' . $this->sqlLike($f['EnName']);
+        }
+        if ($f['Qty'] != '' && $f['Qty'] > 0) {
+            $where[] = 'Quantity ' . ($f['Qtytype'] == 1 ? '=' : '<=') . ' ' . (int) $f['Qty'];
+        }
+        if ($f['productcode'] != '') {
+            $where[] = 'Code = ' . $this->sqlQuote($f['productcode']);
+        }
+        if ($f['barcode'] != '') {
+            // Match the product's own barcode or the barcode of any of its options.
+            $optionProductIds = ProductOptions::where('barcode', 'LIKE', '%' . $f['barcode'] . '%')->pluck('Prod')->all();
+            $where[] = '(barcode LIKE ' . $this->sqlLike($f['barcode']) . ' OR Id in(' . $this->sqlIdList($optionProductIds) . '))';
+        }
+        if ($f['IsPromotion'] != '') {
+            $where[] = 'IsPromotion = ' . (int) $f['IsPromotion'];
+        }
+        if ($f['IsNewarrival'] != '') {
+            $where[] = 'IsNewarrival = ' . (int) $f['IsNewarrival'];
+        }
+
+        return implode(' AND ', $where);
+    }
+
+    /** [column, direction] for a sortcolumn value. */
+    private function productSort($sortcolumn)
+    {
+        return self::SORT_OPTIONS[(int) $sortcolumn] ?? ['Id', 'DESC'];
+    }
+
+    /** Back to the product list with the remembered filters in the URL. */
+    private function redirectToProducts($message)
+    {
+        $query = [];
+        foreach (self::SEARCH_FILTERS as $field => $sessionKey) {
+            if (Session::has($sessionKey)) {
+                $query[$field] = Session::get($sessionKey);
+            }
+        }
+
+        $url = '/admin/products' . ($query ? '?' . http_build_query($query) : '');
+
+        return redirect($url)->with('success', $message);
+    }
+
+    /**
+     * Store an uploaded product file and return its name, or $fallback when
+     * the field has no upload.
+     */
+    private function uploadProductFile(Request $request, $field, $fallback = '')
+    {
+        if (!$request->hasFile($field)) {
+            return $fallback;
+        }
+
+        $file = $request->file($field);
+        $filename = $this->safeUploadName($file);
+        $this->storeUpload($file, public_path(self::UPLOAD_DIR), $filename);
+
+        return $filename;
+    }
+
+    /**
+     * Runs a bulk action from the list pages on the selected ids: 'delete',
+     * one of $setActions (same value on every row) or one of $fieldActions
+     * (each row's value posted as <prefix><id>).
+     */
+    private function applyBulkAction($model, Request $request, $ids, array $setActions, array $fieldActions)
+    {
+        if (!is_array($ids) || empty($ids)) {
+            return;
+        }
+
+        $action = $request->bulk_action;
+
+        if ($action == 'delete') {
+            $model::whereIn('Id', $ids)->delete();
+        } elseif (isset($setActions[$action])) {
+            [$column, $value] = $setActions[$action];
+            $model::whereIn('Id', $ids)->update([$column => $value]);
+        } elseif (isset($fieldActions[$action])) {
+            [$prefix, $column] = $fieldActions[$action];
+            DB::transaction(function () use ($model, $request, $ids, $prefix, $column) {
+                foreach ($ids as $id) {
+                    $model::where('Id', '=', $id)->update([$column => $request->{$prefix . $id}]);
+                }
+            });
+        }
+    }
+
+    private function adminRole($default = '')
+    {
+        return Session::get('priority', $default);
     }
 
     /**
@@ -958,9 +611,9 @@ class ProductController extends Controller
      */
     private function productExtraFields(Request $request)
     {
-        if (!$request->has('enquiryNotes') && !$request->has('onlineExclusiveNotes') && !$request->has('warningMessage')) {
-            return [];
-        }
+        // if (!$request->has('enquiryNotes') && !$request->has('onlineExclusiveNotes') && !$request->has('warningMessage')) {
+        //     return [];
+        // }
 
         return [
             'onlineExclusive' => (int) ($request->onlineExclusive ?? 0),

@@ -45,30 +45,30 @@ Route::prefix('admin')->group(function () {
         Route::post('/brands/updategroupprice', [Admin\BrandController::class, 'updategroupprice']);
         Route::post('/brands/groupprice/{id}/{brandid}/destroygroupprice', [Admin\BrandController::class, 'destroygroupprice']);
 
-        Route::resource('/products', Admin\ProductController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/products/{id}/destroy', [Admin\ProductController::class, 'destroy']);
-        Route::post('/products/{id}/{status}/updatestatus', [Admin\ProductController::class, 'updatestatus']);
-        Route::post('/products/bulkupdate', [Admin\ProductController::class, 'bulkupdate']);
+        Route::resource('products', Admin\ProductController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('products/{id}/destroy', [Admin\ProductController::class, 'destroy']);
+        Route::get('products/{id}/{status}/updatestatus', [Admin\ProductController::class, 'updatestatus']);
+        Route::post('products/bulkupdate', [Admin\ProductController::class, 'bulkupdate']);
 
-        Route::get('/products/{id}/quantity', [Admin\ProductController::class, 'quantity']);
-        Route::post('/products/updatequantity', [Admin\ProductController::class, 'updatequantity']);
-        Route::get('/products/{id}/gallery', [Admin\ProductController::class, 'gallery']);
-        Route::post('/products/addgallery', [Admin\ProductController::class, 'addgallery']);
-        Route::post('/products/{id}/{status}/updategallerystatus', [Admin\ProductController::class, 'updategallerystatus']);
-        Route::get('/products/{id}/productoptions', [Admin\ProductController::class, 'productoptions']);
-        Route::post('/products/addoptions', [Admin\ProductController::class, 'addoptions']);
-        Route::get('/products/options/{id}/{prodid}/editoptions', [Admin\ProductController::class, 'editproductoptions']);
-        Route::post('/products/updateoptions', [Admin\ProductController::class, 'updateoptions']);
-        Route::post('/products/options/{id}/{status}/updateoptionstatus', [Admin\ProductController::class, 'updateoptionstatus']);
-        Route::post('/products/options/bulkoptionupdate', [Admin\ProductController::class, 'bulkoptionupdate']);
+        Route::get('products/{id}/quantity', [Admin\ProductController::class, 'quantity']);
+        Route::post('products/updatequantity', [Admin\ProductController::class, 'updatequantity']);
+        Route::get('products/{id}/gallery', [Admin\ProductController::class, 'gallery']);
+        Route::post('products/addgallery', [Admin\ProductController::class, 'addgallery']);
+        Route::post('products/{id}/{status}/updategallerystatus', [Admin\ProductController::class, 'updategallerystatus']);
+        Route::get('products/{id}/productoptions', [Admin\ProductController::class, 'productoptions']);
+        Route::post('products/addoptions', [Admin\ProductController::class, 'addoptions']);
+        Route::get('products/options/{id}/{prodid}/editoptions', [Admin\ProductController::class, 'editproductoptions']);
+        Route::post('products/updateoptions', [Admin\ProductController::class, 'updateoptions']);
+        Route::post('products/options/{id}/{status}/updateoptionstatus', [Admin\ProductController::class, 'updateoptionstatus']);
+        Route::post('products/options/bulkoptionupdate', [Admin\ProductController::class, 'bulkoptionupdate']);
 
-        Route::get('/products/{id}/groupprice', [Admin\ProductController::class, 'groupprice']);
-        Route::post('/products/addgroupprice', [Admin\ProductController::class, 'addgroupprice']);
-        Route::get('/products/groupprice/{id}/{productid}/editgroupprice', [Admin\ProductController::class, 'editgroupprice']);
-        Route::post('/products/updategroupprice', [Admin\ProductController::class, 'updategroupprice']);
-        Route::post('/products/groupprice/{id}/{productid}/destroygroupprice', [Admin\ProductController::class, 'destroygroupprice']);
-        Route::get('/exportproducts', [Admin\ProductController::class, 'exportproducts']);
-        Route::get('/clearproductsearch', [Admin\ProductController::class, 'clearproductsearch']);
+        Route::get('products/{id}/groupprice', [Admin\ProductController::class, 'groupprice']);
+        Route::post('products/addgroupprice', [Admin\ProductController::class, 'addgroupprice']);
+        Route::get('products/groupprice/{id}/{productid}/editgroupprice', [Admin\ProductController::class, 'editgroupprice']);
+        Route::post('products/updategroupprice', [Admin\ProductController::class, 'updategroupprice']);
+        Route::post('products/groupprice/{id}/{productid}/destroygroupprice', [Admin\ProductController::class, 'destroygroupprice']);
+        Route::get('exportproducts', [Admin\ProductController::class, 'exportproducts']);
+        Route::get('clearproductsearch', [Admin\ProductController::class, 'clearproductsearch']);
 
         Route::resource('/subscriber', Admin\SubscriberController::class);
         Route::post('/subscriber/{id}/destroy', [Admin\SubscriberController::class, 'destroy']);

@@ -424,7 +424,7 @@ function chkupdatestatus(id, status) {
 	}
 	var chk = confirm('Are you sure! you want to '+statustext+' this product?');
 	if(chk) {
-		window.location = "{{ url('/admin/products') }}/"+id+"/"+status+"/updatestatus";
+		window.location = "{{ url('admin/products') }}/"+id+"/"+status+"/updatestatus";
 	}
 }
 

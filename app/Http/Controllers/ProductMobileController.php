@@ -2,18 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendProductEnquiryEmail;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Customer;
-use App\Models\EmailTemplate;
 use App\Models\Price;
 use App\Models\Product;
 use App\Models\ProductGallery;
 use App\Models\ProductOptions;
+use App\Models\ProductEnquiry;
 use App\Models\ProductReviews;
-use App\Models\Settings;
 use Illuminate\Http\Request;
-use Mail;
 use Storage;
 
 class ProductMobileController extends Controller
@@ -1149,48 +1148,31 @@ class ProductMobileController extends Controller
 
     public function sendqa(Request $request)
     {
-        $data = [];
-        $name = $request->name;
-        $email = $request->email;
-        $question = $request->question;
-        $productcode = $request->productcode;
-        $productname = $request->productname;
+        $productcode = (string) $request->productcode;
+        $productname = (string) $request->productname;
 
-        $settings = Settings::where('id', '=', '1')->first();
-        $adminemail = $settings->admin_email;
-        $companyname = $settings->company_name;
-        $ccemail = $settings->cc_email;
-
-        $logo = url('/') . '/img/logo.png';
-        $logo = '<img src="' . $logo . '">';
-
-        $emailsubject = $emailcontent = '';
-        $emailtemplate = EmailTemplate::where('template_type', '=', '15')->where('status', '=', '1')->first();
-        if ($emailtemplate) {
-            $emailsubject = $emailtemplate->subject;
-            $emailcontent = $emailtemplate->content;
-
-            $emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
-            $emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
-            $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-            $emailcontent = str_replace('{name}', $name, $emailcontent);
-            $emailcontent = str_replace('{email}', $email, $emailcontent);
-            $emailcontent = str_replace('{question}', $question, $emailcontent);
-            $emailcontent = str_replace('{productname}', $productname, $emailcontent);
-            $emailcontent = str_replace('{productcode}', $productcode, $emailcontent);
-
-            $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-            $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-            $headers .= 'X-Mailer: PHP/' . phpversion();
-            $headers .= "MIME-Version: 1.0\r\n";
-            $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-            //@mail('balamurugan.sk@gmail.com', $emailsubject, $emailcontent, $headers);
-            //@mail($adminemail, $emailsubject, $emailcontent, $headers);
-            //@mail($ccemail, $emailsubject, $emailcontent, $headers);
-            Mail::to($adminemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
+        // The app sends no product id or login token here (and its request can't
+        // change yet), so the product is matched on code + name, and the customer
+        // comes from a Sanctum token if one is sent, else the app's usual customerid.
+        $userId = auth('sanctum')->id();
+        if (!$userId && $request->customerid > 0) {
+            $userId = Customer::where('cust_id', '=', (int) $request->customerid)->value('cust_id');
         }
-        $data = response()->json(['response' => 'success', 'message' => 'Your Question Successfully Sent']);
-        return $data;
+
+        // Kept in the DB first, so the question isn't lost if the email isn't delivered.
+        $enquiry = ProductEnquiry::create([
+            'product_id' => ProductEnquiry::findProductId($productcode, $productname),
+            'user_id' => $userId,
+            'name' => (string) $request->name,
+            'email' => (string) $request->email,
+            'notes' => (string) $request->question,
+            'status' => ProductEnquiry::STATUS_NEW,
+        ]);
+
+        // Admin only, no CC, as the app's enquiry email always was.
+        SendProductEnquiryEmail::dispatch($enquiry, $productname, $productcode);
+
+        return response()->json(['response' => 'success', 'message' => 'Your Question Successfully Sent']);
     }
 
     public function listProductsByCategoryWise(Request $request)

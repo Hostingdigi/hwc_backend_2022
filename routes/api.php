@@ -60,7 +60,7 @@ Route::match(['get', 'post'], '/childcategorywithproducts', [ProductMobileContro
 Route::get('/allitems', [ProductMobileController::class, 'allitems']);
 Route::get('/promotionalitemnames', [ProductMobileController::class, 'promotionalitemnames']);
 Route::get('/allitemnames', [ProductMobileController::class, 'allitemnames']);
-Route::any('/sendqa', [ProductMobileController::class, 'sendqa']);
+Route::post('sendqa', [ProductMobileController::class, 'sendqa']);
 
 Route::match(['get', 'post'], '/storeproductrating', [ProductMobileController::class, 'storeproductrating']);
 

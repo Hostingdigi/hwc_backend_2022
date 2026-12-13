@@ -296,6 +296,7 @@
 											<div class="alert" id="qamsg" style="display:none; color:green; font-weight:bold;"></div>
 											<div id="qaerror" style="display:none; color:red; text-align:center;"></div>
 											<form action="" name="qa_frm">
+												<input type="hidden" name="productid" id="qaproductid" value="{{ $productdetail->Id }}">
 												<input type="hidden" name="productname" id="productname" class="rating-value" value="{{ $productdetail->EnName }}">
 												<input type="hidden" name="productcode" id="productcode" class="rating-value" value="{{ $productdetail->ProdCode }}">	
 													<div class="row">
@@ -475,9 +476,13 @@ document.getElementById('submitquestion').addEventListener('click', function(){
 		return false;
 	}
 
-	webApi.post("{{ url('submitqa') }}", {'productname': productname, 'productcode': productcode, 'name': name, 'email': email, 'question':question},
+	let submitBtn = this;
+	if (submitBtn.disabled) return false; // already sending
+
+	webApi.post("{{ url('submitqa') }}", {'productid': document.getElementById('qaproductid').value, 'productname': productname, 'productcode': productcode, 'name': name, 'email': email, 'question':question},
 		function() {
 			errorElement.style.display = 'none';
+			setButtonLoading(submitBtn, true); // disables the button and shows the spinner (layouts/app.blade.php)
 		})
 		.done(function(response) {
 			document.getElementById('qamsg').innerHTML = 'Your Enquiry Successfully Submitted';
@@ -485,6 +490,13 @@ document.getElementById('submitquestion').addEventListener('click', function(){
 			document.getElementById('custemail').value = '';
 			document.getElementById('custname').value = '';
 			document.getElementById('question').value = '';
+		})
+		.fail(function() {
+			errorElement.innerHTML = 'Unable to submit your question. Please try again.';
+			errorElement.style.display = 'block';
+		})
+		.always(function() {
+			setButtonLoading(submitBtn, false);
 		});
 });
 

@@ -17,10 +17,9 @@ use App\Models\ProductReviews;
 use App\Models\Settings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Session;
-use Illuminate\Support\Facades\Log;
-use Throwable;
 
 class ProductController extends Controller
 {
@@ -899,45 +898,19 @@ class ProductController extends Controller
 		$question = $request->question;
 		$productcode = $request->productcode;
 		$productname = $request->productname;
-		
-		$settings = Settings::find(1);
-		$adminemail = $settings->admin_email;
-		$companyname = $settings->company_name;
-		$ccemail = $settings->cc_email;
-		
-		$logo = '<img src="'.url('frontend/images/logo.png').'">';
-		
-		$emailsubject = $emailcontent = '';
-		$emailtemplate = HWCModel\EmailTemplate::where(['template_type' => 15, 'status' => 1])->first();
-		
-		if($emailtemplate)
-		{
-			$emailsubject = $emailtemplate->subject;
-			$emailcontent = $emailtemplate->content;
-			
-			$emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
-			$emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
-			$emailcontent = str_replace('{logo}', $logo, $emailcontent);
-			$emailcontent = str_replace('{name}', $name, $emailcontent);
-			$emailcontent = str_replace('{email}', $email, $emailcontent);			
-			$emailcontent = str_replace('{question}', $question, $emailcontent);
-			$emailcontent = str_replace('{productname}', $productname, $emailcontent);
-			$emailcontent = str_replace('{productcode}', $productcode, $emailcontent);
-			
-            try{
-                Mail::send([],[], function($message) use ($adminemail, $ccemail, $emailsubject, $emailcontent) {
-                    $message->to($adminemail)
-                            ->cc($ccemail)
-                            ->subject($emailsubject)
-                            ->from(env('MAIL_USERNAME'), env('APP_NAME'))
-                            ->html($emailcontent);
-                });
-                // Mail::to($adminemail)->cc($ccemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-            }catch(Throwable $e){
-                Log::info('Enquiry email failed.');
-                Log::error($e->getMessage());
-            }
-		}
+
+		// Kept in the DB first, so the question isn't lost if the email isn't delivered.
+		$enquiry = HWCModel\ProductEnquiry::create([
+			'product_id' => Product::where('Id', '=', (int) $request->productid)->value('Id'), // null if the id isn't a real product
+			'user_id' => auth()->id(), // logged-in customer from the session; null for guests
+			'name' => (string) $name,
+			'email' => (string) $email,
+			'notes' => $question,
+			'status' => HWCModel\ProductEnquiry::STATUS_NEW,
+		]);
+
+		// Queued (jobs table); the scheduled worker builds and sends the admin email.
+		\App\Jobs\SendProductEnquiryEmail::dispatch($enquiry, (string) $productname, (string) $productcode);
 
 		return response()->json([
 			'status' => true,
