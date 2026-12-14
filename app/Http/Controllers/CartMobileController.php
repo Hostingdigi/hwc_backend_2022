@@ -23,6 +23,10 @@ use Illuminate\Support\Facades\DB;
 use App\Services\MobileCheckoutQuote;
 use App\Services\OrderLines;
 use App\Services\PaymentVerifier;
+use App\Services\Payments\GatewayCredentials;
+use App\Services\Payments\StripeConfig;
+use App\Services\Payments\StripePayments;
+use App\Services\Quotations;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -188,9 +192,17 @@ class CartMobileController extends Controller
         // KNOWN BUG (pinned): cartcount is one more than the number of lines
         $cartcount = $rows > 0 ? count($lines) + 1 : 0;
 
-        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata,
-            'subtotal' => $subtotal, 'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => $cartcount]);
+        return response()->json([
+            'response' => 'success', 
+            'message' => 'Shopping Cart', 
+            'cartdetails' => $cartdata,
+            'subtotal' => $subtotal, 
+            'gst' => $gst, 
+            'grandtotal' => $grandtotal, 
+            'cartcount' => $cartcount
+        ]);
     }
+
     public function addItem(Request $request)
     {
 
@@ -382,20 +394,29 @@ class CartMobileController extends Controller
         }
 
         $cart = new Cart();
-        $subtotal = $cart->getCartSubTotal($sesid);
-
-        // KNOWN BUG (pinned): adds tax on top of tax-inclusive prices (7% "GST" without a country)
         $country = $request->has('country_code') && !empty($request->country_code) ? trim($request->country_code) : '';
-        $gstText = 'GST(7%)';
-        $gst = $cart->getGST($subtotal, $country);
-        if (!empty($country)) {
-            [$gstText, $gst] = array_pad(explode('|', (string) $gst, 2), 2, null);
-        }
+        $country = empty($country) ? 'SG' : $country;
+        $subtotal = (float) str_replace(',', '', $cart->getCartSubTotal($sesid));
 
+        // Prices include the country's tax: show the subtotal without it
+        $countryDetails = Country::where('countrycode', $country)->first();
+        $taxAmount = round((($subtotal * $countryDetails->taxpercentage) / (100 + $countryDetails->taxpercentage)), 2);
+        $subtotal = round($subtotal - $taxAmount, 2);
+
+        $taxDetails = $this->cartServices->getTax($subtotal, $country);
+        $gst = $taxDetails['taxTotal'];
         $grandtotal = $cart->getGrandTotal($subtotal, $gst);
 
-        return response()->json(['response' => 'success', 'message' => $message, 'subtotal' => $subtotal, 'gstText' => $gstText,
-            'gst' => $gst, 'grandtotal' => $grandtotal, 'cartcount' => count($lines), 'cartdetails' => $lines]);
+        return response()->json([
+            'response' => 'success', 
+            'message' => $message, 
+            'subtotal' => $subtotal, 
+            'gstText' => $taxDetails['taxLabel'],
+            'gst' => $gst, 
+            'grandtotal' => $grandtotal, 
+            'cartcount' => count($lines), 
+            'cartdetails' => $lines
+        ]);
     }
 
     public function updateshoppingcart(Request $request)
@@ -1197,57 +1218,112 @@ class CartMobileController extends Controller
             }
         }
 
-        return view('public/Payment.paypalpayment', compact('orderid', 'order', 'orderdetails', 'payenv', 'paymenturl', 'apikey', 'apisignature', 'userid', 'currency', 'grandtotal', 'discounttext'));
+        return view('frontend.payment.paypalpayment', compact('orderid', 'order', 'orderdetails', 'payenv', 'paymenturl', 'apikey', 'apisignature', 'userid', 'currency', 'grandtotal', 'discounttext'));
     }
 
-    public function stripepayment(Request $request)
+    /**
+     * GET|POST /api/stripepayment?orderid=ID: card payment page the v1 app opens in a web view.
+     * Same Stripe Payment Element as the web checkout (PaymentController::stripe), for the order's
+     * stored total. The app's contract is unchanged: after paying, the web view lands on
+     * /successorder?orderid=ID&transactionid=pi_..., which checks the payment and marks it paid.
+     * The app's apikey parameter is ignored: the key comes from StripeConfig, like the web.
+     *
+     * Stripe.js returns to this same page, so a payment that failed (or a page opened again after
+     * paying) is recognised here and never reported to the app as a success or charged twice.
+     */
+    public function stripepayment(Request $request, StripePayments $stripe)
     {
+        $unavailable = fn (string $message, int $status = 200) => response()->view('frontend.payment.stripepayment', ['notice' => $message], $status);
 
-        $data = $orderdetails = [];
+        $order = OrderMaster::where('order_id', (int) $request->orderid)->first();
+        if (! $order) {
+            return $unavailable('Order not found.', 404);
+        }
 
-        $authtoken = $username = $password = $paymenturl = $apikey = $apisignature = $billcountryname = $shipcountryname = '';
+        $successUrl = url('successorder') . '?orderid=' . $order->order_id . '&transactionid=';
 
-        $orderid = $request->orderid;
-        $userid = $grandtotal = 0;
-        // $stripekey = $request->apikey;
-        $apikey = $request->apikey;
+        if ((int) $order->order_status === 1) {
+            return redirect($successUrl . urlencode((string) $order->trans_id)); // paid already (e.g. by the webhook)
+        }
+        if ((int) $order->order_status !== 0 || (float) $order->payable_amount <= 0) {
+            return $unavailable('This order cannot be paid online. Please contact us.');
+        }
 
-        $order = OrderMaster::where('order_id', '=', $orderid)->first();
-        if ($order) {
-            if ($order->order_type == 2) {
-                OrderMaster::where('order_id', '=', $orderid)->update(array('quotation_status' => '1'));
+        if (StripeConfig::problems()) {
+            Log::error('STRIPE NOT CONFIGURED', ['mode' => StripeConfig::mode(), 'problems' => StripeConfig::problems()]);
+            return $unavailable('Card payments are temporarily unavailable. Please choose another payment method.', 503);
+        }
+
+        $payError = null;
+
+        try {
+            $previous = $this->previousStripeIntent($order, $stripe);
+
+            if ($previous && $previous->status === 'succeeded') {
+                // A quotation is paid on its own; the customer's current cart is unrelated and stays.
+                if ((int) $order->order_type !== 2) {
+                    DB::table('cart_details')->where('user_id', $order->user_id)->delete();
+                }
+                return redirect($successUrl . $previous->id);
             }
-            $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
-            $userid = $order->user_id;
-            $grandtotal = $order->payable_amount;
-        }
-
-        DB::table('cart_details')->where('user_id', '=', $userid)->delete();
-
-        $currency = 'SGD';
-        $paysettings = PaymentSettings::where('id', '=', '1')->select('currency_type')->first();
-        if ($paysettings) {
-            $currency = $paysettings->currency_type;
-        }
-
-        $apisignature = '';
-        $paymode = 'live';
-        $paymentmethod = PaymentMethods::where('id', '=', '3')->orWhere('payment_name', 'LIKE', '%Credit Card')->select('api_signature')->first();
-
-        if ($paymentmethod) {
-            $paymode = $paymentmethod->payment_mode;
-            if ($paymode == 'live') {
-                $apisignature = $paymentmethod->api_signature;
-            } else {
-                $apisignature = $paymentmethod->api_signature;
+            if ($previous && $previous->status === 'processing') {
+                return $unavailable('Your payment is being processed. We will email you once it is confirmed. Please do not pay again.');
             }
+            if ($previous && $request->query('payment_intent') === $previous->id) {
+                $payError = $previous->last_payment_error->message ?? 'Your payment was not completed. Please try again.';
+            }
+
+            if ((int) $order->order_type === 2) {
+                $owner = Customer::find($order->user_id);
+                $reason = $owner ? Quotations::whyNotPayable($owner, $order) : 'Quotation not found.';
+                if ($reason) {
+                    return $unavailable($reason);
+                }
+            }
+
+            $intent = $stripe->intentForOrder($order, $order->trans_id);
+        } catch (\Throwable $e) {
+            Log::error('STRIPE INTENT FAILED', ['order_id' => $order->order_id, 'error' => $e->getMessage()]);
+            return $unavailable('Card payments are temporarily unavailable. Please try again later.', 503);
         }
 
-        Stripe\Stripe::setApiKey($apisignature);
+        // pay_method tells PaymentVerifier this is a card payment; trans_id lets a retry reuse the intent.
+        $cardMethodName = (string) PaymentMethods::where('Id', GatewayCredentials::STRIPE)->value('payment_name');
+        OrderMaster::where('order_id', $order->order_id)->update(['trans_id' => $intent['id'], 'pay_method' => $cardMethodName ?: 'Debit / Credit Card']);
 
-        // $token = $orderinfo['token'];
+        $fees = (float) $order->shipping_cost + (float) $order->packaging_fee + (float) $order->tax_collected
+            + (float) $order->fuelcharges + (float) $order->handlingfee;
 
-        return view('public/Payment.stripepayment', compact('orderid', 'order', 'orderdetails', 'apikey', 'apisignature', 'userid', 'currency', 'grandtotal'));
+        return view('frontend.payment.stripepayment', [
+            'notice' => null,
+            'payError' => $payError,
+            'order' => $order,
+            'orderdetails' => OrderDetails::where('order_id', $order->order_id)->get(),
+            'subtotal' => (float) $order->payable_amount + (float) $order->discount_amount - $fees,
+            'billingDetails' => StripePayments::billingDetails($order->only([
+                'bill_fname', 'bill_lname', 'bill_email', 'bill_mobile', 'bill_ads1', 'bill_ads2', 'bill_city', 'bill_state', 'bill_zip', 'bill_country',
+            ])),
+            'stripeKey' => StripeConfig::publishableKey(),
+            'stripeTestMode' => ! StripeConfig::isLive(),
+            'clientSecret' => $intent['client_secret'],
+            'returnUrl' => url('api/stripepayment') . '?orderid=' . $order->order_id,
+        ]);
+    }
+
+    /** The intent this page last created for the order, or null when there is none (or it is from the other Stripe mode). */
+    private function previousStripeIntent(OrderMaster $order, StripePayments $stripe): ?\Stripe\PaymentIntent
+    {
+        if (! str_starts_with((string) $order->trans_id, 'pi_')) {
+            return null;
+        }
+
+        try {
+            $intent = $stripe->retrieveIntent($order->trans_id);
+        } catch (\Stripe\Exception\InvalidRequestException $e) {
+            return null;
+        }
+
+        return ($intent->metadata->order_id ?? null) === (string) $order->order_id ? $intent : null;
     }
 
     public function paypalsuccess(Request $request)
@@ -1264,10 +1340,15 @@ class CartMobileController extends Controller
     /**
      * Confirms the payment with the gateway (App\Services\PaymentVerifier) and, if it
      * checks out, marks the order paid. Returns false when the order must stay pending.
+     * Only a pending order changes: one that is paid, shipped, delivered or refunded keeps its status.
      */
     private function paymentConfirmed(Request $request, $orderid)
     {
         $order = OrderMaster::where('order_id', '=', $orderid)->first();
+        if ($order && (int) $order->order_status !== 0) {
+            return true;
+        }
+
         $paymentVerifier = app(PaymentVerifier::class);
         $verification = $paymentVerifier->verify($order, $request->all());
 
@@ -1275,9 +1356,9 @@ class CartMobileController extends Controller
             return false;
         }
 
-        if ($order && (string) $order->order_status !== '1') {
+        if ($order) {
             $transactionid = $verification['transaction_id'] ?: $request->transactionid;
-            OrderMaster::where('order_id', '=', $orderid)->update(array('trans_id' => $transactionid, 'order_status' => '1'));
+            OrderMaster::where('order_id', '=', $orderid)->where('order_status', 0)->update(array('trans_id' => $transactionid, 'order_status' => '1'));
         }
         return true;
     }
@@ -1617,15 +1698,36 @@ class CartMobileController extends Controller
 
     }
 
+    /**
+     * The app reports an order's payment result here. Public, so nothing it says is trusted: an
+     * unpaid order becomes paid only when the gateway confirms the payment, and no other status
+     * can be set (shipping and refunds are admin only). Request and success response are unchanged.
+     */
     public function updateorder(Request $request)
     {
-        $data = [];
         $orderid = $request->orderid;
-        $transactionid = $request->transactionid;
-        $orderstatus = $request->orderstatus;
-        OrderMaster::where('order_id', '=', $orderid)->update(array('trans_id' => $transactionid, 'order_status' => $orderstatus));
-        $data = response()->json(['response' => 'success', 'message' => 'Order Update', 'orderid' => $orderid]);
-        return $data;
+        $requested = (string) $request->orderstatus;
+        $updated = response()->json(['response' => 'success', 'message' => 'Order Update', 'orderid' => $orderid]);
+
+        $order = OrderMaster::where('order_id', '=', $orderid)->first();
+        $isPending = $order && (int) $order->order_status === 0;
+
+        if ($order && $requested === '1') {
+            // Already paid or further along (shipped, ...): leave it as it is.
+            if (! $isPending || $this->paymentConfirmed($request, $order->order_id)) {
+                return $updated;
+            }
+            return $this->paymentPendingResponse($orderid);
+        }
+
+        // "Still pending" for a pending order: nothing to change.
+        if ($isPending && $requested === '0') {
+            return $updated;
+        }
+
+        Log::warning('UPDATEORDER REFUSED', ['order_id' => $orderid, 'requested_status' => $requested, 'current_status' => $order->order_status ?? null]);
+
+        return response()->json(['response' => 'failed', 'message' => 'Order status could not be updated', 'orderid' => $orderid]);
     }
 
     /**

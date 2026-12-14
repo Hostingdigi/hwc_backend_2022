@@ -49,7 +49,8 @@ class PaymentVerifier
             if (strpos($method, 'atome') !== false) {
                 return $this->verifyAtome($order);
             }
-            if (preg_match('/credit|card|stripe|apple|google/', $method)) {
+            // "Native Pay" is the app's name for Apple Pay / Google Pay through Stripe (createorder)
+            if (preg_match('/credit|card|stripe|apple|google|native/', $method)) {
                 return $this->verifyStripe($order, $params);
             }
         } catch (Throwable $e) {

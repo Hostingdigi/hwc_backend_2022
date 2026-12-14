@@ -161,10 +161,8 @@
 @push('child-scripts')
 <script src="https://www.paypalobjects.com/api/checkout.js"></script>
 <script>
-/*
 paypal.Button.render({
   env: '{{ $payenv }}',
- 
   client: {
 	@if($payenv == 'production')  
 	production: '{{ $apikey }}'
@@ -196,7 +194,6 @@ paypal.Button.render({
     actions.redirect();
   }
 }, '#paypal-button');
-*/
 </script>
 @endpush
 

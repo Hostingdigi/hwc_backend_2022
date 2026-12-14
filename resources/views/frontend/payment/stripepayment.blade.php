@@ -1,186 +1,141 @@
+{{--
+	Card payment page opened by the v1 mobile app in a web view (CartMobileController::stripepayment).
+	Same Stripe Payment Element as the web page (stripe.blade.php), without the site header and menu.
+	$notice set = message only, no payment form.
+--}}
+@php $money = fn ($amount) => 'S$' . number_format((float) str_replace(',', '', (string) $amount), 2); @endphp
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="robots" content="noindex">
+	<title>Card Payment</title>
+	<style>
+		*{box-sizing:border-box}
+		body{margin:0;padding:16px;background:#f5f5f5;color:#222;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+		main{max-width:560px;margin:0 auto}
+		.box{background:#fff;border:1px solid #e5e5e5;border-radius:8px;padding:16px;margin-bottom:16px}
+		h1{font-size:18px;margin:0 0 12px}
+		.alert{border-radius:6px;padding:12px;margin-bottom:16px;font-size:14px}
+		.warning{background:#fff3cd;color:#664d03}
+		.danger{background:#f8d7da;color:#842029}
+		#pay-button{width:100%;min-height:48px;margin-top:16px;border:0;border-radius:6px;background:#d71920;color:#fff;font-size:16px;font-weight:700}
+		#pay-button:disabled{opacity:.6}
+		#payment-message{margin:16px 0 0}
+		.row{display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:14px}
+		.row span:first-child{overflow-wrap:anywhere}
+		.row span:last-child{white-space:nowrap}
+		.row small{display:block;color:#666}
+		.line{border-top:1px solid #e5e5e5}
+		.total{font-size:16px;font-weight:700}
+	</style>
+</head>
+<body>
+<main>
+@if($notice)
+	<div class="box" role="alert">{{ $notice }}</div>
+@else
+	@if($stripeTestMode)
+		{{-- Never shown in live mode: makes it obvious that no real money moves. --}}
+		<div class="alert warning"><b>Stripe TEST mode</b> &mdash; no real payment will be taken. Use test card 4242 4242 4242 4242 (any future date, any CVC).</div>
+	@endif
 
-	
-<!-- Checkout -->
-<section class="checkout">
-	<form role="form" action="{{ url('stripeApiPaymentProcess') }}" method="post" class="require-validation" data-cc-on-file="false" data-stripe-publishable-key="{{ $apikey }}" id="payment-form">
-     @csrf
-	 <input type="hidden" name="orderincid" class="orderincid" value="{{ $orderincid }}">
-	<div class="container">
-		<div class="row">
-			<div class="col-md-6">
-				<div class="pay-meth">
-						<div class='row'>
-                            <div class='col-xs-12'>
-                                <label class='control-label'><img src="{{ url('/images/visa.jpg') }}"></label>
-								</div>
-                        </div> 
-                        <div class='row'>
-                            <div class='col-xs-12'>
-                                <label class='control-label'>Card Number</label> 
-								<input autocomplete='off' class='form-control card-number' size='100' type='text' maxlength="20" required name="cardnumber">
-								</div>
-                        </div>  
-                        <div class='row'>
-                            <div class='col-xs-12 col-md-4'>
-                                <label class='control-label'>CVC</label> 
-								<input autocomplete='off' class='form-control card-cvc' placeholder='ex. 311' size='4' type='text' maxlength="3" required name="cvc">
-                            </div>
-                            <div class='col-xs-12 col-md-4'>
-                                <label class='control-label'>Expiration Month</label> 
-								<select name="exp_month" data-stripe="exp-month" class="card-expiry-month stripe-sensitive required form-control" required style="height: calc(2.25rem + 10px);">
-									<option value="01" selected="selected">01</option>
-									<option value="02">02</option>
-									<option value="03">03</option>
-									<option value="04">04</option>
-									<option value="05">05</option>
-									<option value="06">06</option>
-									<option value="07">07</option>
-									<option value="08">08</option>
-									<option value="09">09</option>
-									<option value="10">10</option>
-									<option value="11">11</option>
-									<option value="12">12</option>
-								 </select>
-                            </div>
-                            <div class='col-xs-12 col-md-4'>
-                                <label class='control-label'>Expiration Year</label> 
-								<select name="exp_year" data-stripe="exp-year" class="card-expiry-year stripe-sensitive required form-control" required style="height: calc(2.25rem + 10px);">
-								</select>
-                            </div>
-                        </div>
-						
-						<input type="hidden" name="cust_name" class="card-holder-name" value="{{ $order->bill_fname.' '.$order->bill_lname }}">
-						<input type="hidden" name="address" class="address" value="{{ $order->bill_ads1 }}">
-						<input type="hidden" name="city" class="city" value="{{ $order->bill_city }}">
-						<input type="hidden" name="state" class="state" value="{{ $order->bill_state }}">
-						<input type="hidden" name="country" class="country" value="{{ $order->bill_country }}">
-						<input type="hidden" name="zip" class="zip" value="{{ $order->bill_zip }}">
-                        
-                          
-                   
-				</div>				
-				<div class="row">
-					<div class="col-xs-12 col-md-12">
-						<button type="submit" name="button" class="ord-btn" id="ordbtn">Place Order</button>
-						<button type="button" name="button" class="ord-btn" id="loading" style="display:none;">Loading...Please Wait</button>
-					</div>
-				</div>
-				
-			</div>
-			
-			<div class="col-md-6">
-				<div class="row">
-					<div class="col-md-12">
-						<div class="order-review">
-							<h5>Order Summary</h5>
-							<div class="review-box">
-								<ul class="list-unstyled">
-									
-									<li class="subtot">Sub Total <span>S${{ $order->payable_amount - ($order->tax_collected + $order->shipping_cost + $order->packaging_fee)  }}</span></li>
-									<li class="subtot" style="border-top: 1px solid #e5e5e5;">Tax <span>S${{ $order->tax_collected }}</span></li>
-									<li>Shipping <span>S${{ $order->shipping_cost }}</span></li>
-									<li>Packaging Fee <span>S${{ $order->packaging_fee }}</span></li>
-									<li>Grand Total <span>S${{ $order->payable_amount }}</span></li>
-								</ul>
-							</div>
-						</div>
-					</div>					
-				</div>
-			</div>
-		</div>
+	@if($payError)
+		<div class="alert danger" role="alert">{{ $payError }}</div>
+	@endif
+
+	<div class="box">
+		<h1>Card Details</h1>
+		{{-- Card fields are an iframe served by Stripe: card data never reaches this server. --}}
+		<form id="payment-form">
+			<div id="payment-element"></div>
+			<div id="payment-message" class="alert danger" role="alert" style="display:none;"></div>
+			<button type="submit" id="pay-button" disabled>Pay {{ $money($order->payable_amount) }}</button>
+		</form>
 	</div>
-	</form>
-</section>
-<!-- End Checkout -->
 
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-<script type="text/javascript" src="https://js.stripe.com/v2/"></script>
-  
-<script type="text/javascript">
-$(function() {
-	
-	$('#ordbtn').click(function() {
-		$('#ordbtn').hide();
-		$('#loading').show();
+	<div class="box">
+		<h1>{{ (int) $order->order_type === 2 ? 'Quotation' : 'Order' }} {{ $order->displayNumber() }}</h1>
+		@foreach($orderdetails as $line)
+			<div class="row">
+				<span>{{ $line->prod_name }}
+					<small>{{ $line->prod_quantity }} X {{ $money($line->prod_unit_price) }}@if($line->prod_option) &middot; {{ $line->prod_option }}@endif</small>
+				</span>
+				<span>{{ $money($line->prod_unit_price * $line->prod_quantity) }}</span>
+			</div>
+		@endforeach
+		<div class="row line"><span>{{ $order->subtotalLabel() }}</span><span>{{ $money($subtotal) }}</span></div>
+		<div class="row"><span>{{ $order->tax_label ?: 'Tax' }}</span><span>{{ $money($order->tax_collected) }}</span></div>
+		<div class="row"><span>Shipping</span><span>{{ $money($order->shipping_cost) }}</span></div>
+		@if((float) $order->fuelcharges > 0)
+			<div class="row"><span>Fuel Charges</span><span>{{ $money($order->fuelcharges) }}</span></div>
+		@endif
+		@if((float) $order->handlingfee > 0)
+			<div class="row"><span>Handling Fee</span><span>{{ $money($order->handlingfee) }}</span></div>
+		@endif
+		<div class="row"><span>Packaging Fee</span><span>{{ $money($order->packaging_fee) }}</span></div>
+		@if((float) $order->discount_amount != 0)
+			<div class="row"><span>Discount</span><span>-{{ $money($order->discount_amount) }}</span></div>
+		@endif
+		<div class="row line total"><span>Grand Total</span><span>{{ $money($order->payable_amount) }}</span></div>
+	</div>
+@endif
+</main>
+
+@unless($notice)
+{{-- Stripe.js must be loaded from js.stripe.com (PCI requirement), never bundled or self-hosted. --}}
+<script src="https://js.stripe.com/v3/"></script>
+<script>
+(function () {
+	const stripe = Stripe(@json($stripeKey));
+	const elements = stripe.elements({ clientSecret: @json($clientSecret), appearance: { theme: 'stripe' } });
+
+	// Billing details come from the order, so the form only asks for the card (same as the web page).
+	const billingDetails = @json($billingDetails);
+
+	const paymentElement = elements.create('payment', {
+		fields: { billingDetails: { address: 'never' } },
 	});
-	
-	$('.card-number').keypress(function (e) {
-     
-		if (e.which != 8 && e.which != 0 && (e.which < 48 || e.which > 57)) {
-        
-               return false;
-		}
-   });
-   $('.card-cvc').keypress(function (e) {
-     
-		if (e.which != 8 && e.which != 0 && (e.which < 48 || e.which > 57)) {
-        
-               return false;
-		}
-   });
-   
-	var select = $(".card-expiry-year"),
-	year = new Date().getFullYear();
-	for (var i = 0; i < 12; i++) {
-		select.append($("<option value='"+(i + year)+"' "+(i === 0 ? "selected" : "")+">"+(i + year)+"</option>"))
-	}
-    var $form         = $(".require-validation");
-	$('form.require-validation').bind('submit', function(e) {
-		var $form         = $(".require-validation"),
-        inputSelector = ['input[type=email]', 'input[type=password]',
-                         'input[type=text]', 'input[type=file]',
-                         'textarea'].join(', '),
-        $inputs       = $form.find('.required').find(inputSelector),
-        $errorMessage = $form.find('div.error'),
-        valid         = true;
-        $errorMessage.addClass('hide');
- 
-        $('.has-error').removeClass('has-error');
-    $inputs.each(function(i, el) {
-      var $input = $(el);
-      if ($input.val() === '') {
-        $input.parent().addClass('has-error');
-        $errorMessage.removeClass('hide');
-        e.preventDefault();
-      }
-    });
-  
-    if (!$form.data('cc-on-file')) {
-      e.preventDefault();
-      Stripe.setPublishableKey($form.data('stripe-publishable-key'));
-      Stripe.createToken({
-        number: $('.card-number').val(),
-        cvc: $('.card-cvc').val(),
-        exp_month: $('.card-expiry-month').val(),
-        exp_year: $('.card-expiry-year').val(),
-		name: $('.card-holder-name').val(),
-		address_line1: $('.address').val(),
-		address_city: $('.city').val(),
-		address_zip: $('.zip').val(),
-		address_state: $('.state').val(),
-		address_country: $('.country').val()		
-      }, stripeResponseHandler);
-    }
-  
-  });
-  
-  function stripeResponseHandler(status, response) {
-		console.log(response);
-        if (response.error) {
-            $('.error')
-                .removeClass('hide')
-                .find('.alert')
-                .text(response.error.message);
-        } else {
-            // token contains id, last4, and card type
-            var token = response['id'];
-            // insert the token into the form so it gets submitted to the server
-            $form.find('input[type=text]').empty();
-            $form.append("<input type='hidden' name='stripeToken' value='" + token + "'/>");
-            $form.get(0).submit();
-        }
-    }
-  
-});
-</script>
+	paymentElement.mount('#payment-element');
 
+	const button = document.getElementById('pay-button');
+	const message = document.getElementById('payment-message');
+	const payLabel = button.textContent;
+
+	paymentElement.on('ready', function () { button.disabled = false; });
+
+	function showError(text) {
+		message.textContent = text;
+		message.style.display = 'block';
+		button.disabled = false;
+		button.textContent = payLabel;
+	}
+
+	document.getElementById('payment-form').addEventListener('submit', async function (e) {
+		e.preventDefault();
+		if (button.disabled) return; // no double submit
+		button.disabled = true;
+		button.textContent = 'Processing... please wait';
+		message.style.display = 'none';
+
+		// After paying (and 3D Secure) Stripe returns to this page, where the server checks the
+		// payment with Stripe and sends the app on to /successorder.
+		const { error } = await stripe.confirmPayment({
+			elements,
+			confirmParams: {
+				return_url: @json($returnUrl),
+				payment_method_data: { billing_details: billingDetails },
+			},
+		});
+
+		// Only reached when the payment could not be confirmed (declined card, invalid details...).
+		showError(error.type === 'card_error' || error.type === 'validation_error'
+			? error.message
+			: 'Your payment could not be completed. Please try again.');
+	});
+})();
+</script>
+@endunless
+</body>
+</html>

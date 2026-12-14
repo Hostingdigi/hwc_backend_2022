@@ -77,14 +77,14 @@
 							<li class="subtot" style="border-top: 1px solid #e5e5e5;">{{ $taxtitle }} <span>{{ $money($gst) }}</span></li>
 							<li class="subtot" style="border-top: 1px solid #e5e5e5;padding-top:13px;">Shipping ({{ $deliverytype }}) <span>{{ $money($deliverycost) }}</span></li>
 							@if($fuelcharges > 0)
-								<li>Fuel Charges <span>{{ $money($fuelcharges) }}</span></li>
+								<li class="subtot" style="border-top: 1px solid #e5e5e5;">Fuel Charges <span>{{ $money($fuelcharges) }}</span></li>
 							@endif
 							@if($handlingfee > 0)
 								<li>Handling Fee <span>{{ $money($handlingfee) }}</span></li>
 							@endif
 							<li>Packaging Fee <span>{{ $money($packingfee) }}</span></li>
 							@if($discount != 0 && $discounttext != '')
-								<li>Discount ({{ $discounttext }}) <span>-{{ $money($discount) }}</span></li>
+								<li id="dis">Discount ({{ $discounttext }}) <span>-{{ $money($discount) }}</span></li>
 							@endif
 							<li style="font-weight:bolder;">Grand Total <span>{{ $money($grandtotal) }}</span></li>
 						</ul>

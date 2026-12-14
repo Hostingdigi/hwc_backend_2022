@@ -170,3 +170,74 @@ it('has removed the Hoolah endpoints', function () {
 
     expect($uris->filter(fn ($uri) => str_contains($uri, 'hoolah'))->values()->all())->toBe([]);
 });
+
+// /updateorder (v1 app, public): used to write any status and transaction id it was sent.
+
+function fakeStripeIntent(string $status, int $cents)
+{
+    \Stripe\ApiRequestor::setHttpClient(new class($status, $cents) implements \Stripe\HttpClient\ClientInterface {
+        public function __construct(private string $status, private int $cents) {}
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            return [json_encode(['id' => 'pi_app', 'object' => 'payment_intent', 'status' => $this->status, 'amount_received' => $this->cents]), 200, []];
+        }
+    });
+}
+
+afterEach(fn () => \Stripe\ApiRequestor::setHttpClient(null));
+
+it('does not let /updateorder mark an order paid without a real payment', function (string $uri, string $payMethod) {
+    Http::fake(['*' => Http::response([], 404)]);
+    $order = pendingOrder(['pay_method' => $payMethod]);
+
+    $this->getJson("$uri?orderid=$order&transactionid=made-up&orderstatus=1")->assertOk()->assertJson(['response' => 'failed', 'orderid' => $order]);
+
+    expect(orderStatus($order))->toBe(0)
+        ->and((string) DB::table('order_master')->where('order_id', $order)->value('trans_id'))->not->toBe('made-up');
+})->with(['/api/updateorder', '/updateorder'])->with(['Stripe Pay', 'Paypal', 'Hoolah']);
+
+it('marks an app order paid through /updateorder when Stripe confirms it', function (string $payMethod) {
+    fakeStripeIntent('succeeded', 8435);
+    $order = pendingOrder(['pay_method' => $payMethod]);
+
+    $this->postJson('/api/updateorder', ['orderid' => $order, 'transactionid' => 'pi_app', 'orderstatus' => 1])
+        ->assertOk()->assertExactJson(['response' => 'success', 'message' => 'Order Update', 'orderid' => $order]);
+
+    expect(orderStatus($order))->toBe(1)
+        ->and(DB::table('order_master')->where('order_id', $order)->value('trans_id'))->toBe('pi_app');
+})->with(['Stripe Pay', 'Native Pay', 'Googlepay', 'Applepay']);
+
+it('refuses /updateorder when Stripe reports it unpaid or underpaid', function (string $status, int $cents) {
+    fakeStripeIntent($status, $cents);
+    $order = pendingOrder(['pay_method' => 'Stripe Pay']);
+
+    $this->postJson('/api/updateorder', ['orderid' => $order, 'transactionid' => 'pi_app', 'orderstatus' => 1])->assertJson(['response' => 'failed']);
+
+    expect(orderStatus($order))->toBe(0);
+})->with([['requires_payment_method', 0], ['succeeded', 100]]);
+
+it('never lets /updateorder ship, refund or reopen an order', function (int $current, $requested, string $response) {
+    $order = pendingOrder(['order_status' => $current, 'trans_id' => 'pi_original', 'pay_method' => 'Stripe Pay']);
+
+    $this->postJson('/api/updateorder', ['orderid' => $order, 'transactionid' => 'made-up', 'orderstatus' => $requested])->assertOk()->assertJson(['response' => $response]);
+
+    expect(orderStatus($order))->toBe($current)
+        ->and(DB::table('order_master')->where('order_id', $order)->value('trans_id'))->toBe('pi_original');
+})->with([
+    'pending to delivered' => [0, 4, 'failed'],
+    'pending without a status' => [0, null, 'failed'],
+    'pending stays pending' => [0, 0, 'success'],
+    'paid to pending' => [1, 0, 'failed'],
+    'paid reported again' => [1, 1, 'success'],
+    'delivered reported paid' => [4, 1, 'success'],
+]);
+
+it('never moves a shipped, delivered or refunded order back to paid from a success URL', function (string $uri, int $status) {
+    fakeStripeIntent('succeeded', 8435); // a genuine payment, so only the status guard protects the order
+    $order = pendingOrder(['order_status' => $status, 'trans_id' => 'pi_app', 'pay_method' => 'Stripe Pay']);
+
+    $this->getJson("$uri?orderid=$order&transactionid=pi_app")->assertOk()->assertJson(['response' => 'success']);
+
+    expect(orderStatus($order))->toBe($status)
+        ->and(DB::table('order_master')->where('order_id', $order)->value('trans_id'))->toBe('pi_app');
+})->with(['/api/successorder', '/successorder', '/api/paypalsuccess'])->with([2, 4, 8]);
