@@ -168,9 +168,17 @@ class CartMobileController extends Controller
         $gst = $taxDetails['taxTotal'];
         $grandtotal = $cart->getGrandTotal($subtotal, $gst);
 
-        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'gstText' => $taxDetails['taxLabel'],
-            'subtotal_text' => 'w/o ' . $taxDetails['taxLabelOnly'], 'subtotal' => number_format($subtotal, 2), 'gst' => $gst,
-            'grandtotal' => $grandtotal, 'cartcount' => count($lines), 'cartdetails' => $lines]);
+        return response()->json([
+            'response' => 'success',
+            'message' => 'Shopping Cart',
+            'gstText' => $taxDetails['taxLabel'],
+            'subtotal_text' => 'w/o ' . $taxDetails['taxLabelOnly'],
+            'subtotal' => number_format($subtotal, 2),
+            'gst' => $gst,
+            'grandtotal' => $grandtotal,
+            'cartcount' => count($lines),
+            'cartdetails' => $lines
+        ]);
     }
 
     public function shoppingcart(Request $request)
@@ -193,12 +201,12 @@ class CartMobileController extends Controller
         $cartcount = $rows > 0 ? count($lines) + 1 : 0;
 
         return response()->json([
-            'response' => 'success', 
-            'message' => 'Shopping Cart', 
+            'response' => 'success',
+            'message' => 'Shopping Cart',
             'cartdetails' => $cartdata,
-            'subtotal' => $subtotal, 
-            'gst' => $gst, 
-            'grandtotal' => $grandtotal, 
+            'subtotal' => $subtotal,
+            'gst' => $gst,
+            'grandtotal' => $grandtotal,
             'cartcount' => $cartcount
         ]);
     }
@@ -255,7 +263,6 @@ class CartMobileController extends Controller
 
                 // Only this line: the product's other options keep their own quantity and price.
                 DB::table('cart_details')->where('detail_id', $cartProducts->detail_id)->update(['prod_quantity' => $qty, 'prod_unit_price' => $ses_productprice]);
-
             } else { //New product
 
                 $price = new \App\Models\Price();
@@ -354,7 +361,7 @@ class CartMobileController extends Controller
         // With optionid (0 = the line without option), only that line goes. Without it the app
         // does not say which line, so every line of the product goes (the original behaviour).
         CartDetail::where([['user_id', '=', $sesid], ['prod_id', '=', $request->productid]])
-            ->when($request->has('optionid'), fn ($q) => $q->forOption($request->optionid))
+            ->when($request->has('optionid'), fn($q) => $q->forOption($request->optionid))
             ->delete();
 
         $lines = $this->legacyCartLines($sesid);
@@ -408,13 +415,13 @@ class CartMobileController extends Controller
         $grandtotal = $cart->getGrandTotal($subtotal, $gst);
 
         return response()->json([
-            'response' => 'success', 
-            'message' => $message, 
-            'subtotal' => $subtotal, 
+            'response' => 'success',
+            'message' => $message,
+            'subtotal' => $subtotal,
             'gstText' => $taxDetails['taxLabel'],
-            'gst' => $gst, 
-            'grandtotal' => $grandtotal, 
-            'cartcount' => count($lines), 
+            'gst' => $gst,
+            'grandtotal' => $grandtotal,
+            'cartcount' => count($lines),
             'cartdetails' => $lines
         ]);
     }
@@ -512,7 +519,6 @@ class CartMobileController extends Controller
                     return $item->id != 5;
                 })->values();
             }
-
         }
 
         return response()->json(['ss' => $subTotal, 'response' => 'success', 'message' => 'Shipping Methods', 'shippingmethods' => $shipmethods]);
@@ -550,10 +556,8 @@ class CartMobileController extends Controller
         $data = $paymentmenthods = [];
         if ($type == 2) {
             $paymethods = PaymentMethods::available()->where('Id', '!=', 5)->where('status', '=', '1')->whereIn('type', [1, 2])->get();
-
         } else if ($type == 3) {
             $paymethods = PaymentMethods::available()->where('Id', '!=', 5)->where('status', '=', '1')->whereIn('type', [1, 3])->get();
-
         } else {
             return response()->json(['response' => 'Error', 'message' => 'Type is empty']);
         }
@@ -650,7 +654,9 @@ class CartMobileController extends Controller
             $appTotal = (float) str_replace(',', '', (string) $orderinfo['payable_amount']);
             if (abs($serverTotal - $appTotal) > 0.01) {
                 Log::warning('MOBILE ORDER TOTAL MISMATCH', [
-                    'customer_id' => $userid, 'app_total' => $appTotal, 'server_total' => $serverTotal,
+                    'customer_id' => $userid,
+                    'app_total' => $appTotal,
+                    'server_total' => $serverTotal,
                     'mode' => config('services.mobile_pricing.mode', 'enforce'),
                 ]);
                 if (config('services.mobile_pricing.mode', 'enforce') !== 'log') {
@@ -706,25 +712,24 @@ class CartMobileController extends Controller
 
             // Calculate default category shipping cost
             $defaultDeliveryCharges = [];
-            if(!in_array($orderinfo['shipmethod'],[1,3,10]))
-            {
+            if (!in_array($orderinfo['shipmethod'], [1, 3, 10])) {
                 foreach ($orderinfo['products'] as $val) {
-                    $product = Product::where('Id',$val['id'])->first();
-                    if($product){
-                        $category = Category::where('TypeId',$product->Types)->first();
-                        if($category){
-                            $existsCategoryShippingCharge = CategoryShippingCharge::where('status',1)
+                    $product = Product::where('Id', $val['id'])->first();
+                    if ($product) {
+                        $category = Category::where('TypeId', $product->Types)->first();
+                        if ($category) {
+                            $existsCategoryShippingCharge = CategoryShippingCharge::where('status', 1)
                                 ->whereRaw('FIND_IN_SET(?, category_ids)', [$product->Types])
                                 ->first();
-                            if($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id,$defaultDeliveryCharges)) 
+                            if ($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id, $defaultDeliveryCharges))
                                 $defaultDeliveryCharges[] = $existsCategoryShippingCharge->id;
                         }
                     }
                 }
             }
 
-            if(!empty($defaultDeliveryCharges)) $changedShippingCost = CategoryShippingCharge::where('status',1)
-            ->whereIn('id',$defaultDeliveryCharges)->sum('amount');
+            if (!empty($defaultDeliveryCharges)) $changedShippingCost = CategoryShippingCharge::where('status', 1)
+                ->whereIn('id', $defaultDeliveryCharges)->sum('amount');
             //End
 
             $ordermaster = new OrderMaster;
@@ -793,7 +798,7 @@ class CartMobileController extends Controller
 
             // Order lines + stock, replacing (not duplicating) them when the app retries
             // with existorderid. Fixed in Phase 3.
-            OrderLines::sync($orderid, collect($cartitems)->map(fn ($cart) => [
+            OrderLines::sync($orderid, collect($cartitems)->map(fn($cart) => [
                 'prod_id' => $cart['id'],
                 'prod_name' => $cart['name'],
                 'prod_quantity' => $cart['quantity'],
@@ -990,7 +995,6 @@ class CartMobileController extends Controller
                         $transid = $response['id'];
                         OrderMaster::where('order_id', '=', $orderincid)->update(array('trans_id' => $transid, 'order_status' => '1'));
                     }
-
                 } else { // Dont do payment, mobile end will do payment
 
                 }
@@ -999,7 +1003,6 @@ class CartMobileController extends Controller
                 $cancelurl = url('/') . '/cancelorder?orderid=' . $orderincid . '&transactionid=';
 
                 $data = response()->json(['response' => 'success', 'message' => 'Order Created', 'orderid' => $orderincid, 'successurl' => $successurl, 'cancelurl' => $cancelurl, 'paymenturl' => '', 'apikey' => '']);
-
             } elseif ($orderinfo['paymethod'] == 'Paypal') {
                 // (The Hoolah branch before this one was removed in Phase 4: Hoolah was
                 // taken over by ShopBack and its API no longer works.)
@@ -1233,7 +1236,7 @@ class CartMobileController extends Controller
      */
     public function stripepayment(Request $request, StripePayments $stripe)
     {
-        $unavailable = fn (string $message, int $status = 200) => response()->view('frontend.payment.stripepayment', ['notice' => $message], $status);
+        $unavailable = fn(string $message, int $status = 200) => response()->view('frontend.payment.stripepayment', ['notice' => $message], $status);
 
         $order = OrderMaster::where('order_id', (int) $request->orderid)->first();
         if (! $order) {
@@ -1301,7 +1304,16 @@ class CartMobileController extends Controller
             'orderdetails' => OrderDetails::where('order_id', $order->order_id)->get(),
             'subtotal' => (float) $order->payable_amount + (float) $order->discount_amount - $fees,
             'billingDetails' => StripePayments::billingDetails($order->only([
-                'bill_fname', 'bill_lname', 'bill_email', 'bill_mobile', 'bill_ads1', 'bill_ads2', 'bill_city', 'bill_state', 'bill_zip', 'bill_country',
+                'bill_fname',
+                'bill_lname',
+                'bill_email',
+                'bill_mobile',
+                'bill_ads1',
+                'bill_ads2',
+                'bill_city',
+                'bill_state',
+                'bill_zip',
+                'bill_country',
             ])),
             'stripeKey' => StripeConfig::publishableKey(),
             'stripeTestMode' => ! StripeConfig::isLive(),
@@ -1695,7 +1707,6 @@ class CartMobileController extends Controller
 
         $data = response()->json(['response' => 'failed', 'message' => 'Your Payment Transaction has been cancelled', 'orderid' => $orderid]);
         return $data;
-
     }
 
     /**
@@ -1740,7 +1751,7 @@ class CartMobileController extends Controller
         $items = $guestCheckout ? collect() : DB::table('cart_details')->where('user_id', $customerId)->get();
 
         if ($items->isEmpty()) {
-            $items = collect($orderinfo['products'] ?? [])->map(fn ($p) => (object) [
+            $items = collect($orderinfo['products'] ?? [])->map(fn($p) => (object) [
                 'prod_id' => $p['id'],
                 'prod_quantity' => $p['quantity'],
                 'prod_option_id' => $p['option_id'] ?? 0,
@@ -1757,7 +1768,10 @@ class CartMobileController extends Controller
 
         if ($orderinfo) {
             $quote = $this->mobileCheckoutQuote->forCustomer(
-                $orderinfo['customer_id'], $orderinfo['country'], $orderinfo['shipmethod'], $orderinfo['couponcode'] ?? ''
+                $orderinfo['customer_id'],
+                $orderinfo['country'],
+                $orderinfo['shipmethod'],
+                $orderinfo['couponcode'] ?? ''
             );
         }
 
@@ -1799,25 +1813,24 @@ class CartMobileController extends Controller
 
             // Calculate default category shipping cost
             $defaultDeliveryCharges = [];
-            if(!in_array($deliverymethod,[1,3,10]))
-            {
+            if (!in_array($deliverymethod, [1, 3, 10])) {
                 foreach ($cartitems as $val) {
-                    $product = Product::where('Id',$val['id'])->first();
-                    if($product){
-                        $category = Category::where('TypeId',$product->Types)->first();
-                        if($category){
-                            $existsCategoryShippingCharge = CategoryShippingCharge::where('status',1)
+                    $product = Product::where('Id', $val['id'])->first();
+                    if ($product) {
+                        $category = Category::where('TypeId', $product->Types)->first();
+                        if ($category) {
+                            $existsCategoryShippingCharge = CategoryShippingCharge::where('status', 1)
                                 ->whereRaw('FIND_IN_SET(?, category_ids)', [$product->Types])
                                 ->first();
-                            if($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id,$defaultDeliveryCharges)) 
+                            if ($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id, $defaultDeliveryCharges))
                                 $defaultDeliveryCharges[] = $existsCategoryShippingCharge->id;
                         }
                     }
                 }
             }
 
-            if(!empty($defaultDeliveryCharges)) $deliverycost = CategoryShippingCharge::where('status',1)
-            ->whereIn('id',$defaultDeliveryCharges)->sum('amount');
+            if (!empty($defaultDeliveryCharges)) $deliverycost = CategoryShippingCharge::where('status', 1)
+                ->whereIn('id', $defaultDeliveryCharges)->sum('amount');
             //End
 
             $packingfee = number_format(($packingfee + $boxfees), 2);
@@ -1828,7 +1841,6 @@ class CartMobileController extends Controller
             $discount = $cart->getDiscount($subtotal, $gst, $deliverycost, $packingfee, $discounttype, $disamount);
 
             $grandtotal = $cart->getGrandTotal($subtotal, $gst, $deliverycost, $packingfee, $discount);
-
         }
 
         return response()->json(['response' => 'success', 'message' => 'Shipping & Packaing Price', 'packagingprice' => $packingfee, 'shippingprice' => $deliverycost, 'grandtotal' => $grandtotal]);
@@ -1919,9 +1931,7 @@ class CartMobileController extends Controller
                                 }
                             }
                         }
-
                     }
-
                 } else {
                     $response = 'Coupon Code Expired!';
                 }
@@ -1982,9 +1992,11 @@ class CartMobileController extends Controller
                     "shipping" => [
                         'name' => !empty($shippingAddress) ? $shippingAddress['ship_fname'] . ' ' . $shippingAddress['ship_lname'] : '-',
                         'address' => !empty($shippingAddress) ? [
-                            "line1" => $shippingAddress['ship_address1'], "line2" => $shippingAddress['ship_address2'],
+                            "line1" => $shippingAddress['ship_address1'],
+                            "line2" => $shippingAddress['ship_address2'],
                             "city" => $shippingAddress['ship_city'],
-                            "state" => $shippingAddress['ship_state'], "postal_code" => $shippingAddress['ship_zip'],
+                            "state" => $shippingAddress['ship_state'],
+                            "postal_code" => $shippingAddress['ship_zip'],
                             "country" => $shippingAddress['ship_country'],
                         ] : [],
                     ],
@@ -1992,13 +2004,11 @@ class CartMobileController extends Controller
 
                 $data['status'] = true;
                 $data['clientSecret'] = $paymentIntent->client_secret;
-
             } catch (\Exception $e) {
                 // Was "catch (Exception ...)" with no import, i.e. a class that does not
                 // exist, so Stripe errors became 500s instead of this JSON reply.
                 $data['message'] = $e->getMessage();
             }
-
         } else {
             $data['message'] = 'Payment method is not found';
         }
@@ -2116,7 +2126,7 @@ class CartMobileController extends Controller
 
             // Order lines + stock, replacing (not duplicating) them when the app retries
             // with existorderid. Fixed in Phase 3.
-            OrderLines::sync($orderid, collect($cartitems)->map(fn ($cart) => [
+            OrderLines::sync($orderid, collect($cartitems)->map(fn($cart) => [
                 'prod_id' => $cart['id'],
                 'prod_name' => $cart['name'],
                 'prod_quantity' => $cart['quantity'],
@@ -2149,7 +2159,6 @@ class CartMobileController extends Controller
                 }
 
                 $itemdetails .= '<tr><td>' . $cart['name'] . '</td><td style="text-align:center;">' . $cart['quantity'] . '</td><td style="text-align:right">$' . number_format($cart['price'], 2) . '</td><td style="text-align:right">$' . number_format($cart['total'], 2) . '</td></tr>';
-
             }
 
             $countrydata = Country::where('countrycode', '=', $billinginfo['bill_country'])->select('countryid', 'countryname')->first();
@@ -2352,7 +2361,6 @@ class CartMobileController extends Controller
                         }
 
                         $productprice = $productprice + $optionprice;
-
                     } else {
                         $productprice = $orderdetail->prod_unit_price;
                     }
