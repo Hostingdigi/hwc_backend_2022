@@ -165,10 +165,22 @@ it('no longer offers Hoolah, even if its payment method row is still active', fu
         ->and($names)->toContain('Paypal');
 });
 
-it('has removed the Hoolah endpoints', function () {
-    $uris = collect(app('router')->getRoutes())->map->uri();
+// /api/hoolahsuccess (restored from the live site) used to mark any order paid from the URL alone
 
-    expect($uris->filter(fn ($uri) => str_contains($uri, 'hoolah'))->values()->all())->toBe([]);
+it('shows the Hoolah return page but leaves the order pending, as Hoolah payments cannot be verified', function () {
+    $order = pendingOrder(['pay_method' => 'Hoolah']);
+
+    $this->get('/api/hoolahsuccess?orderid=' . $order)->assertOk();
+
+    expect(orderStatus($order))->toBe(0);
+});
+
+it('does not let the Hoolah return page touch orders paid another way', function () {
+    $order = pendingOrder(['pay_method' => 'Paypal']);
+
+    $this->get('/api/hoolahsuccess?orderid=' . $order)->assertOk();
+
+    expect(orderStatus($order))->toBe(0);
 });
 
 // /updateorder (v1 app, public): used to write any status and transaction id it was sent.

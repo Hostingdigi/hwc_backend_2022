@@ -308,8 +308,13 @@ class CartServices
         ];
     }
 
-    public function getFuelCharges($shipping_charges = 0)
+    // No fuel surcharge in Singapore. The web callers check SG themselves; the mobile
+    // ones (createorder, MobileCheckoutQuote) rely on the country passed here.
+    public function getFuelCharges($shipping_charges = 0, $countrycode = '')
     {
+        if ($countrycode == 'SG') {
+            return 0;
+        }
         $subtotal_with_tax = $shipping_charges;
         $settings = PaymentSettings::where('Id', 1)->select('fuelcharge_percentage')->first();
         return ($subtotal_with_tax /100) * ($settings->fuelcharge_percentage ?? 0);

@@ -7,10 +7,14 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * Run the migrations.
+     * Run the migrations. Does nothing where the jobs table already exists.
      */
     public function up(): void
     {
+        if (Schema::hasTable('jobs')) {
+            return;
+        }
+
         Schema::create('jobs', function (Blueprint $table) {
             $table->bigIncrements('id');
             $table->string('queue')->index();
@@ -23,10 +27,10 @@ return new class extends Migration
     }
 
     /**
-     * Reverse the migrations.
+     * Not dropped: the table may be older than this migration and hold emails waiting to be sent.
      */
     public function down(): void
     {
-        Schema::dropIfExists('jobs');
+        //
     }
 };

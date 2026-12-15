@@ -351,8 +351,8 @@ class CartMobileController extends Controller
             }
             Session::put('cartdata', $cartdata);
         }
-        $data = response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata]);
-        return $data;
+
+        return response()->json(['response' => 'success', 'message' => 'Shopping Cart', 'cartdetails' => $cartdata]);
     }
 
     public function removeshoppingcartitem(Request $request)
@@ -575,10 +575,12 @@ class CartMobileController extends Controller
                 // secret, Atome secret) and was sent to anyone calling this endpoint. The
                 // field stays so the response shape is unchanged, but it is always empty.
                 $paymentmenthods[$x]['api_signature'] = '';
+                // $paymentmenthods[$x]['api_signature'] = $paymethod->api_signature;
 
                 if ($paymethod->Id == 3) {
                     $paymentmenthods[$x]['test_api_key'] = $paymethod->test_api_key;
                     $paymentmenthods[$x]['test_api_signature'] = '';
+                    // $paymentmenthods[$x]['test_api_signature'] = $paymethod->test_api_signature;
                 }
 
                 ++$x;
@@ -645,7 +647,6 @@ class CartMobileController extends Controller
                 $taxtitle = $countrydata->taxtitle;
                 $taxValue = $countrydata->taxpercentage;
             }
-
             // The app sends its own payable_amount. Check it against the server's quote
             // (the same calculation as get-shipping-package-price) so a tampered or
             // stale total can't create an order. See services.mobile_pricing.mode.
@@ -830,6 +831,7 @@ class CartMobileController extends Controller
                     $ean = $cart['code'];
                 }
 
+                $hoolahitems = array("name" => $productname, "description" => $desc, "sku" => $sku, "ean" => $ean, "quantity" => $cart['quantity'], "originalPrice" => $cart['price'], "price" => $cart['price'], "images" => array(array("imageLocation" => $image)), "taxAmount" => "0", "discount" => "0", "detailDescription" => $desc);
 
                 $atomeitems = array("name" => $productname, "description" => $desc, "sku" => $sku, "ean" => $ean, "quantity" => $cart['quantity'], "originalPrice" => $cart['price'], "price" => $cart['price'], "images" => array(array("imageLocation" => $image)), "taxAmount" => "0", "discount" => "0", "detailDescription" => $desc);
 
@@ -918,14 +920,6 @@ class CartMobileController extends Controller
 
                 $custemail = $billinginfo['bill_email'];
 
-                $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-                $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-                $headers .= 'X-Mailer: PHP/' . phpversion();
-                $headers .= "MIME-Version: 1.0\r\n";
-                $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-
-                //@mail($custemail, $emailsubject, $emailcontent, $headers);
-
                 Mail::to($custemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
             }
 
@@ -942,26 +936,6 @@ class CartMobileController extends Controller
 
             if ($orderinfo['paymethod'] == 'Stripe Pay' || $orderinfo['paymethod'] == 'Native Pay' || $orderinfo['paymethod'] == 'Googlepay' || $orderinfo['paymethod'] == 'Applepay') {
 
-                //OrderMaster::where('order_id', '=', $orderincid)->update(array('order_status' => '0'));
-                //$data = response()->json(['response' => 'success', 'message' => 'Order Created', 'orderid' => $orderincid]);
-
-                /*$stripekey = '';
-                $paymode = 'live';
-                $paymentmethod = PaymentMethods::where('id', '=', '3')->orWhere('payment_name', 'LIKE', '%stripe')->first();
-
-                if($paymentmethod) {
-                $paymode = $paymentmethod->payment_mode;
-                if($paymode == 'live') {
-                $stripekey = $paymentmethod->api_key;
-                } else {
-                $stripekey = $paymentmethod->test_api_key;
-                }
-                }
-
-                $payurl = url('/').'/api/stripepayment';
-                $successurl = url('/').'/successorder?orderid='.$orderincid.'&transactionid=';
-                $cancelurl = url('/').'/cancelorder?orderid='.$orderincid.'&transactionid=';
-                $data = response()->json(['response' => 'success', 'message' => 'Order Created', 'orderid' => $orderincid, 'paymenturl' => $payurl, 'successurl' => $successurl, 'cancelurl' => $cancelurl, 'apikey' => $stripekey]);*/
 
                 $stripesignature = '';
                 $paymode = 'live';
@@ -1003,9 +977,107 @@ class CartMobileController extends Controller
                 $cancelurl = url('/') . '/cancelorder?orderid=' . $orderincid . '&transactionid=';
 
                 $data = response()->json(['response' => 'success', 'message' => 'Order Created', 'orderid' => $orderincid, 'successurl' => $successurl, 'cancelurl' => $cancelurl, 'paymenturl' => '', 'apikey' => '']);
+            } elseif ($orderinfo['paymethod'] == 'Hoolah') {
+                // If Hoolah can't be reached or refuses, reply "Order Not Created" instead of a 500
+                $data = response()->json(['response' => 'success', 'message' => 'Order Not Created', 'orderid' => 0, 'orderContentToken' => '', 'hoolahpaymenturl' => '']);
+                $paymode = 'live';
+                $apikey = $apisignature = $paymenturl = '';
+                $paymentmethod = PaymentMethods::where('id', '=', '4')->orWhere('payment_name', 'LIKE', '%hoolah')->first();
+
+                if ($paymentmethod) {
+                    $paymode = $paymentmethod->payment_mode;
+                    if ($paymode == 'live') {
+                        $apikey = $paymentmethod->api_key;
+                        $apisignature = $paymentmethod->api_signature;
+                        $paymenturl = $paymentmethod->live_url;
+                    } else {
+                        $apikey = $paymentmethod->test_api_key;
+                        $apisignature = $paymentmethod->test_api_signature;
+                        $paymenturl = $paymentmethod->testing_url;
+                    }
+                }
+
+                $url = $paymenturl . "/auth/login";
+                $ch = curl_init($url);
+                $payload = json_encode(array("username" => $apikey, "password" => $apisignature));
+                curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, array('Content-Type:application/json'));
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                $result = curl_exec($ch);
+                curl_close($ch);
+                if ($result) {
+                    $response = json_decode($result);
+                    $authtoken = $response->token ?? '';
+
+                    if ($authtoken != '') {
+
+                        $url = $paymenturl . "/order/initiate";
+
+                        $billmobile = $billinginfo['bill_mobile'];
+                        $orderurl = 'https://demo-js.demo-hoolah.co/';
+                        if ($billinginfo['bill_country'] == 'SG') {
+                            $billmobile = '+65' . $billmobile;
+                            if ($paymode == 'live') {
+                                $orderurl = 'https://js.secure-hoolah.co/';
+                            }
+                        } elseif ($billinginfo['bill_country'] == 'MY') {
+                            $billmobile = '+60' . $billmobile;
+                            $orderurl = 'https://my.demo-js.demo-hoolah.co/';
+                            if ($paymode == 'live') {
+                                $orderurl = 'https://my.js.secure-hoolah.co/';
+                            }
+                        }
+
+                        $billadd2 = $shipadd2 = "";
+                        if ($billinginfo['bill_address2']) {
+                            $billadd2 = $billinginfo['bill_address2'];
+                        }
+
+                        if ($shippinginfo['ship_address2']) {
+                            $shipadd2 = $shippinginfo['ship_address2'];
+                        }
+
+                        $closeurl = url('/') . '/hoolahcancelpayment?orderid=' . $orderincid;
+                        $returnurl = url('/') . '/hoolahsuccess?orderid=' . $orderincid;
+
+                        $ch = curl_init($url);
+                        # Setup request to send json via POST.
+                        $payload = array("consumerTitle" => "", "consumerFirstName" => $billinginfo['bill_fname'], "consumerLastName" => $billinginfo['bill_lname'], "consumerMiddleName" => "", "consumerEmail" => $billinginfo['bill_email'], "consumerPhoneNumber" => $billmobile, "shippingAddress" => array("line1" => $shippinginfo['ship_address1'], "line2" => $shipadd2, "suburb" => $shipcountryname, "postcode" => $shippinginfo['ship_zip'], "countryCode" => $shippinginfo['ship_country']), "billingAddress" => array("line1" => $billinginfo['bill_address1'], "line2" => $billadd2, "suburb" => $billcountryname, "postcode" => $billinginfo['bill_zip'], "countryCode" => $billinginfo['bill_country']), "items" => array($hoolahitems), "totalAmount" => $grandtotal, "originalAmount" => $grandtotal, "taxAmount" => $gst, "cartId" => $orderid, "orderType" => "ONLINE", "shippingAmount" => $deliverycost, "shippingMethod" => "FREE", "discount" => $discount, "voucherCode" => "", "currency" => $currency,  "closeUrl" => $closeurl, "returnToShopUrl" => $returnurl);
+
+
+                        $payload = json_encode($payload);
+
+                        //print_r($payload); exit;
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+                        $header_str = "Authorization: Bearer " . $authtoken;
+                        curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+                            "Content-Type: application/json",
+                            "Accept: application/json",
+                            $header_str
+                        ));
+                        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                        $result = curl_exec($ch);
+                        curl_close($ch);
+
+                        if ($result) {
+                            $response = json_decode($result);
+
+                            $orderContentToken = $response->orderContextToken ?? '';
+                            if ($orderContentToken) {
+                                OrderMaster::where('order_id', '=', $orderincid)->update(array('trans_id' => $orderContentToken));
+
+                                if ($discounttext != '' && $discount != 0) {
+                                    CouponCodeUsage::insert(array('coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $orderincid));
+                                }
+
+                                $hoolahpaymenturl = $orderurl . '?ORDER_CONTEXT_TOKEN=' . $orderContentToken . '&platform=bespoke&version=1.0.1';
+
+                                $data = response()->json(['response' => 'success', 'message' => 'Order Created', 'orderid' => $orderincid, 'orderContentToken' => $orderContentToken, 'hoolahpaymenturl' => $hoolahpaymenturl]);
+                            }
+                        }
+                    }
+                }
             } elseif ($orderinfo['paymethod'] == 'Paypal') {
-                // (The Hoolah branch before this one was removed in Phase 4: Hoolah was
-                // taken over by ShopBack and its API no longer works.)
                 $payurl = url('/') . '/api/paypalpayment';
                 $successurl = url('/') . '/successorder?orderid=' . $orderincid . '&transactionid=';
                 $cancelurl = url('/') . '/cancelorder?orderid=' . $orderincid . '&transactionid=';
@@ -1049,12 +1121,10 @@ class CartMobileController extends Controller
                 $result = curl_exec($ch);
                 curl_close($ch);
 
-                //print_r($result); exit;
 
                 if ($result) {
                     $response = json_decode($result);
 
-                    //print_r($response);
 
                     $authtoken = $response->code;
 
@@ -1136,7 +1206,6 @@ class CartMobileController extends Controller
 
                         if ($result) {
                             $response = json_decode($result);
-                            //print_r($response);
 
                             $apiPaymentUrl = $response->appPaymentUrl;
 
@@ -1224,6 +1293,28 @@ class CartMobileController extends Controller
         return view('frontend.payment.paypalpayment', compact('orderid', 'order', 'orderdetails', 'payenv', 'paymenturl', 'apikey', 'apisignature', 'userid', 'currency', 'grandtotal', 'discounttext'));
     }
 
+    public function hoolahcancelpayment(Request $request)
+    {
+        $data = [];
+        $orderid = $request->orderid;
+        return view('frontend.payment.hoolahcancelpayment');
+    }
+
+    /**
+     * Hoolah's return page. It used to mark any order paid from the orderid in the URL alone.
+     * It now goes through the same check as successorder: PaymentVerifier has no Hoolah check,
+     * so the order stays pending (logged as PAYMENT VERIFICATION FAILED) for staff to confirm
+     * in the Hoolah merchant portal. The customer still sees the same page.
+     */
+    public function hoolahsuccess(Request $request)
+    {
+        $orderid = $request->orderid;
+        $order = OrderMaster::where('order_id', '=', $orderid)->first();
+        if ($order && stripos((string) $order->pay_method, 'hoolah') !== false) {
+            $this->paymentConfirmed($request, $orderid);
+        }
+        return view('frontend.payment.hoolahsuccess');
+    }
     /**
      * GET|POST /api/stripepayment?orderid=ID: card payment page the v1 app opens in a web view.
      * Same Stripe Payment Element as the web checkout (PaymentController::stripe), for the order's
@@ -1345,10 +1436,8 @@ class CartMobileController extends Controller
         if (!$this->paymentConfirmed($request, $orderid)) {
             return $this->paymentPendingResponse($orderid);
         }
-        $data = response()->json(['response' => 'success', 'message' => 'Your order has been completed', 'orderid' => $orderid]);
-        return $data;
+        return response()->json(['response' => 'success', 'message' => 'Your order has been completed', 'orderid' => $orderid]);
     }
-
     /**
      * Confirms the payment with the gateway (App\Services\PaymentVerifier) and, if it
      * checks out, marks the order paid. Returns false when the order must stay pending.
@@ -1530,22 +1619,14 @@ class CartMobileController extends Controller
                 $emailcontent = str_replace('{paymentmethod}', $order->pay_method, $emailcontent);
                 $emailcontent = str_replace('{orderdetails}', $itemdetails, $emailcontent);
 
-                $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-                $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-                $headers .= 'X-Mailer: PHP/' . phpversion();
-                $headers .= "MIME-Version: 1.0\r\n";
-                $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
 
-                //@mail($customeremail, $emailsubject, $emailcontent, $headers);
                 Mail::to([$customeremail, $adminemail])->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-
-                //@mail($adminemail, $emailsubject, $emailcontent, $headers);
             }
         }
 
-        $data = response()->json(['response' => 'success', 'message' => 'Your order has been completed', 'orderid' => $orderid]);
-        return $data;
+        return response()->json(['response' => 'success', 'message' => 'Your order has been completed', 'orderid' => $orderid]);
     }
+
     public function cancelorder(Request $request)
     {
         $data = [];
@@ -2249,16 +2330,8 @@ class CartMobileController extends Controller
 
                 $custemail = $billinginfo['bill_email'];
 
-                $headers = 'From: ' . $setting->company_name . ' ' . $setting->admin_email . '' . "\r\n";
-                $headers .= 'Reply-To: ' . $setting->admin_email . "\r\n";
-                $headers .= 'X-Mailer: PHP/' . phpversion();
-                $headers .= "MIME-Version: 1.0\r\n";
-                $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
 
-                #@mail($custemail, $emailsubject, $emailcontent, $headers);
                 Mail::to($custemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-
-                //@mail($setting->admin_email, $emailsubject, $emailcontent, $headers);
             }
             //End
 
