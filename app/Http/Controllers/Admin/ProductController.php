@@ -418,7 +418,7 @@ class ProductController extends Controller
     public function groupprice($id)
     {
         $product = Product::where('Id', '=', $id)->first();
-        $groupprices = ProductPrices::where('Prod', '=', $id)->get();
+        $groupprices = ProductPrices::where('Prod', '=', $id)->whereNotIn('GroupId', CustomerGroup::deletedIds())->get();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
         $editprice = [];
 
@@ -441,7 +441,7 @@ class ProductController extends Controller
     {
         $product = Product::where('Id', '=', $productid)->first();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
-        $groupprices = ProductPrices::where('Prod', '=', $productid)->get();
+        $groupprices = ProductPrices::where('Prod', '=', $productid)->whereNotIn('GroupId', CustomerGroup::deletedIds())->get();
         $editprice = $groupprices->firstWhere('Id', $id);
 
         return view('admin.product.groupprice', compact('product', 'groups', 'groupprices', 'editprice'));

@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\ScheduledTasks;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -33,11 +34,28 @@ Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3')
     ->everyMinute()
     ->withoutOverlapping(5);
 
-// Expired mobile API tokens (SANCTUM_TOKEN_EXPIRATION, 90 days by default)
-Schedule::command('sanctum:prune-expired --hours=24')->daily();
+/*
+| Daily tasks (App\Services\ScheduledTasks::DAILY), each recorded in scheduled_task_runs:
+|   coupons:expire                     coupons past their validity date: status 1 -> 2 (expired)
+|   sanctum:prune-expired --hours=24   expired mobile API tokens
+|   queue:prune-failed --hours=168     failed queue jobs are kept a week for investigation
+| If the server is too busy to run one at its minute, schedule:catch-up runs it within the hour.
+| Check with: php artisan schedule:status
+*/
+foreach (ScheduledTasks::DAILY as $task => $time) {
+    Schedule::call(fn () => app(ScheduledTasks::class)->run($task, 'schedule'))
+        ->name($task)
+        ->description($task)
+        ->dailyAt($time)
+        ->withoutOverlapping(30);
+}
 
-// Failed queue jobs are kept a week for investigation
-Schedule::command('queue:prune-failed --hours=168')->daily();
+// Missed or failed daily tasks, run again (also recorded)
+Schedule::call(fn () => app(ScheduledTasks::class)->run('schedule:catch-up', 'schedule'))
+    ->name('schedule:catch-up')
+    ->description('schedule:catch-up')
+    ->hourlyAt(30)
+    ->withoutOverlapping(30);
 
 // Proof of life for app:preflight
 Schedule::command('app:heartbeat')->everyMinute();

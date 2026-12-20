@@ -305,8 +305,9 @@ class Cart extends Model
 			$tmptotal = (float)str_replace(',', '', $subtotal) + (float)str_replace(',', '', $tax) + (float)str_replace(',', '', $shippingcost) + (float)str_replace(',', '', $packingfee) + $fuelcharges + $handlingfee ;
 			$disamount = ($tmptotal * $dis) / 100;
 		} elseif($distype == 2) {
-			$disamount = ((float)str_replace(',', '', $subtotal) + (float)str_replace(',', '', $tax) + (float)str_replace(',', '', $shippingcost) + (float)str_replace(',', '', $packingfee) + $fuelcharges + $handlingfee) - $dis;
-			$disamount = $dis;
+			// A fixed coupon larger than the order must not make the total negative (as on the web)
+			$ordertotal = (float)str_replace(',', '', $subtotal) + (float)str_replace(',', '', $tax) + (float)str_replace(',', '', $shippingcost) + (float)str_replace(',', '', $packingfee) + $fuelcharges + $handlingfee;
+			$disamount = max(0, min((float) $dis, $ordertotal));
 		}
 		
 		return number_format($disamount, 2);

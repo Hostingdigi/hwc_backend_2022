@@ -13,6 +13,9 @@ use Laravel\Sanctum\HasApiTokens;
  * Storefront / mobile-app customer. Also the user model of the "web" auth guard
  * (config/auth.php); the legacy column names are mapped below.
  *
+ * cust_status: 1 active, 0 in-active (also guest-checkout records and accounts closed in the app),
+ * 2 deleted from the admin (the row is kept so orders keep their customer). Only 1 can log in.
+ *
  * @property-read string $full_name
  */
 class Customer extends Authenticatable
@@ -26,6 +29,19 @@ class Customer extends Authenticatable
     protected $primaryKey = 'cust_id';
 
     protected $hidden = ['cust_password'];
+
+    public const INACTIVE = 0;
+    public const ACTIVE = 1;
+    public const DELETED = 2;
+
+    /** Statuses an admin can choose (DELETED only comes from Delete) */
+    public const STATUSES = [self::ACTIVE => 'Active', self::INACTIVE => 'In-Active'];
+
+    public function scopeNotDeleted(Builder $query): Builder
+    {
+        // cust_status is nullable: != alone would also drop NULL rows
+        return $query->where(fn (Builder $q) => $q->where('cust_status', '!=', self::DELETED)->orWhereNull('cust_status'));
+    }
 
     public function getAuthIdentifierName()
     {

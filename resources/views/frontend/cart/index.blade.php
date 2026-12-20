@@ -83,7 +83,7 @@
 							@endif
 						</li>						
 						<li>{{ $taxtitle }} <span id="gst">S${{ $gst }}</span></li>						
-						<li id="dis" @style(['display:none' => $discount <= 0])>Discount (<span id="discounttext">{{ $discounttext }}</span>) <span id="discountamt">- S${{ $discount }}</span></li>
+						<li id="dis" @style(['display:none' => $discount <= 0])>Discount (<span id="discounttext" style="float:none; color:inherit; font-weight:inherit;">{{ $discounttext }}</span>) <span id="discountamt">- S${{ $discount }}</span></li>
 						<li class="mt-3" style="font-size: 18px;color:#000;font-weight: 900 !important;">Grand Total <span id="grandtotal" style="color:#000 !important;">S${{ $grandtotal }}</span></li>
 					</ul>
 					<div class="cart-btns text-right">

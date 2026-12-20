@@ -16,6 +16,7 @@ use App\Models\Product;
 use App\Models\ProductOptions;
 use App\Models\Settings;
 use App\Models\ShippingMethods;
+use App\Services\Quotations;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -900,6 +901,8 @@ class CustomerMobileController extends Controller
         if ($orders) {
             $o = 0;
             foreach ($orders as $order) {
+                // A coupon that was de-activated or expired no longer discounts an unpaid quotation
+                Quotations::dropInvalidCoupon($order);
                 $orderlist[$o]['order_id'] = $order->order_id;
                 /*$orderlist[$o]['shippingcost'] = $order->shipping_cost;
                 $orderlist[$o]['packagingfee'] = $order->packaging_fee;

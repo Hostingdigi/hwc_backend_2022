@@ -35,11 +35,14 @@ it('casts numeric product filters to integers', function () {
         ->and($sql)->not->toContain('(1=1');
 });
 
-it('only lets the customer filter search the columns the form offers', function () {
-    $sql = filterQueries(fn () => $this->get('/admin/customer?filter_srch_val=a&Nametype=1&filter_column=' . urlencode('1=1 OR cust_password')));
+it('binds the customer search and filters instead of putting them in the SQL', function () {
+    $sql = filterQueries(fn () => $this->get('/admin/customer?search=' . urlencode("x' OR '1'='1") . '&status=' . urlencode('1 OR 1=1')
+        . '&group=' . urlencode('5) OR (1=1') . '&sort=' . urlencode('cust_password') . '&filter_column=' . urlencode('1=1 OR cust_password')));
 
-    expect($sql)->not->toContain('cust_password')
-        ->and($sql)->toContain('cust_email = ');
+    expect($sql)->not->toContain("'1'='1")
+        ->and($sql)->not->toContain('OR 1=1')
+        ->and($sql)->not->toContain('cust_password')
+        ->and($sql)->toContain('`cust_email` like ?');
 });
 
 it('searches products by a barcode with no matching options without an SQL error', function () {

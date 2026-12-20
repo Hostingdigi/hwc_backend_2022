@@ -45,6 +45,16 @@ it('rejects a wrong password', function () {
     $this->assertGuest('web');
 });
 
+it('refuses an in-active or deleted customer, even with the right password', function (int $status) {
+    \Illuminate\Support\Facades\DB::table('customer_master')->where('cust_id', $this->customer)->update(['cust_status' => $status]);
+
+    $this->from('/login')->post('/logincheck', ['username' => 'buyer', 'password' => 'right-password'])
+        ->assertRedirect('/login')
+        ->assertSessionHasErrors('message');
+
+    $this->assertGuest('web');
+})->with(['in-active' => 0, 'deleted' => 2]);
+
 it('requires a username and password', function () {
     $this->from('/login')->post('/logincheck', [])
         ->assertRedirect('/login')

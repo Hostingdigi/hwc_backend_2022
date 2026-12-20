@@ -29,67 +29,10 @@
                             <div class="card">                               
                                 <div class="card-content">
                                     <div class="card-body">
-                                    <form class="form form-horizontal" name="addcountry" id="addcountry" method = "post" action="{{ url('/admin/customergroup/'.$customergroup->Id) }}" enctype="multipart/form-data"> 
-                                    <input type="hidden" name="id" value="{{ $customergroup->Id }}">			
-	<input type="hidden" name="_method" value="PUT">    
-                                            {{ csrf_field() }}
-                                            <div class="form-body">
-                                                <div class="row">
-                                                    <div class="col-12">
-                                                        <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <span>Group Name <span class="badge badge-dot badge-danger"> </span></span>
-                                                            </div>
-                                                            <div class="col-md-8">
-                                                                <input type="text" id="GroupTitle" class="form-control" name="GroupTitle" value="{{ $customergroup->GroupTitle }}" placeholder="Group Title" required>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-12">
-                                                        <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <span>Price Adjustment</span>
-                                                            </div>
-                                                            <div class="col-md-8">
-                                                            <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <input type="text" id="DiscountValue" class="form-control" name="DiscountValue" value="{{ $customergroup->DiscountValue }}" placeholder="Discount Value">
-                                                            </div>
-                                                            <div class="col-md-4">
-                                                                <select name="type" class="form-control" id = "type">							
-                                                                    <option value="1" @if($customergroup->type == 1) selected @endif>Up </option>							 
-	                                                                <option value="2" @if($customergroup->type == 2) selected @endif>Discount</option>							
-                                                                </select>
-                                                            </div>
-                                                            <div class="col-md-4">
-                                                                <select name="DiscountType" class="form-control" id = "DiscountType">							
-                                                                    <option value="1" @if($customergroup->DiscountType == 1) selected @endif>SGD</option>							 
-	                                                                <option value="2" @if($customergroup->DiscountType == 2) selected @endif>%</option>								
-                                                                </select>
-                                                            </div>
-                                                            </div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-12">
-                                                        <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <span>Status</span>
-                                                            </div>
-                                                            <div class="col-md-8">
-                                                            <select name="Status" class="form-control" id = "Status">						
-                                                                <option value="0" @if($customergroup->Status == 0) selected @endif>In-Active</option>							
-	                                                            <option value="1" @if($customergroup->Status == 1) selected @endif>Active</option>
-		                                                    </select>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-md-8 offset-md-4">
-                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Save</button>
-                                                        <button type="reset" class="btn btn-outline-warning mr-1 mb-1">Reset</button>
-                                                    </div>
-                                                </div>
-                                            </div>
+                                    <form class="form form-horizontal" id="customergroup-form" method="post" action="{{ url('/admin/customergroup/'.$customergroup->Id) }}">
+                                            @csrf
+                                            @method('PUT')
+                                            @include('admin.customergroup._form', ['submitLabel' => 'Save'])
                                         </form>
                                     </div>
                                 </div>

@@ -11,7 +11,7 @@
         <div class="content-overlay"></div>
         <div class="header-navbar-shadow"></div>
         <div class="content-wrapper" style="width:70%; margin:0 auto;">
-            <div class="content-header row">
+            <div class="content-header row mb-2">
                 <div class="content-header-left col-md-12 col-12 mb-2">
                     <div class="row breadcrumbs-top">
                         <div class="col-8">
@@ -27,22 +27,59 @@
             </div>
             <div class="content-body">
             <section id="data-list-view" class="data-list-view-header">
+				@if (session('success'))
+					<div class="alert alert-success alert-dismissible fade show" role="alert">
+						<button type="button" class="close" data-dismiss="alert" aria-label="Close">
+							<span aria-hidden="true">&times;</span>
+						</button>
+						<p class="mb-0">{{ session('success') }}</p>
+					</div>
+				@endif
+
+				<form method="get" action="{{ url('/admin/subscriber') }}" class="row mb-0">
+					<div class="col-md-6 mb-1">
+						<input type="text" name="search" class="form-control" placeholder="Search name, email or contact number" value="{{ $search }}">
+					</div>
+					<div class="col-md-3 mb-1">
+						<select name="status" class="form-control">
+							<option value="">All statuses</option>
+							<option value="1" @selected($status === '1')>Active</option>
+							<option value="0" @selected($status === '0')>In-Active</option>
+						</select>
+					</div>
+					<div class="col-md-3 mb-1">
+						<button type="submit" class="btn btn-primary">Search</button>
+						@if ($search !== '' || $status !== '')
+							<a href="{{ url('/admin/subscriber') }}" class="btn btn-outline-secondary">Clear</a>
+						@endif
+					</div>
+				</form>
+
+				<p class="text-muted">{{ $subscribers->total() }} subscriber(s)</p>
             
                 <div class="table-responsive">
 					<table class="table table-striped table-bordered dataex-html5-selectors" id="subscriber">
 						<thead>
 							<tr style="background:#CCC;">
-								<th>Id</th>
-								<th>EMAIL ID</th>                                                                        
-								<th>ACTION</th>
+								<th>S.NO</th>
+								<th>Name</th>
+								<th>Email Id</th>
+								<th>Contact No</th>
+								<th>Status</th>
+								<th>Subscribed On</th>
+								<th>Actions</th>
 							</tr>
 						</thead>
 						<tbody>
 						@if(count($subscribers) > 0)
-						   @foreach($subscribers as $subscriber)
+						   @foreach($subscribers as $sk => $subscriber)
 								<tr>
-									<td>{{ $subscriber->id }}</td>
+									<td>{{ $sk+1 }}</td>
+									<td>{{ $subscriber->name }}</td>
 									<td>{{ $subscriber->email }}</td>
+									<td>{{ $subscriber->ContactNo }}</td>
+									<td>@if($subscriber->status == 1) <span class="badge badge-success">Active</span> @else <span class="badge badge-secondary">In-Active</span> @endif</td>
+									<td>{{ $subscriber->created_at ? $subscriber->created_at->format('d M Y') : '' }}</td>
 									<td> 
 									@if(in_array('24_Status', $moduleaccess) || $adminrole == 0)
 									<a href="javascript:void(0);" onclick="chkupdatestatus({{ $subscriber->id }}, {{ $subscriber->status }})">
@@ -60,7 +97,7 @@
 								</tr>
 							@endforeach
 						@else
-								<tr><td colspan="3" align="center">No Records Found</td></tr>
+								<tr><td colspan="7" align="center">No Records Found</td></tr>
 						@endif	
 						</tbody>
 					</table>
@@ -126,7 +163,7 @@
 
 function chkdelete(id) {
 
-	var chk = confirm('Are you sure! you want to delete this Subcriber?');
+	var chk = confirm('Are you sure! you want to delete this subscriber?');
 
 	if(chk) {
 
@@ -151,62 +188,6 @@ function chkupdatestatus(id, status) {
 	if(chk) {
 
 		adminPost("{{ url('/admin/subscriber') }}/"+id+"/"+status+"/updatestatus");
-
-	}
-
-}
-
-
-
-function bulk_update_item(val){
-
-	var del_process = 0;
-
-	for(i=0; i < window.document.type_frm.elements.length; i++)
-
-	{		
-
-		if(window.document.type_frm.elements[i].name == "typeids[]")
-
-		{
-
-			if(window.document.type_frm.elements[i].checked == true)
-
-			{
-
-				del_process = 1;
-
-				break;
-
-			}
-
-		}
-
-	}
-
-	
-
-	if(del_process == 0)
-
-	{
-
-		alert("Select records to continue !!");
-
-	}
-
-	else
-
-	{
-
-		 doyou = confirm("Do you want to continue? (OK = Yes   Cancel = No)");
-
-		 if (doyou == true)
-
-		 {		  	
-
-		 	window.document.type_frm.submit();
-
-		 }
 
 	}
 

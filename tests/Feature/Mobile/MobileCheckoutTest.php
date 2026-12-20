@@ -70,7 +70,7 @@ it('quotes the SG cart total the app displays', function () {
 });
 
 it('quotes a percentage coupon on the cart total', function () {
-    Fixtures::insert('coupon_code', ['coupon_code' => 'SAVE10', 'discount_type' => 1, 'discount' => 10, 'status' => 1]);
+    mobileCoupon();
 
     $response = quote($this, ['couponcode' => 'SAVE10']);
 
@@ -202,4 +202,74 @@ it('answers a Stripe error with the JSON the app expects, not a 500', function (
         ->assertJson(['status' => false, 'message' => 'Your card was declined.']);
 
     \Stripe\ApiRequestor::setHttpClient(null);
+});
+
+// Coupons: the quote (which createorder charges) applies the same rules as /api/discountcoupon.
+// It used to apply any active code: expired, over its limit, or another customer's.
+
+function mobileCoupon(array $overrides = [])
+{
+    return Fixtures::insert('coupon_code', $overrides + [
+        'coupon_code' => 'SAVE10', 'discount_type' => 1, 'discount' => 10, 'validity' => now()->addMonth()->toDateString(),
+        'nooftimes' => 5, 'customer_type' => 1, 'customer_id' => 0, 'category_id' => 0, 'brand_id' => 0, 'status' => 1,
+    ]);
+}
+
+it('does not apply a coupon the rules refuse', function (array $coupon, string $error) {
+    $id = mobileCoupon($coupon);
+    if (($coupon['nooftimes'] ?? null) === 1) {
+        DB::table('coupon_code_usage')->insert(['coupon_id' => $id, 'customer_id' => $this->customer, 'order_id' => 1]);
+    }
+
+    expect(quote($this, ['couponcode' => 'SAVE10'])->json())->toMatchArray([
+        'is_discount_invalid' => true, 'discount_error_text' => $error, 'discount' => '0.00', 'grandtotal' => '62.50',
+    ]);
+})->with([
+    'expired' => [['validity' => '2020-01-01'], 'This coupon has expired.'],
+    'usage limit reached' => [['nooftimes' => 1], 'This coupon has reached its usage limit.'],
+    'another customer\'s coupon' => [['customer_id' => 999999], 'Invalid coupon code'],
+    'group admins only' => [['customer_type' => 3], 'Invalid coupon code'],
+    'other category' => [['category_id' => 999], 'This coupon does not apply to every item in your cart.'],
+]);
+
+it('refuses an order that uses an expired coupon', function () {
+    mobileCoupon(['validity' => '2020-01-01']);
+
+    $response = mobileOrder($this, ['couponid' => 'SAVE10', 'discount' => '6.25', 'discounttext' => '10%', 'payable_amount' => '56.25']);
+
+    expect($response->json('response'))->toBe('failed')
+        ->and(DB::table('order_master')->count())->toBe(0);
+});
+
+it('links a valid coupon to the order with the server discount, and counts it once the payment is confirmed', function () {
+    config(['services.payment_verification.mode' => 'log']); // no real gateway in this test
+    $coupon = mobileCoupon();
+
+    $orderId = mobileOrder($this, ['couponid' => 'save10', 'discount' => '6.25', 'discounttext' => '10%', 'payable_amount' => '56.25'])
+        ->assertJson(['response' => 'success'])->json('orderid');
+
+    $order = DB::table('order_master')->where('order_id', $orderId)->first();
+    expect((int) $order->discount_id)->toBe($coupon)
+        ->and((float) $order->discount_amount)->toEqual(6.25)
+        ->and(DB::table('coupon_code_usage')->count())->toBe(0); // not paid yet
+
+    $this->getJson('/api/paypalsuccess?orderid=' . $orderId . '&transactionid=PAY-1')->assertJson(['response' => 'success']);
+    $this->getJson('/api/paypalsuccess?orderid=' . $orderId . '&transactionid=PAY-1');
+
+    expect(DB::table('coupon_code_usage')->where(['coupon_id' => $coupon, 'order_id' => $orderId, 'customer_id' => $this->customer])->count())->toBe(1);
+});
+
+it('does not link a coupon the quote did not apply', function () {
+    mobileCoupon(['validity' => '2020-01-01']);
+
+    // The app sends the code but the full price: the order goes through without the coupon
+    $orderId = mobileOrder($this, ['couponid' => 'SAVE10'])->assertJson(['response' => 'success'])->json('orderid');
+
+    expect((int) DB::table('order_master')->where('order_id', $orderId)->value('discount_id'))->toBe(0);
+});
+
+it('caps a fixed coupon at the order total instead of making it negative', function () {
+    mobileCoupon(['discount_type' => 2, 'discount' => 500]);
+
+    expect(quote($this, ['couponcode' => 'SAVE10'])->json())->toMatchArray(['discount' => '62.50', 'grandtotal' => '0.00']);
 });

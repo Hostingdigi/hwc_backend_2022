@@ -41,6 +41,9 @@ class RegisterController extends Controller
 
     public function register(Request $request)
     {
+        // Postal code: digits only, spaces and dashes dropped ("520 237" => "520237"), same as the admin form
+        $request->merge(['cust_zip' => preg_replace('/[\s\-]/u', '', (string) $request->input('cust_zip'))]);
+
         $request->validate([
             'cust_firstname'    => ['required', 'string', 'max:100', 'regex:/^[\pL\s.\'-]+$/u'],
             'cust_lastname'     => ['required', 'string', 'max:100', 'regex:/^[\pL\s.\'-]+$/u'],
@@ -50,7 +53,7 @@ class RegisterController extends Controller
             'cust_fax'          => ['nullable', 'regex:/^[0-9]{6,15}$/'],
             'cust_address1'     => ['required', 'string', 'max:255'],
             'cust_address2'     => ['nullable', 'string', 'max:255'],
-            'cust_zip'          => ['required', 'string', 'max:10'],
+            'cust_zip'          => ['required', 'regex:/^[0-9]{3,10}$/'],
             'howyouknow'        => ['required', 'in:'.implode(',',listHowDoYouKnows())],
             'cust_email'        => ['required', 'email', 'max:100', 'unique:customer_master,cust_email'],
             'cust_password'     => ['required', 'string', 'min:6', 'max:50'],
@@ -62,6 +65,7 @@ class RegisterController extends Controller
             'cust_cpassword.same'        => 'Password and Confirm Password do not match.',
             'cust_phone.regex'           => 'Please enter a valid phone number (6 to 15 digits).',
             'cust_fax.regex'             => 'Please enter a valid fax number (6 to 15 digits).',
+            'cust_zip.regex'             => 'Please enter a valid postal code (3 to 10 digits).',
             'cust_terms_agreed.accepted' => 'You must agree to the terms and conditions.',
             'cust_firstname.regex'       => 'First name may only contain letters, spaces, periods, apostrophes and hyphens.',
             'cust_lastname.regex'        => 'Last name may only contain letters, spaces, periods, apostrophes and hyphens.',

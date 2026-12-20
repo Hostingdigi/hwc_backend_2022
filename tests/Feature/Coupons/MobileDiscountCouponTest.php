@@ -82,17 +82,20 @@ it('counts other customers\' uses toward a global limit (customer_type 2)', func
 it('only lets group admins use customer_type 3 coupons', function () {
     coupon(['customer_type' => 3]);
 
-    // Not a group admin: rejected with an EMPTY message
-    expect(applyCoupon($this, 'SAVE10')->json())->toMatchArray(['message' => '', 'couponid' => '']);
+    // Not a group admin: rejected (this used to come back with an empty message)
+    expect(applyCoupon($this, 'SAVE10')->json())->toMatchArray(['message' => 'Invalid Coupon Code!', 'couponid' => '']);
 
     DB::table('customer_master')->where('cust_id', $this->customer)->update(['group_admin' => 1]);
     expect(applyCoupon($this, 'SAVE10')->json('message'))->toBe('Valid Coupon Code');
 });
 
-it('rejects a category coupon when any cart item is outside the category, with an empty message', function () {
+it('rejects a category coupon when any cart item is outside the category, saying why (used to be an empty message)', function () {
+    Fixtures::insert('types', ['TypeId' => 99, 'EnName' => 'Power Tools', 'ParentLevel' => 0]);
     coupon(['category_id' => 99]);
 
-    expect(applyCoupon($this, 'SAVE10')->json())->toMatchArray(['message' => '', 'discount' => '', 'couponid' => '']);
+    expect(applyCoupon($this, 'SAVE10')->json())->toMatchArray([
+        'message' => 'This coupon is only valid when every item in your cart is from "Power Tools".', 'discount' => '', 'couponid' => '',
+    ]);
 });
 
 it('accepts a category coupon when every item is in the category', function () {
@@ -109,10 +112,12 @@ it('accepts a brand coupon when every item is that brand', function () {
     expect(applyCoupon($this, 'SAVE10')->assertOk()->json('message'))->toBe('Valid Coupon Code');
 });
 
-it('rejects a brand coupon when an item is another brand, with an empty message', function () {
+it('rejects a brand coupon when an item is another brand, saying why (used to be an empty message)', function () {
     coupon(['brand_id' => 8]);
 
-    expect(applyCoupon($this, 'SAVE10')->assertOk()->json())->toMatchArray(['message' => '', 'couponid' => '']);
+    expect(applyCoupon($this, 'SAVE10')->assertOk()->json())->toMatchArray([
+        'message' => 'This coupon is only valid when every item in your cart is from one brand.', 'couponid' => '',
+    ]);
 });
 
 it('accepts a customer-specific coupon for that customer', function () {
@@ -129,6 +134,41 @@ it('rejects a customer-specific coupon for anyone else', function () {
 
 it('enforces the usage limit on a customer-specific coupon', function () {
     $id = coupon(['customer_id' => $this->customer, 'nooftimes' => 1, 'customer_type' => 1]);
+    DB::table('coupon_code_usage')->insert(['coupon_id' => $id, 'customer_id' => $this->customer, 'order_id' => 1]);
+
+    expect(applyCoupon($this, 'SAVE10')->json('message'))->toBe('Coupon Code Usage Limit Exceeded!');
+});
+
+// Checked against the customer's cart on the server, the cart createorder charges
+
+it('checks the category against the server cart, not the products the app sends', function () {
+    $other = Fixtures::insert('products', ['EnName' => 'Paint', 'Types' => 60, 'Brand' => 7, 'ProdStatus' => 1]);
+    DB::table('cart_details')->insert(Fixtures::fill('cart_details', ['user_id' => $this->customer, 'prod_id' => $other, 'prod_quantity' => 1, 'prod_option_id' => 0]));
+    coupon(['category_id' => 50]);
+
+    // The app claims the cart is only a hammer (category 50); the server cart has paint (60)
+    expect(applyCoupon($this, 'SAVE10')->json('couponid'))->toBe('');
+});
+
+it('says so when the cart is empty', function () {
+    coupon();
+
+    $response = $this->postJson('/api/discountcoupon', ['orderinfo' => [['customer_id' => $this->customer, 'couponcode' => 'SAVE10', 'products' => []]]]);
+
+    expect($response->json('message'))->toBe('Your cart is empty.');
+});
+
+it('rejects a group-admin coupon for a guest instead of crashing', function () {
+    coupon(['customer_type' => 3]);
+
+    $response = $this->postJson('/api/discountcoupon', ['orderinfo' => [['customer_id' => '', 'couponcode' => 'SAVE10', 'products' => [['id' => $this->product]]]]]);
+
+    expect($response->assertOk()->json('message'))->toBe('Invalid Coupon Code!');
+});
+
+it('enforces the per-customer limit on a group-admin coupon (it used to be unlimited)', function () {
+    DB::table('customer_master')->where('cust_id', $this->customer)->update(['group_admin' => 1]);
+    $id = coupon(['customer_type' => 3, 'customer_id' => $this->customer, 'nooftimes' => 1]);
     DB::table('coupon_code_usage')->insert(['coupon_id' => $id, 'customer_id' => $this->customer, 'order_id' => 1]);
 
     expect(applyCoupon($this, 'SAVE10')->json('message'))->toBe('Coupon Code Usage Limit Exceeded!');

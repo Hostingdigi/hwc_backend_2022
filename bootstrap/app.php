@@ -13,6 +13,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Console\Commands\PruneExpired;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -35,6 +36,9 @@ return Application::configure(basePath: dirname(__DIR__))
             Route::match(['get', 'post'], 'atomecallback', AtomeCallbackController::class)->middleware('throttle:60,1');
         },
     )
+    // Sanctum registers its prune command only when running in console; the admin "Run now"
+    // button (Admin\ScheduledTaskController) runs it from a web request, so register it always.
+    ->withCommands([PruneExpired::class])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(append: [
             BlockPunchoutRoutes::class,

@@ -65,7 +65,7 @@
                                 </div>
 								<div class="col-md-12">
                                     <label>Postal Code<sup class="font-weight-bold" style="color: red;">*</sup></label>
-                                    <input type="text" name="cust_zip" id="cust_zip" value="{{ old('cust_zip') }}" placeholder="Enter Postal code" maxlength="10" required>
+                                    <input type="text" name="cust_zip" id="cust_zip" value="{{ old('cust_zip') }}" placeholder="Enter Postal code" inputmode="numeric" maxlength="12" required>
                                 </div>
 								
 								<div class="col-md-12">

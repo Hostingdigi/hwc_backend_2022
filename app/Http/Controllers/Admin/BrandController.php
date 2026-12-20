@@ -272,7 +272,7 @@ class BrandController extends Controller
     {
         $brand = Brand::where('BrandId', '=', $brandid)->first();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
-        $groupprices = BrandPrice::where('Brand', '=', $brandid)->get();
+        $groupprices = BrandPrice::where('Brand', '=', $brandid)->whereNotIn('GroupId', CustomerGroup::deletedIds())->get();
         $editprice = [];
         return view('admin/brand.groupprice', compact('brand', 'groups', 'groupprices', 'editprice'));
     }
@@ -293,7 +293,7 @@ class BrandController extends Controller
     {
         $brand = Brand::where('BrandId', '=', $brandid)->first();
         $groups = CustomerGroup::where('Status', '=', '1')->get();
-        $groupprices = BrandPrice::where('Brand', '=', $brandid)->get();
+        $groupprices = BrandPrice::where('Brand', '=', $brandid)->whereNotIn('GroupId', CustomerGroup::deletedIds())->get();
         $editprice = BrandPrice::where('Brand', '=', $brandid)->where('Id', '=', $id)->first();
         return view('admin/brand.groupprice', compact('brand', 'groups', 'groupprices', 'editprice'));
     }

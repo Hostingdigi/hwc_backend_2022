@@ -69,6 +69,9 @@ class UserController extends Controller
 
         if ($redirect = $this->redirectPastLastPage($orders)) return $redirect;
 
+        // A coupon that was de-activated or expired no longer discounts an unpaid quotation
+        $orders->getCollection()->each(fn ($order) => Quotations::dropInvalidCoupon($order));
+
         // Same expiry rule as CustomerController::quotationdetails().
         $expiryDays = (int) HWCModel\PaymentSettings::value('quotation_expiry_day');
 
@@ -83,6 +86,9 @@ class UserController extends Controller
         // Only the customer's own quotation, or (for a group admin) one from their group.
         $orders = HWCModel\OrderMaster::where('order_id', (int) $orderid)->where('order_type', 2)->first();
         if (! Quotations::canView($user, $orders)) return $this->quotationNotFound();
+
+        // A coupon that was de-activated or expired no longer discounts it (same as at payment)
+        Quotations::dropInvalidCoupon($orders);
 
         $isGroupAdmin = (int) $orders->user_id !== (int) $user->cust_id; // canView: then a group admin
 
@@ -154,6 +160,9 @@ class UserController extends Controller
         if (! $allowed) return $this->quotationNotFound();
 
         $isQuotation = (int) $order->order_type === 2 && (int) $order->quotation_status !== 1;
+        if ($isQuotation) {
+            Quotations::dropInvalidCoupon($order); // the PDF shows what the customer will pay
+        }
         $number = $order->displayNumber(); // same number as the emails / admin ("Q" while an open quotation)
 
         $lines = HWCModel\OrderDetails::where('order_id', $order->order_id)->get();

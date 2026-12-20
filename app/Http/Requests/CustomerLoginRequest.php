@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\Customer;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
@@ -50,6 +51,8 @@ class CustomerLoginRequest extends FormRequest
                 fn (Builder $q) => $q->where('cust_username', $username)->orWhere('cust_email', $username)
             ),
             'password' => $this->string('password')->toString(),
+            // In-active, closed and deleted accounts cannot log in (the app logins check this too)
+            'cust_status' => Customer::ACTIVE,
         ];
 
         // customer_master has no remember_token column, so "remember me" is not supported.

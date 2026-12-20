@@ -3,8 +3,10 @@
 namespace App\Console\Commands;
 
 use App\Models\PaymentMethods;
+use App\Models\ScheduledTaskRun;
 use App\Services\Payments\GatewayCredentials;
 use App\Services\Payments\StripeConfig;
+use App\Services\ScheduledTasks;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -131,6 +133,18 @@ class Preflight extends Command
         $age = $last ? now()->timestamp - (int) $last : null;
         $this->check($age !== null && $age < 300, 'Cron (scheduler)',
             $age === null ? 'never ran: add the cron entry (docs/cutover.md)' : 'last ran '.$age.'s ago', 'warn');
+
+        // Daily tasks: each should have succeeded within the last 26 hours (details: schedule:status)
+        if (Schema::hasTable('scheduled_task_runs')) {
+            foreach (array_keys(ScheduledTasks::DAILY) as $task) {
+                $last = ScheduledTaskRun::where('task', $task)->where('status', ScheduledTaskRun::SUCCESS)->max('started_at');
+                $recent = $last && now()->diffInHours($last, true) < 26;
+                $this->check($recent, 'Daily task '.$task,
+                    $last ? 'last succeeded '.$last.($recent ? '' : ': see php artisan schedule:status') : 'no successful run yet', 'warn');
+            }
+        } else {
+            $this->check(false, 'Daily tasks', 'scheduled_task_runs table missing: php artisan migrate', 'warn');
+        }
     }
 
     private function gateways(bool $production): void

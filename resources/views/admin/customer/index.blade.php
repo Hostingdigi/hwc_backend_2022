@@ -10,7 +10,7 @@
         <div class="content-overlay"></div>
         <div class="header-navbar-shadow"></div>
         <div class="content-wrapper" style="width:85%; margin:0 auto;">
-            <div class="content-header row">
+            <div class="content-header row mb-2">
                 <div class="content-header-left col-md-12 col-12 mb-2">
                     <div class="row breadcrumbs-top">
                         <div class="col-8">
@@ -27,152 +27,120 @@
             </div>
 			<div class="content-body">
             <section id="data-list-view" class="data-list-view-header">
-				<form name="customer_filter_frm" action="{{ url('/admin/customer') }}" method="GET">
-				<div class="col-md-8 col-8 col-md-offset-4" style="margin:0 auto;">
-					<div class="card">
-						<div class="card-header">
-							<h4 class="card-title">Filter Customer</h4>
-						</div>
-						<div class="card-content">
-							<div class="card-body">
-								<form class="form form-horizontal">
-									<div class="form-body">
-										<div class="row">
-											<div class="col-12">
-												<div class="form-group row">
-													<div class="col-md-3">
-														<span>Status</span>
-													</div>
-													<div class="col-md-9">
-														<select class="form-control" name="status">
-															<option value="" @if($status == '') selected @endif>Select All Customer</option>
-															<option value="1" @if($status == '1') selected @endif>Active</option>
-															<option value="0" @if($status == '0') selected @endif>De - Active</option>
-														</select>
-													</div>
-												</div>
-											</div>
-											<div class="col-12">
-												<div class="form-group row">
-													<div class="col-md-3">
-														<span>Group:</span>
-													</div>
-													<div class="col-md-9">
-													<select class="form-control" name="cust_type">
-														<option value="">Select Group</option>
-														@if($groups)
-															@foreach($groups as $group)
-															<option value="{{ $group->Id }}" @if($group->Id == $cust_type) selected @endif>{{ $group->GroupTitle }}</option>
-															@endforeach
-														@endif		
-													</select>
-													</div>															
-												</div>
-											</div>
-											<div class="col-12">
-												<div class="form-group row">
-													<div class="col-md-3">
-														<span>Name</span>
-													</div>
-													<div class="col-md-3">
-													<select class="form-control" name="filter_column">
-															<option value="cust_firstname" @if($filter_column == 'cust_firstname') selected @endif>First Name</option>
-															<option value="cust_lastname" @if($filter_column == 'cust_lastname') selected @endif>Last Name</option>
-															<option value="cust_email" @if($filter_column == 'cust_email') selected @endif>Email</option>
-															<option value="cust_phone" @if($filter_column == 'cust_phone') selected @endif>Phone</option>
-													</select>
-													</div>
-													<div class="col-md-2">
-													<select class="form-control" name="Nametype">							
-															<option value="1" @if($Nametype == '1') selected @endif>Equals</option>
-															<option value="2" @if($Nametype == '2') selected @endif>Contains</option>	
-													</select>
-													</div>
-													<div class="col-md-4">
-													<input type="text" id="filter_srch_val" class="form-control" name="filter_srch_val" placeholder="Value" value="{{ $filter_srch_val }}">
-													</div>
-												</div>
-											</div>
-											<div class="col-12">
-												<div class="form-group row">
-													<div class="col-md-3">
-														<span>Sort By</span>
-													</div>
-													<div class="col-md-9">
-													<select class="form-control" name="sort_column">
-														<option value="0" @if($sort_column == '0') selected @endif>Default</option>
-														<option value="1" @if($sort_column == '1') selected @endif>First Name Ascending</option>
-														<option value="2" @if($sort_column == '2') selected @endif>First Name Descending</option>
-														<option value="3" @if($sort_column == '3') selected @endif>Last Name Ascending</option>
-														<option value="4" @if($sort_column == '4') selected @endif>Last Name Descending</option>
-													</select>
-													</div>
-												</div>
-											</div>
-											<div class="col-md-8 offset-md-4">
-												<button type="submit" class="btn btn-primary mr-1 mb-1">Search</button>
-												<button type="reset" id="resetcustomer" class="btn btn-outline-warning mr-1 mb-1">Clear</button>
-											</div>
-										</div>
-									</div>
-								</form>
+				@if (session('success'))
+					<div class="alert alert-success alert-dismissible fade show" role="alert">
+						<button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+						<p class="mb-0">{{ session('success') }}</p>
+					</div>
+				@endif
+
+				@php($filtered = $filters['search'] !== '' || $filters['group'] !== '' || $filters['status'] !== '' || $filters['group_admin'] !== '' || $filters['sort'] !== 'newest')
+				<form method="get" action="{{ url('/admin/customer') }}" class="card mb-1" id="customer-filter">
+					<div class="card-body pb-0">
+						<div class="row">
+							<div class="col-md-4 mb-1">
+								<label class="mb-0" for="search">Search</label>
+								<input type="text" id="search" name="search" class="form-control" placeholder="Name, email, username, mobile or customer id" value="{{ $filters['search'] }}">
+							</div>
+							<div class="col-md-2 mb-1">
+								<label class="mb-0" for="group">Group</label>
+								<select id="group" name="group" class="form-control">
+									<option value="">All groups</option>
+									@foreach ($groups as $group)
+										<option value="{{ $group->Id }}" @selected($filters['group'] === (string) $group->Id)>{{ $group->GroupTitle }}</option>
+									@endforeach
+								</select>
+							</div>
+							<div class="col-md-2 mb-1">
+								<label class="mb-0" for="status">Status</label>
+								<select id="status" name="status" class="form-control">
+									<option value="">All statuses</option>
+									@foreach (\App\Models\Customer::STATUSES as $value => $label)
+										<option value="{{ $value }}" @selected($filters['status'] === (string) $value)>{{ $label }}</option>
+									@endforeach
+								</select>
+							</div>
+							<div class="col-md-2 mb-1">
+								<label class="mb-0" for="group_admin">Access</label>
+								<select id="group_admin" name="group_admin" class="form-control">
+									<option value="">Everyone</option>
+									<option value="1" @selected($filters['group_admin'] === '1')>Group admins</option>
+									<option value="0" @selected($filters['group_admin'] === '0')>Customers</option>
+								</select>
+							</div>
+							<div class="col-md-2 mb-1">
+								<label class="mb-0" for="sort">Sort by</label>
+								<select id="sort" name="sort" class="form-control">
+									<option value="newest" @selected($filters['sort'] === 'newest')>Newest first</option>
+									<option value="oldest" @selected($filters['sort'] === 'oldest')>Oldest first</option>
+									<option value="first_asc" @selected($filters['sort'] === 'first_asc')>First name A-Z</option>
+									<option value="first_desc" @selected($filters['sort'] === 'first_desc')>First name Z-A</option>
+									<option value="last_asc" @selected($filters['sort'] === 'last_asc')>Last name A-Z</option>
+									<option value="last_desc" @selected($filters['sort'] === 'last_desc')>Last name Z-A</option>
+								</select>
 							</div>
 						</div>
+						<div class="mb-1">
+							<button type="submit" class="btn btn-primary">Search</button>
+							@if ($filtered)
+								<a href="{{ url('/admin/customer') }}" class="btn btn-outline-secondary">Clear</a>
+							@endif
+						</div>
 					</div>
-				</div>
 				</form>
+
+				<p class="text-muted">{{ number_format($customers->total()) }} customer(s)</p>
+
                 <div class="table-responsive">
-					<table class="table table-striped table-bordered dataex-html5-selectors" id="subscriber">
+					<table class="table table-striped table-bordered" id="customers">
 						<thead>
-							<tr style="background:#CCC;">			
-								<th>#</th>
-								<th>First Name</th>
-								<th>Last Name</th>
-								<th>Email</th> 
-								<th>Phone Number</th>
-								<th>Group</th>
-								<th>Actions</th>
+							<tr style="background:#CCC;">
+								<th>S.NO</th>
+								<th>NAME</th>
+								<th>EMAIL / USERNAME</th>
+								<th>MOBILE</th>
+								<th>GROUP</th>
+								<th>STATUS</th>
+								<th>REGISTERED</th>
+								<th>ACTIONS</th>
 							</tr>
 						</thead>
 						<tbody>
-						@if(count($customers) > 0)
-							@foreach($customers as $customer)
-								<tr>
-								<td>{{ $customer->cust_id }}</td>
-								<td>{{ $customer->cust_firstname }}</td>
-								<td>{{ $customer->cust_lastname }}</td>
-								<td>{{ $customer->cust_email }}</td>
-								<td>{{ $customer->cust_phone }}</td>														
+						@forelse ($customers as $customer)
+							<tr>
+								<td>{{ $customers->firstItem() + $loop->index }}</td>
 								<td>
-									@php
-										$groupname = 'General Members';
-										$group = \App\Models\CustomerGroup::where('Id', '=', $customer->cust_type)->select('GroupTitle')->first();
-										if($group) {
-											$groupname = $group->GroupTitle;
-										}
-									@endphp
-									{{ $groupname }}
+									{{ $customer->full_name }}
+									@if ((int) $customer->group_admin === 1) <span class="badge badge-info">Group Admin</span> @endif
+									<div class="small text-muted">ID {{ $customer->cust_id }}</div>
 								</td>
 								<td>
-								@if(in_array('16_Status', $moduleaccess) || $adminrole == 0)
-								<a href="javascript:void(0);" onclick="chkupdatestatus({{ $customer->cust_id }},{{ $customer->cust_status }})">
-								@if($customer->cust_status == 0) <i class="fa fa-eye-slash fa-lg" aria-hidden="true"></i> @else <i class="fa fa-eye fa-lg" aria-hidden="true"></i> @endif </a> 
-								&nbsp;&nbsp;| &nbsp;&nbsp; 
-								@endif
-								
-								@if(in_array('16_Edit', $moduleaccess) || $adminrole == 0)
-								<a href="{{ url('/admin/customer/'.$customer->cust_id.'/edit') }}"><i class="fa fa-pencil fa-lg" aria-hidden="true"></i></a>&nbsp;&nbsp; | &nbsp;&nbsp;
-								@endif
-								@if(in_array('16_Delete', $moduleaccess) || $adminrole == 0)
-								<a href="javascript:void(0);" onclick="chkdelete({{ $customer->cust_id }})">
-								<i class="fa fa-trash fa-lg" aria-hidden="true"></i></a>
-								@endif
+									{{ $customer->cust_email }}
+									@if ($customer->cust_username && strcasecmp($customer->cust_username, (string) $customer->cust_email) !== 0)
+										<div class="small text-muted">{{ $customer->cust_username }}</div>
+									@endif
 								</td>
-								</tr>
-							@endforeach
-						@else
-							<tr><td colspan="7" align="center">No Records Found</td></tr>
-						@endif	
+								<td>{{ $customer->cust_phone }}</td>
+								<td>{{ $groupNames[$customer->cust_type] ?? '-' }}</td>
+								<td>@if ((int) $customer->cust_status === \App\Models\Customer::ACTIVE) <span class="badge badge-success">Active</span> @else <span class="badge badge-secondary">In-Active</span> @endif</td>
+								<td style="white-space:nowrap;">{{ $customer->cust_create_datetime ? \Illuminate\Support\Carbon::parse($customer->cust_create_datetime)->format('d M Y') : '' }}</td>
+								<td style="white-space:nowrap;">
+								@php($links = [])
+								@if (in_array('16_Status', $moduleaccess) || $adminrole == 0)
+									@php($links[] = '<a href="javascript:void(0);" title="Change status" onclick="chkupdatestatus(' . $customer->cust_id . ', ' . (int) $customer->cust_status . ')"><i class="fa ' . ((int) $customer->cust_status === 1 ? 'fa-eye' : 'fa-eye-slash') . ' fa-lg" aria-hidden="true"></i></a>')
+								@endif
+								@if (in_array('16_Edit', $moduleaccess) || $adminrole == 0)
+									@php($links[] = '<a href="' . e(url('/admin/customer/' . $customer->cust_id . '/edit')) . '" title="Edit"><i class="fa fa-pencil fa-lg" aria-hidden="true"></i></a>')
+								@endif
+								@if (in_array('16_Delete', $moduleaccess) || $adminrole == 0)
+									@php($links[] = '<a href="javascript:void(0);" title="Delete" onclick="chkdelete(' . $customer->cust_id . ')"><i class="fa fa-trash fa-lg" aria-hidden="true"></i></a>')
+								@endif
+								{!! implode(' &nbsp;|&nbsp; ', $links) !!}
+								</td>
+							</tr>
+						@empty
+							<tr><td colspan="8" align="center">No Records Found</td></tr>
+						@endforelse
 						</tbody>
 					</table>
                 </div>
@@ -230,7 +198,7 @@
 
 <script type="text/javascript">
 function chkdelete(id) {
-	var chk = confirm('Are you sure! you want to delete this customer?');
+	var chk = confirm('Are you sure you want to delete this customer? They will be logged out and can no longer log in. Their orders are kept.');
 	if(chk) {
 		adminPost("{{ url('/admin/customer') }}/"+id+"/destroy");
 	}
@@ -246,11 +214,3 @@ function chkupdatestatus(id, status) {
 	}
 }
 </script>	
-<script>
-$(document).ready(function() {
-	$('#resetcustomer').click(function() {
-		window.location = "{{ url('/admin/customer') }}";
-	});
-});
-
-</script>

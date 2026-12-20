@@ -160,6 +160,10 @@
 								<i class="fa fa-address-card" aria-hidden="true"></i>Manage Admin</a>
 								</li>
 								<li data-menu="">
+								<a class="dropdown-item" href="{{ url('/admin/scheduled-tasks') }}" data-toggle="dropdown" data-i18n="Customer">
+								<i class="fa fa-clock-o" aria-hidden="true"></i>Scheduled Tasks</a>
+								</li>
+								<li data-menu="">
 								<a class="dropdown-item" href="{{ url('/admin/passwordchange') }}" data-toggle="dropdown" data-i18n="Customer">
 							   <i class="fa fa-key" aria-hidden="true"></i>Change Password</a>
 								</li>
@@ -379,6 +383,10 @@
 								<li data-menu="">
 								<a class="dropdown-item" href="{{ url('/admin/manageadmin') }}" data-toggle="dropdown" data-i18n="Customer">
 								<i class="fa fa-address-card" aria-hidden="true"></i>Manage Admin</a>
+								</li>
+								<li data-menu="">
+								<a class="dropdown-item" href="{{ url('/admin/scheduled-tasks') }}" data-toggle="dropdown" data-i18n="Customer">
+								<i class="fa fa-clock-o" aria-hidden="true"></i>Scheduled Tasks</a>
 								</li>
 								@endif
 								@if(in_array('34', $accessrights))

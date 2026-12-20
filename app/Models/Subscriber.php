@@ -9,4 +9,7 @@ class Subscriber extends Model
 {
     use HasFactory;
     public $table = 'subscriber';
+
+    // Without this, Subscriber::create() in HomeController::newslettersubscribe threw a MassAssignmentException
+    protected $fillable = ['name', 'email', 'ContactNo', 'status'];
 }

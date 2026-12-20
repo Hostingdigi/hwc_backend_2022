@@ -20,6 +20,7 @@ use App\Models\Settings;
 use App\Models\ShippingMethods;
 use App\Services\CartServices;
 use Illuminate\Support\Facades\DB;
+use App\Services\CouponValidator;
 use App\Services\MobileCheckoutQuote;
 use App\Services\OrderLines;
 use App\Services\PaymentVerifier;
@@ -666,14 +667,15 @@ class CartMobileController extends Controller
             } else {
                 $grandtotal = number_format($serverTotal, 2, '.', '');
                 $orderinfo['payable_amount'] = $grandtotal;
+                $discount = str_replace(',', '', (string) $quote['discount']);
             }
 
+            // The app sends the coupon CODE in "couponid". Only a coupon the server quote actually
+            // applied (it checks expiry, restrictions and usage limits) is linked to the order.
             $couponId = 0;
-            if (isset($orderinfo['couponid']) && !empty($orderinfo['couponid'])) {
-                $coupondata = Couponcode::whereRaw('LOWER(coupon_code) = ?', [trim(strtolower($orderinfo['couponid']))])->where('status', '=', '1')->first();
-                if ($coupondata) {
-                    $couponId = $coupondata->id;
-                }
+            $serverDiscount = (float) str_replace(',', '', (string) ($quote['discount'] ?? 0));
+            if (!empty($orderinfo['couponid']) && $serverDiscount > 0) {
+                $couponId = (int) Couponcode::where('coupon_code', trim((string) $orderinfo['couponid']))->where('status', 1)->value('id');
             }
 
             //calculate fuelcharges - Start
@@ -1066,9 +1068,7 @@ class CartMobileController extends Controller
                             if ($orderContentToken) {
                                 OrderMaster::where('order_id', '=', $orderincid)->update(array('trans_id' => $orderContentToken));
 
-                                if ($discounttext != '' && $discount != 0) {
-                                    CouponCodeUsage::insert(array('coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $orderincid));
-                                }
+                                // Coupon usage is recorded when the payment is confirmed (paymentConfirmed)
 
                                 $hoolahpaymenturl = $orderurl . '?ORDER_CONTEXT_TOKEN=' . $orderContentToken . '&platform=bespoke&version=1.0.1';
 
@@ -1212,9 +1212,7 @@ class CartMobileController extends Controller
                             if ($apiPaymentUrl) {
                                 //OrderMaster::where('order_id', '=', $orderincid)->update(array('trans_id' => $orderContentToken));
 
-                                if ($discounttext != '' && $discount != 0) {
-                                    CouponCodeUsage::insert(array('coupon_id' => $couponid, 'customer_id' => $userid, 'order_id' => $orderincid));
-                                }
+                                // Coupon usage is recorded when the payment is confirmed (paymentConfirmed)
 
                                 $successurl = url('/') . '/successorder?orderid=' . $orderincid . '&transactionid=';
                                 $cancelurl = url('/') . '/cancelorder?orderid=' . $orderincid . '&transactionid=';
@@ -1284,7 +1282,8 @@ class CartMobileController extends Controller
 
         $discounttext = '';
         if (!empty($order->discount_id)) {
-            $coupondata = Couponcode::where('id', '=', $order->discount_id)->where('status', '=', '1')->first();
+            // The order's own coupon, whatever its status now (the discount is already in the order)
+            $coupondata = Couponcode::where('id', '=', $order->discount_id)->first();
             if ($coupondata) {
                 $discounttext = 'Coupon discount(' . ($coupondata->discount_type == 1 ? $coupondata->discount . '%)' : '$' . $coupondata->discount . ')');
             }
@@ -1459,7 +1458,11 @@ class CartMobileController extends Controller
 
         if ($order) {
             $transactionid = $verification['transaction_id'] ?: $request->transactionid;
-            OrderMaster::where('order_id', '=', $orderid)->where('order_status', 0)->update(array('trans_id' => $transactionid, 'order_status' => '1'));
+            $updated = OrderMaster::where('order_id', '=', $orderid)->where('order_status', 0)->update(array('trans_id' => $transactionid, 'order_status' => '1'));
+            // App orders never recorded coupon use, so their usage limits were never reached
+            if ($updated && $order->discount_id > 0 && !CouponCodeUsage::where(['coupon_id' => $order->discount_id, 'order_id' => $order->order_id])->exists()) {
+                CouponCodeUsage::insert(['coupon_id' => $order->discount_id, 'customer_id' => $order->user_id, 'order_id' => $order->order_id, 'created_at' => now(), 'updated_at' => now()]);
+            }
         }
         return true;
     }
@@ -1839,7 +1842,7 @@ class CartMobileController extends Controller
             ]);
         }
 
-        return $this->mobileCheckoutQuote->forItems($items, $shipCountry, $orderinfo['shipmethod'], $orderinfo['couponid'] ?? '');
+        return $this->mobileCheckoutQuote->forItems($items, $shipCountry, $orderinfo['shipmethod'], $orderinfo['couponid'] ?? '', (int) $customerId);
     }
 
     public function getShippingPackagePrice(Request $request)
@@ -1927,114 +1930,56 @@ class CartMobileController extends Controller
         return response()->json(['response' => 'success', 'message' => 'Shipping & Packaing Price', 'packagingprice' => $packingfee, 'shippingprice' => $deliverycost, 'grandtotal' => $grandtotal]);
     }
 
-    public function discountcoupon(Request $request)
+    /**
+     * POST /api/discountcoupon: checks a coupon for the app's coupon box. Uses the same rules as the
+     * price quote that createorder charges (App\Services\CouponValidator), against the customer's
+     * cart on the server (the products the app sends when there is none, e.g. a guest).
+     * Response fields and messages are unchanged; failures that used to come back with an empty
+     * message (wrong category / brand, not a group admin, empty cart) now say why.
+     */
+    public function discountcoupon(Request $request, CouponValidator $coupons)
     {
-        $data = [];
+        $orderinfo = $request->orderinfo[0] ?? null;
+        $fail = fn (string $message) => response()->json(['response' => 'success', 'message' => $message, 'discount' => '', 'discounttext' => '', 'couponid' => '']);
 
-        $orderinfo = $request->orderinfo;
-        $usage = 0;
-        $countryid = $allowapply = 0;
-        $chkcategory = $chkbrand = 1;
-        $country = $response = '';
-        if ($orderinfo) {
-            $orderinfo = $orderinfo[0];
-            $customerid = $orderinfo['customer_id'];
-            $couponcode = $orderinfo['couponcode'];
-            $cartitems = $orderinfo['products'];
-
-            $cust = Customer::where('cust_id', '=', $customerid)->first();
-
-            $coupondata = Couponcode::where('coupon_code', '=', $couponcode)->where('status', '=', '1')->first();
-
-            if (!empty($coupondata)) {
-                $date = date('Y-m-d');
-
-                if (strtotime($coupondata->validity) >= strtotime($date)) {
-
-                    if ($cartitems) {
-                        if ($coupondata->category_id > 0) {
-                            foreach ($cartitems as $cartitem) {
-                                $chkproduct = Product::where('Id', '=', $cartitem['id'])->where('Types', '=', $coupondata->category_id)->where('ProdStatus', '=', '1')->first();
-                                if (!$chkproduct) {
-                                    $chkcategory = 0;
-                                    break;
-                                }
-                            }
-                        }
-                        if ($coupondata->brand_id > 0) {
-                            foreach ($cartitems as $cartitem) {
-                                $chkproduct = Product::where('Id', '=', $cartitem['id'])->where('Brand', '=', $coupondata->brand_id)->where('ProdStatus', '=', '1')->first();
-                                if (!$chkproduct) {
-                                    $chkbrand = 0;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if ($coupondata->customer_id > 0) {
-                            if ($customerid == $coupondata->customer_id) {
-                                if ($coupondata->customer_type == 1) {
-                                    $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customerid)->count();
-                                } elseif ($coupondata->customer_type == 2) {
-                                    $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->count();
-                                }
-                                if ($coupondata->nooftimes > $usage) {
-                                    $allowapply = 1;
-                                } else {
-                                    $response = 'Coupon Code Usage Limit Exceeded!';
-                                }
-                            } else {
-                                $allowapply = 0;
-                                $response = 'Invalid Coupon Code!';
-                            }
-                        } else {
-                            if ($coupondata->customer_type == 3) {
-                                if ($cust->group_admin == 1) {
-                                    $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customerid)->count();
-                                    if ($coupondata->nooftimes > $usage) {
-                                        $allowapply = 1;
-                                    } else {
-                                        $response = 'Coupon Code Usage Limit Exceeded!';
-                                    }
-                                } else {
-                                    $allowapply = 0;
-                                }
-                            } else {
-                                if ($coupondata->customer_type == 1) {
-                                    $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->where('customer_id', '=', $customerid)->count();
-                                } elseif ($coupondata->customer_type == 2) {
-                                    $usage = CouponCodeUsage::where('coupon_id', '=', $coupondata->id)->count();
-                                }
-                                if ($coupondata->nooftimes > $usage) {
-                                    $allowapply = 1;
-                                } else {
-                                    $response = 'Coupon Code Usage Limit Exceeded!';
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    $response = 'Coupon Code Expired!';
-                }
-            } else {
-                $response = 'Invalid Coupon Code!';
-            }
-
-            if ($allowapply == 1 && $chkbrand == 1 && $chkcategory == 1) {
-                $discounttext = '';
-                if ($coupondata->discount_type == 1) {
-                    $discounttext = $coupondata->discount . '%';
-                } else {
-                    $discounttext = '$' . $coupondata->discount;
-                }
-                $data = response()->json(['response' => 'success', 'message' => 'Valid Coupon Code', 'discount' => $coupondata->discount, 'discounttext' => $discounttext, 'couponid' => $coupondata->id]);
-            } else {
-                $data = response()->json(['response' => 'success', 'message' => $response, 'discount' => '', 'discounttext' => '', 'couponid' => '']);
-            }
-        } else {
-            $data = response()->json(['response' => 'success', 'message' => $response, 'discount' => '', 'discounttext' => '', 'couponid' => '']);
+        if (!$orderinfo) {
+            return $fail('');
         }
-        return $data;
+
+        $customerId = (int) ($orderinfo['customer_id'] ?? 0);
+        $productIds = $customerId > 0 ? DB::table('cart_details')->where('user_id', $customerId)->pluck('prod_id')->all() : [];
+        if (empty($productIds)) {
+            $productIds = collect($orderinfo['products'] ?? [])->pluck('id')->filter()->all();
+        }
+        if (empty($productIds)) {
+            return $fail('Your cart is empty.');
+        }
+
+        $check = $coupons->check((string) ($orderinfo['couponcode'] ?? ''), $customerId, $productIds);
+        if (!$check['valid']) {
+            return $fail(match ($check['reason']) {
+                'expired' => 'Coupon Code Expired!',
+                'limit' => 'Coupon Code Usage Limit Exceeded!',
+                'category', 'brand' => $this->couponScopeMessage($check['reason'], (string) $orderinfo['couponcode']),
+                default => 'Invalid Coupon Code!', // unknown, someone else's, group admins only
+            });
+        }
+
+        $coupon = $check['coupon'];
+        $discounttext = $coupon->discount_type == 1 ? $coupon->discount . '%' : '$' . $coupon->discount;
+
+        return response()->json(['response' => 'success', 'message' => 'Valid Coupon Code', 'discount' => $coupon->discount, 'discounttext' => $discounttext, 'couponid' => $coupon->id]);
+    }
+
+    /** "...every item in your cart is from "Power Tools"." for a category or brand coupon */
+    private function couponScopeMessage(string $scope, string $code): string
+    {
+        $coupon = Couponcode::where('coupon_code', trim($code))->first();
+        $name = $scope === 'category'
+            ? Category::where('TypeId', $coupon?->category_id)->value('EnName')
+            : DB::table('brands')->where('BrandId', $coupon?->brand_id)->value('EnName');
+
+        return 'This coupon is only valid when every item in your cart is from ' . ($name ? '"' . $name . '"' : 'one ' . $scope) . '.';
     }
 
     public function iOSCreateStripePaymentIntend(Request $request)
@@ -2160,7 +2105,8 @@ class CartMobileController extends Controller
             $ordermaster['tax_percentage'] = $taxValue;
             $ordermaster['tax_collected'] = str_replace(',', '', $orderinfo['tax_collected']);
             $ordermaster['discount_amount'] = str_replace(',', '', $discount);
-            $ordermaster['discount_id'] = $couponid;
+            // The app sends the coupon code here; discount_id is the coupon's id
+            $ordermaster['discount_id'] = empty($couponid) ? 0 : (int) Couponcode::where('coupon_code', trim((string) $couponid))->value('id');
             $ordermaster['payable_amount'] = str_replace(',', '', $orderinfo['payable_amount']);
             $ordermaster['order_status'] = '0';
             $ordermaster['order_from'] = '1';
@@ -2347,6 +2293,10 @@ class CartMobileController extends Controller
         $data = [];
         $orderid = $request->orderid;
         $orders = OrderMaster::where('order_id', '=', $orderid)->first();
+        // A quotation whose coupon was de-activated or expired loses that discount before it is paid
+        if ($orders) {
+            Quotations::dropInvalidCoupon($orders);
+        }
         $orderdetails = OrderDetails::where('order_id', '=', $orderid)->get();
         $paymentmethods = PaymentMethods::available()->where('status', '=', '1')->get();
 

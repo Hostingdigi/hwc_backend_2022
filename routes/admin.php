@@ -70,9 +70,9 @@ Route::prefix('admin')->group(function () {
         Route::get('exportproducts', [Admin\ProductController::class, 'exportproducts']);
         Route::get('clearproductsearch', [Admin\ProductController::class, 'clearproductsearch']);
 
-        Route::resource('/subscriber', Admin\SubscriberController::class);
-        Route::post('/subscriber/{id}/destroy', [Admin\SubscriberController::class, 'destroy']);
-        Route::post('/subscriber/{id}/{status}/updatestatus', [Admin\SubscriberController::class, 'updatestatus']);
+        Route::resource('subscriber', Admin\SubscriberController::class)->except(['show']);
+        Route::post('subscriber/{id}/destroy', [Admin\SubscriberController::class, 'destroy']);
+        Route::post('subscriber/{id}/{status}/updatestatus', [Admin\SubscriberController::class, 'updatestatus']);
 
         Route::resource('/local_shipping_methods', Admin\LocalShippingController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('/local_shipping_methods/{id}/destroy', [Admin\LocalShippingController::class, 'destroy']);
@@ -97,17 +97,17 @@ Route::prefix('admin')->group(function () {
         Route::post('/banner_ads/{id}/{status}/updatestatus', [Admin\BanneradsController::class, 'updatestatus']);
         Route::post('/banner_ads/bulkupdate', [Admin\BanneradsController::class, 'bulkupdate']);
 
-        Route::resource('/customergroup', Admin\CustomerGroupController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/customergroup/{id}/destroy', [Admin\CustomerGroupController::class, 'destroy']);
-        Route::post('/customergroup/{id}/{status}/updatestatus', [Admin\CustomerGroupController::class, 'updatestatus']);
+        Route::resource('customergroup', Admin\CustomerGroupController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('customergroup/{id}/destroy', [Admin\CustomerGroupController::class, 'destroy']);
+        Route::post('customergroup/{id}/{status}/updatestatus', [Admin\CustomerGroupController::class, 'updatestatus']);
 
         Route::resource('/emailtemplate', Admin\EmailTemplateController::class);
         Route::post('/emailtemplate/{id}/destroy', [Admin\EmailTemplateController::class, 'destroy']);
         Route::post('/emailtemplate/{id}/{status}/updatestatus', [Admin\EmailTemplateController::class, 'updatestatus']);
 
-        Route::resource('/customer', Admin\CustomerController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/customer/{id}/destroy', [Admin\CustomerController::class, 'destroy']);
-        Route::post('/customer/{id}/{status}/updatestatus', [Admin\CustomerController::class, 'updatestatus']);
+        Route::resource('customer', Admin\CustomerController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('customer/{id}/destroy', [Admin\CustomerController::class, 'destroy']);
+        Route::post('customer/{id}/{status}/updatestatus', [Admin\CustomerController::class, 'updatestatus']);
 
         Route::resource('/orders', Admin\OrderController::class)->only(['index', 'show', 'edit', 'destroy']);
         Route::post('/orders/{id}/destroy', [Admin\OrderController::class, 'destroy']);
@@ -134,6 +134,9 @@ Route::prefix('admin')->group(function () {
         Route::post('add_more_items_to_order', [Admin\OrderController::class, 'addMoreItemsToOrder']);
         Route::post('update_order_item', [Admin\OrderController::class, 'updateOrderItem']);
         Route::get('search/prods', [Admin\OrderController::class, 'searchProd']);
+
+        Route::get('/scheduled-tasks', [Admin\ScheduledTaskController::class, 'index']);
+        Route::post('/scheduled-tasks/run', [Admin\ScheduledTaskController::class, 'run']);
 
         Route::resource('/manageadmin', Admin\ManageAdminController::class);
         Route::post('/manageadmin/{id}/destroy', [Admin\ManageAdminController::class, 'destroy']);
@@ -184,7 +187,8 @@ Route::prefix('admin')->group(function () {
         Route::post('/announcement/{id}/destroy', [Admin\AnnouncementController::class, 'destroy']);
         Route::post('/announcement/{id}/{status}/updatestatus', [Admin\AnnouncementController::class, 'updatestatus']);
 
-        Route::resource('/couponcode', Admin\CouponcodeController::class);
+        Route::get('/couponcode/customers', [Admin\CouponcodeController::class, 'customers']);
+        Route::resource('/couponcode', Admin\CouponcodeController::class)->except(['show']);
         Route::post('/couponcode/{id}/destroy', [Admin\CouponcodeController::class, 'destroy']);
         Route::post('/couponcode/{id}/{status}/updatestatus', [Admin\CouponcodeController::class, 'updatestatus']);
 

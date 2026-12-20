@@ -34,12 +34,14 @@ class Coupons
         $fail = fn (string $error) => ['ok' => false, 'coupon' => null, 'error' => $error];
 
         $code = trim($code);
-        $coupon = $code === '' ? null : Couponcode::where('coupon_code', $code)->where('status', 1)->first();
+        // Active or expired (status 2, set by coupons:expire), so an expired code says so
+        $coupon = $code === '' ? null : Couponcode::where('coupon_code', $code)
+            ->whereIn('status', [Couponcode::ACTIVE, Couponcode::EXPIRED])->orderBy('status')->first();
         if (! $coupon) {
             return $fail('Invalid Coupon Code!');
         }
 
-        if (! $coupon->validity || strtotime($coupon->validity) < strtotime(date('Y-m-d'))) {
+        if ((int) $coupon->status === Couponcode::EXPIRED || ! $coupon->validity || strtotime($coupon->validity) < strtotime(date('Y-m-d'))) {
             return $fail('Coupon Code Expired!');
         }
 
@@ -47,6 +49,14 @@ class Coupons
         $productIds = CartDetail::forCustomer($customer->cust_id)->pluck('prod_id')->unique();
         if ($productIds->isEmpty()) {
             return $fail('Your cart is empty.');
+        }
+
+        if ((int) $coupon->customer_id > 0 && (int) $coupon->customer_id !== (int) $customer->cust_id) {
+            return $fail('Invalid Coupon Code!'); // someone else's personal coupon: do not reveal it exists
+        }
+
+        if ((int) $coupon->customer_id === 0 && (int) $coupon->customer_type === 3 && (int) $customer->group_admin !== 1) {
+            return $fail('Invalid Coupon Code!'); // group admins only
         }
 
         if ((int) $coupon->category_id > 0
@@ -59,14 +69,6 @@ class Coupons
             && Product::whereIn('Id', $productIds)->where('ProdStatus', 1)->where('Brand', $coupon->brand_id)->count() !== $productIds->count()) {
             $name = Brand::where('BrandId', $coupon->brand_id)->value('EnName');
             return $fail('This coupon is only valid when every item in your cart is from ' . ($name ? '"' . $name . '"' : 'one brand') . '.');
-        }
-
-        if ((int) $coupon->customer_id > 0 && (int) $coupon->customer_id !== (int) $customer->cust_id) {
-            return $fail('Invalid Coupon Code!'); // someone else's personal coupon: do not reveal it exists
-        }
-
-        if ((int) $coupon->customer_id === 0 && (int) $coupon->customer_type === 3 && (int) $customer->group_admin !== 1) {
-            return $fail('Invalid Coupon Code!'); // group admins only
         }
 
         $usage = match ((int) $coupon->customer_type) {

@@ -28,11 +28,20 @@
                         <div class="col-md-12 col-12">
                             <div class="card">
                                 <div class="card-header">
-                                    <h4 class="card-title">Add New Subcriber</h4>
+                                    <h4 class="card-title">Add New Subscriber</h4>
                                 </div>
                                 <div class="card-content">
                                     <div class="card-body">
-                                        <form class="form form-horizontal" name="addsubcriber" id="addsubcriber" method = "post" action="{{ url('/admin/subcriber') }}" enctype="multipart/form-data">                                            
+                                        @if ($errors->any())
+                                            <div class="alert alert-danger">
+                                                <ul class="mb-0">
+                                                    @foreach ($errors->all() as $error)
+                                                        <li>{{ $error }}</li>
+                                                    @endforeach
+                                                </ul>
+                                            </div>
+                                        @endif
+                                        <form class="form form-horizontal" name="addsubcriber" id="addsubcriber" method = "post" action="{{ url('/admin/subscriber') }}">                                            
                                             {{ csrf_field() }}
                                             <div class="form-body">
                                                 <div class="row">
@@ -42,7 +51,7 @@
                                                                 <span>Name </span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="name" class="form-control" name="name" placeholder="Name">
+                                                                <input type="text" id="name" class="form-control" name="name" placeholder="Name" maxlength="255" value="{{ old('name') }}">
                                                             </div>
                                                         </div>
                                                     </div>
@@ -52,7 +61,7 @@
                                                                 <span>Email ID <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="email" id="email" class="form-control" name="email" placeholder="Email" required>
+                                                                <input type="email" id="email" class="form-control" name="email" placeholder="Email" maxlength="255" required value="{{ old('email') }}">
                                                             </div>
                                                         </div>
                                                     </div>
@@ -63,7 +72,7 @@
                                                                 <span>Contact Number</span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <input type="text" id="contactnumber" class="form-control" name="contactnumber" placeholder="Contact Number">
+                                                                <input type="text" id="contactnumber" class="form-control" name="ContactNo" placeholder="Contact Number" maxlength="100" value="{{ old('ContactNo') }}">
                                                             </div>
                                                         </div>
                                                     </div> 
@@ -74,8 +83,8 @@
                                                             </div>
                                                             <div class="col-md-8">
 															<select name="status" id="status" class="form-control">
-																<option value="1">Active</option>
-																<option value="0">In-Active</option>
+																<option value="1" @selected(old('status', '1') == '1')>Active</option>
+																<option value="0" @selected(old('status') === '0')>In-Active</option>
                                                             </select>    
                                                         </div>
 

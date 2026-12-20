@@ -10,7 +10,7 @@
         <div class="content-overlay"></div>
         <div class="header-navbar-shadow"></div>
         <div class="content-wrapper" style="width:90%; margin:0 auto;">
-            <div class="content-header row">
+            <div class="content-header row mb-2">
                 <div class="content-header-left col-md-12 col-12 mb-2">
                     <div class="row breadcrumbs-top">
                         <div class="col-8">
@@ -27,58 +27,111 @@
             </div>
             <div class="content-body">
             <section id="data-list-view" class="data-list-view-header">
-            
+				@if (session('error'))
+					<div class="alert alert-danger alert-dismissible fade show" role="alert">
+						<button type="button" class="close" data-dismiss="alert" aria-label="Close">
+							<span aria-hidden="true">&times;</span>
+						</button>
+						<p class="mb-0">{{ session('error') }}</p>
+					</div>
+				@endif
+				@if (session('success'))
+					<div class="alert alert-success alert-dismissible fade show" role="alert">
+						<button type="button" class="close" data-dismiss="alert" aria-label="Close">
+							<span aria-hidden="true">&times;</span>
+						</button>
+						<p class="mb-0">{{ session('success') }}</p>
+					</div>
+				@endif
+
+				<form method="get" action="{{ url('/admin/couponcode') }}" class="row mb-0">
+					<div class="col-md-6 mb-1">
+						<input type="text" name="search" class="form-control" placeholder="Search coupon code" value="{{ $search }}">
+					</div>
+					<div class="col-md-3 mb-1">
+						<select name="status" class="form-control">
+							<option value="">All statuses</option>
+							@foreach (\App\Models\Couponcode::STATUSES as $id => $label)
+								<option value="{{ $id }}" @selected($status === (string) $id)>{{ $label }}</option>
+							@endforeach
+						</select>
+					</div>
+					<div class="col-md-3 mb-1">
+						<button type="submit" class="btn btn-primary">Search</button>
+						@if ($search !== '' || $status !== '')
+							<a href="{{ url('/admin/couponcode') }}" class="btn btn-outline-secondary">Clear</a>
+						@endif
+					</div>
+				</form>
+				<p class="text-muted">{{ $couponcodes->total() }} coupon code(s)</p>
+
                 <div class="table-responsive">
-                        <table class="table table-striped table-bordered dataex-html5-selectors" id="subscriber">
+                        <table class="table table-striped table-bordered" id="couponcodes">
                             <thead>
                                 <tr style="background:#CCC;">
-                                    <th>Select</th>                                              
+                                    <th>S.NO</th>
                                     <th>Coupon Code</th>
-                                    <th>Validity</th>
-                                    <th>No of times</th>
                                     <th>Discount</th>
-                                    <th>Customer Type</th>									
+                                    <th>Valid Until</th>
+                                    <th>Used / Limit</th>
+                                    <th>Customer Type</th>
+                                    <th>Only For</th>
+                                    <th>Status</th>
 									<th>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-							@if(count($couponcodes) > 0)
-                               	@foreach($couponcodes as $couponcode)
+							@forelse($couponcodes as $ck => $couponcode)
+								@php
+									$expired = !$couponcode->validity || strtotime($couponcode->validity) < strtotime(date('Y-m-d'));
+									$customer = $customers->get($couponcode->customer_id);
+								@endphp
                                     <tr>
-										<td><input type="checkbox" name="ordnum[]" value="1" onclick="check_request_quote_selection(this,'');"></td>
-										<td>{{ $couponcode->coupon_code }}</td>
-										<td>{{ $couponcode->validity }}</td>
-										<td>{{ $couponcode->nooftimes }}</td>
-										<td>@if($couponcode->discount_type == 1) {{ $couponcode->discount.'%' }} @else {{ '$'.$couponcode->discount }} @endif</td>
-										<td>@if($couponcode->customer_type == 1) Individual @else Overall @endif</td>
+										<td>{{$ck+1}}</td>
+										<td><strong>{{ $couponcode->coupon_code }}</strong></td>
+										<td>@if($couponcode->discount_type == 1) {{ rtrim(rtrim(number_format((float) $couponcode->discount, 2), '0'), '.') }}% @else S${{ number_format((float) $couponcode->discount, 2) }} @endif</td>
 										<td>
+											{{ $couponcode->validity ? date('d M Y', strtotime($couponcode->validity)) : '-' }}
+											@if($expired) <span class="badge badge-danger">Expired</span> @endif
+										</td>
+										<td>{{ $couponcode->usages_count }} / {{ $couponcode->nooftimes }} {{ in_array((int) $couponcode->customer_type, [1, 3]) ? 'per customer' : 'in total' }}</td>
+										<td>{{ \App\Http\Controllers\Admin\CouponcodeController::CUSTOMER_TYPES[(int) $couponcode->customer_type] ?? '-' }}</td>
+										<td>
+											@if($couponcode->customer_id > 0) <div>Customer: {{ $customer ? \App\Http\Controllers\Admin\CouponcodeController::customerLabel($customer) : '#' . $couponcode->customer_id }}</div> @endif
+											@if($couponcode->category_id > 0) <div>Category: {{ $categories[$couponcode->category_id] ?? '#' . $couponcode->category_id }}</div> @endif
+											@if($couponcode->brand_id > 0) <div>Brand: {{ $brands[$couponcode->brand_id] ?? '#' . $couponcode->brand_id }}</div> @endif
+											@if($couponcode->customer_id == 0 && $couponcode->category_id == 0 && $couponcode->brand_id == 0) <span class="text-muted">Everyone</span> @endif
+										</td>
+										<td>
+											@if($couponcode->status == \App\Models\Couponcode::ACTIVE) <span class="badge badge-success">Active</span>
+											@elseif($couponcode->status == \App\Models\Couponcode::EXPIRED) <span class="badge badge-danger">Expired</span>
+											@else <span class="badge badge-secondary">In-Active</span> @endif
+										</td>
+										<td style="white-space:nowrap;">
 										@if(in_array('17_Status', $moduleaccess) || $adminrole == 0)
-										<a href="javascript:void(0);" onclick="chkupdatestatus({{ $couponcode->id }}, {{ $couponcode->status }})">
+										<a href="javascript:void(0);" title="{{ $couponcode->status == 1 ? 'De-activate' : 'Activate' }}" onclick="chkupdatestatus({{ $couponcode->id }}, {{ (int) $couponcode->status }})">
 										@if($couponcode->status == 1)<i class="fa fa-eye fa-lg" aria-hidden="true"></i> @else
 										<i class="fa fa-eye-slash fa-lg" aria-hidden="true"></i> @endif </a> &nbsp;&nbsp;
 										@endif
-										
 										@if(in_array('17_Edit', $moduleaccess) || $adminrole == 0)
-											<a href="{{ url('/admin/couponcode/'.$couponcode->id.'/edit') }}">
+											<a href="{{ url('/admin/couponcode/'.$couponcode->id.'/edit') }}" title="Edit">
 											<i class="fa fa-pencil fa-lg" aria-hidden="true"></i>
 											</a>
 											&nbsp;&nbsp;
 										@endif
 										@if(in_array('17_Delete', $moduleaccess) || $adminrole == 0)
-											<a href="javascript:void(0);" onclick="chkdelete({{ $couponcode->id }})">
+											<a href="javascript:void(0);" title="Delete" onclick="chkdelete({{ $couponcode->id }}, {{ $couponcode->usages_count }})">
 												<i class="fa fa-trash fa-lg" aria-hidden="true"></i>
 											</a>
-										@endif	
+										@endif
 										</td>
                                     </tr>
-                                @endforeach
-							@else
-								<tr><td colspan="7" align="center">No Records Found</td></tr>
-							@endif	
+							@empty
+								<tr><td colspan="9" align="center">No Records Found</td></tr>
+							@endforelse
                             </tbody>
                         </table>
                 </div>
-				
 				<div class="row" style="padding:10px 0;">
 					<div class="col-md-10">
 						@if ($couponcodes->hasPages())
@@ -131,8 +184,12 @@
 @include('admin.includes.footer')
 
 <script type="text/javascript">
-function chkdelete(id) {
-	var chk = confirm('Are you sure! you want to delete this couponcode?');
+function chkdelete(id, used) {
+	var message = 'Are you sure you want to delete this coupon code?';
+	if (used > 0) {
+		message = 'This coupon code has been used ' + used + ' time(s). Those orders keep their discount and still show the coupon.\n\n' + message;
+	}
+	var chk = confirm(message);
 	if(chk) {
 		adminPost("{{ url('/admin/couponcode') }}/"+id+"/destroy");
 	}

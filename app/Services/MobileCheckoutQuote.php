@@ -6,7 +6,6 @@ use App\Models\Cart;
 use App\Models\Category;
 use App\Models\CategoryShippingCharge;
 use App\Models\Country;
-use App\Models\Couponcode;
 use App\Models\PaymentSettings;
 use App\Models\Price;
 use App\Models\Product;
@@ -24,7 +23,7 @@ use Illuminate\Support\Facades\DB;
  */
 class MobileCheckoutQuote
 {
-    public function __construct(private CartServices $cartServices)
+    public function __construct(private CartServices $cartServices, private CouponValidator $coupons)
     {
     }
 
@@ -33,13 +32,14 @@ class MobileCheckoutQuote
      */
     public function forCustomer($customerId, $country, $deliverymethod, $couponcode = ''): array
     {
-        return $this->forItems(DB::table('cart_details')->where('user_id', $customerId)->get(), $country, $deliverymethod, $couponcode);
+        return $this->forItems(DB::table('cart_details')->where('user_id', $customerId)->get(), $country, $deliverymethod, $couponcode, (int) $customerId);
     }
 
     /**
      * @param  iterable  $cartdetails  objects with prod_id, prod_quantity, prod_option_id
+     * @param  int  $customerId  for the coupon rules (0 for a guest: no personal or group-admin coupons)
      */
-    public function forItems($cartdetails, $country, $deliverymethod, $couponcode = ''): array
+    public function forItems($cartdetails, $country, $deliverymethod, $couponcode = '', int $customerId = 0): array
     {
         $subtotal = $deliverycost = $packingfee = 0;
 
@@ -123,14 +123,19 @@ class MobileCheckoutQuote
         $discountInvalid = false;
         $discounttext = $discounterrortext = '';
         if (!empty($couponcode)) {
-            $coupondata = Couponcode::where('coupon_code', '=', trim($couponcode))->where('status', '=', '1')->first();
-            if ($coupondata) {
+            // Same rules as /api/discountcoupon (expiry, category / brand, customer, group admin, usage
+            // limit). Before, any active code was applied here, and this quote is what createorder charges.
+            $productIds = collect($cartdetails)->pluck('prod_id')->all();
+            $check = $this->coupons->check((string) $couponcode, $customerId, $productIds);
+            if ($check['valid']) {
+                $coupondata = $check['coupon'];
                 $discounttext = 'Coupon discount(' . ($coupondata->discount_type == 1 ? $coupondata->discount . '%)' : '$' . $coupondata->discount . ')');
                 $discounttype = $coupondata->discount_type;
                 $disamount = $coupondata->discount;
             } else {
                 $discountInvalid = true;
-                $discounterrortext = 'Invalid coupon code';
+                // Someone else's or a group-admin coupon reads as unknown, so it isn't revealed
+                $discounterrortext = in_array($check['reason'], ['invalid', 'customer', 'group_admin'], true) ? 'Invalid coupon code' : $check['message'];
             }
         }
         $fuelcharges = $this->cartServices->getFuelCharges($deliverycost, $country);

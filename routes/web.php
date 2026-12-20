@@ -83,8 +83,8 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::get('checkout', [HWCController\CartController::class, 'checkout']);
     Route::match(['get', 'post'], '/getdeliverymethods', [HWCController\CartController::class, 'getdeliverymethods']);
     Route::match(['get', 'post'], 'updatecartqty', [HWCController\CartController::class, 'updateCartQty']);
-    Route::post('/applycouponcode', [HWCController\CartController::class, 'applycouponcode'])->middleware('throttle:20,1');
-    Route::get('/cancelcoupon', [HWCController\CartController::class, 'cancelcoupon']);
+    Route::post('applycouponcode', [HWCController\CartController::class, 'applycouponcode'])->middleware('throttle:20,1');
+    Route::get('cancelcoupon', [HWCController\CartController::class, 'cancelcoupon']);
 
     Route::middleware('auth')->group(function(){
 

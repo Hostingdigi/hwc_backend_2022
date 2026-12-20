@@ -60,6 +60,7 @@ class AuthorizeAdminModule
         'international_shipping_methods' => 31,
         'roleandrights' => 32,
         'manageadmin' => 33,
+        'scheduled-tasks' => 33, // no module of its own: whoever may manage admins
         'passwordchange' => 34,
     ];
 

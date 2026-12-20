@@ -32,65 +32,9 @@
                                 </div>
                                 <div class="card-content">
                                     <div class="card-body">
-                                    <form class="form form-horizontal" name="addcountry" id="addcountry" method = "post" action="{{ url('/admin/customergroup') }}" enctype="multipart/form-data">                                            
-                                            {{ csrf_field() }}
-                                            <div class="form-body">
-                                                <div class="row">
-                                                    <div class="col-12">
-                                                        <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <span>Group Name <span class="badge badge-dot badge-danger"> </span></span>
-                                                            </div>
-                                                            <div class="col-md-8">
-                                                                <input type="text" id="GroupTitle" class="form-control" name="GroupTitle" placeholder="Group Title" required>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-12">
-                                                        <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <span>Price Adjustment</span>
-                                                            </div>
-                                                            <div class="col-md-8">
-                                                            <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <input type="text" id="DiscountValue" class="form-control" name="DiscountValue" placeholder="Discount Value">
-                                                            </div>
-                                                            <div class="col-md-4">
-                                                                <select name="type" class="form-control" id = "type">							
-                                                                    <option value="1">Up </option>							
-                                                                    <option value="2">Discount</option>							
-                                                                </select>
-                                                            </div>
-                                                            <div class="col-md-4">
-                                                                <select name="DiscountType" class="form-control" id = "DiscountType">							
-                                                                    <option value="1">SGD</option>							
-                                                                    <option value="2">%</option>							
-                                                                </select>
-                                                            </div>
-                                                            </div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-12">
-                                                        <div class="form-group row">
-                                                            <div class="col-md-4">
-                                                                <span>Status</span>
-                                                            </div>
-                                                            <div class="col-md-8">
-                                                            <select name="Status" class="form-control" id = "Status">						
-		                                                        <option value="0">In-Active</option>							
-		                                                        <option value="1" selected>Active</option>													  
-		                                                    </select>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-md-8 offset-md-4">
-                                                        <button type="submit" class="btn btn-primary mr-1 mb-1">Add</button>
-                                                        <button type="reset" class="btn btn-outline-warning mr-1 mb-1">Reset</button>
-                                                    </div>
-                                                </div>
-                                            </div>
+                                    <form class="form form-horizontal" id="customergroup-form" method="post" action="{{ url('/admin/customergroup') }}">
+                                            @csrf
+                                            @include('admin.customergroup._form', ['submitLabel' => 'Add'])
                                         </form>
                                     </div>
                                 </div>
