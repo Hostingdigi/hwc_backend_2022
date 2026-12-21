@@ -244,7 +244,7 @@
 							</div>
 							@php
 								$selfcollectmsg = '';
-								$psettings = \App\Models\PaymentSettings::where('id', '=', '1')->select('self_collection_note')->first();
+								$psettings = \App\Models\PaymentSettings::current();
 								if($psettings) {
 									$selfcollectmsg = $psettings->self_collection_note;
 								}

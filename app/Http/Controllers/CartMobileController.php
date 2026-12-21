@@ -716,19 +716,7 @@ class CartMobileController extends Controller
             // Calculate default category shipping cost
             $defaultDeliveryCharges = [];
             if (!in_array($orderinfo['shipmethod'], [1, 3, 10])) {
-                foreach ($orderinfo['products'] as $val) {
-                    $product = Product::where('Id', $val['id'])->first();
-                    if ($product) {
-                        $category = Category::where('TypeId', $product->Types)->first();
-                        if ($category) {
-                            $existsCategoryShippingCharge = CategoryShippingCharge::where('status', 1)
-                                ->whereRaw('FIND_IN_SET(?, category_ids)', [$product->Types])
-                                ->first();
-                            if ($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id, $defaultDeliveryCharges))
-                                $defaultDeliveryCharges[] = $existsCategoryShippingCharge->id;
-                        }
-                    }
-                }
+                $defaultDeliveryCharges = CategoryShippingCharge::groupIdsForProducts(collect($orderinfo['products'])->pluck('id'));
             }
 
             if (!empty($defaultDeliveryCharges)) $changedShippingCost = CategoryShippingCharge::where('status', 1)
@@ -1898,19 +1886,7 @@ class CartMobileController extends Controller
             // Calculate default category shipping cost
             $defaultDeliveryCharges = [];
             if (!in_array($deliverymethod, [1, 3, 10])) {
-                foreach ($cartitems as $val) {
-                    $product = Product::where('Id', $val['id'])->first();
-                    if ($product) {
-                        $category = Category::where('TypeId', $product->Types)->first();
-                        if ($category) {
-                            $existsCategoryShippingCharge = CategoryShippingCharge::where('status', 1)
-                                ->whereRaw('FIND_IN_SET(?, category_ids)', [$product->Types])
-                                ->first();
-                            if ($existsCategoryShippingCharge && !in_array($existsCategoryShippingCharge->id, $defaultDeliveryCharges))
-                                $defaultDeliveryCharges[] = $existsCategoryShippingCharge->id;
-                        }
-                    }
-                }
+                $defaultDeliveryCharges = CategoryShippingCharge::groupIdsForProducts(collect($cartitems)->pluck('id'));
             }
 
             if (!empty($defaultDeliveryCharges)) $deliverycost = CategoryShippingCharge::where('status', 1)

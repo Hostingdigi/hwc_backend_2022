@@ -145,7 +145,9 @@ class InternationalShippingController extends Controller
             }
         }
 
-        $countries = Country::orderBy('countryname')->get(['countryid', 'countryname', 'country_status']);
+        // Deleted countries only when the zone still lists them
+        $countries = Country::where(fn ($q) => $q->notDeleted()->orWhereIn('countryid', $zone->countryIds()))
+            ->orderBy('countryname')->get(['countryid', 'countryname', 'country_status']);
 
         return view('admin.internationalshipping.form', ['zone' => $zone, 'countries' => $countries, 'taken' => $taken]);
     }

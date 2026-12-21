@@ -35,7 +35,7 @@ class RegisterController extends Controller
 
     public function showRegistrationForm()
     {
-        $countries = HWCModel\Country::get();
+        $countries = HWCModel\Country::active()->orderBy('countrycode')->get(['countrycode', 'phonecode']);
         return view('auth.register', compact('countries'));
     }
 

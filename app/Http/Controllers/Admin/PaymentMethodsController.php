@@ -3,165 +3,147 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\PaymentMethods;
 use App\Services\Payments\GatewayCredentials;
 use App\Services\Payments\GrabPayCheckout;
 use Illuminate\Http\Request;
-use Session;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 
+/**
+ * Admin > Payment Methods (module 27): one row per gateway the site has code for (see
+ * GatewayCredentials). Rows cannot be added or deleted here: a new row has no gateway behind it
+ * (checkout would refuse it), and removing a row breaks its gateway. Hide a method with Status.
+ *
+ * Secrets are never sent back to the page: a secret field left empty keeps the saved value.
+ * A save is logged with the changed field names (not the values).
+ */
 class PaymentMethodsController extends Controller
 {
-    public function index()
-    {
-        $adminrole = 0;
-        $moduleaccess = [];
-        if (Session::has('accessrights')) {
-            $moduleaccess = Session::get('accessrights');
-        }
+    private const MODULE = 27;
 
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
-        $paymentmethods = PaymentMethods::paginate(25);
-        return view('admin.paymentmethods.index', compact('paymentmethods', 'moduleaccess', 'adminrole'));
-        /*echo "<pre>";
-    print_r($paymentmethods);
-    die;
-    }
-    public function PaymentMethods()
+    private const URL = '/admin/paymentmethods';
+
+    public function index(Request $request)
     {
-    $paymentmethods = PaymentMethods::all();
-    return view('admin/paymentmethods/index', compact('paymentmethods'));
-    /*echo "<pre>";
-    print_r($paymentmethods);
-    die;*/
+        $search = trim((string) $request->query('search', ''));
+        $status = $request->query('status', '');
+
+        $paymentmethods = PaymentMethods::query()
+            ->when($search !== '', fn ($q) => $q->where('payment_name', 'like', '%' . addcslashes($search, '%_\\') . '%'))
+            ->when(in_array($status, ['0', '1'], true), fn ($q) => $q->where('status', (int) $status))
+            ->orderBy('Id')
+            ->get();
+
+        $rights = $this->rights();
+
+        return view('admin.paymentmethods.index', compact('paymentmethods', 'search', 'status', 'rights'));
     }
-    public function create()
-    {
-        $paymentmethods = PaymentMethods::all();
-        return view('admin.paymentmethods.add', compact('paymentmethods'));
-    }
-    public function store(Request $request)
-    {
-        $paymentmethods = new PaymentMethods;
-        $paymentmethods->payment_mode = $request->payment_mode;
-        $paymentmethods->payment_name = $request->payment_name;
-        $paymentmethods->testing_url = $request->testing_url;
-        $paymentmethods->test_api_key = $request->test_api_key;
-        $paymentmethods->test_api_signature = $request->test_api_signature;
-        $paymentmethods->live_url = $request->live_url;
-        $paymentmethods->api_key = $request->api_key;
-        $paymentmethods->api_signature = $request->api_signature;
-        $paymentmethods->email = $request->email;
-        $paymentmethods->status = $request->status;
-        $filename = '';
-        if ($request->hasFile('payment_logo')) {
-            $image = $request->file('payment_logo');
-            //$image_name = time().'.'.$image->getClientOriginalExtension();
-            $filename = $this->safeUploadName($image);
-            $destinationPath = public_path('uploads/images');
-            $this->storeUpload($image, $destinationPath, $filename);
-        }
-        $paymentmethods->payment_logo = $filename;
-        $paymentmethods->save();
-        return redirect('/admin/paymentmethods')->with('success', 'PaymentMethods Successfully Created!');
-    }
-    public function show($id)
-    {
-        //
-    }
+
     public function edit($id)
     {
-        $paymentmethods = PaymentMethods::find($id);
-        if (! $paymentmethods) {
-            return redirect('/admin/paymentmethods')->with('error', 'Payment method not found.');
-        }
+        $this->authorizeAction('Edit');
 
+        $paymentmethods = PaymentMethods::findOrFail((int) $id);
         $gatewaySections = $this->gatewaySections($paymentmethods);
 
-        return view('admin.paymentmethods.edit', compact('paymentmethods', 'gatewaySections'));
+        return view('admin.paymentmethods.form', compact('paymentmethods', 'gatewaySections'));
     }
 
-    public function update(Request $request, PaymentMethods $paymentmethods)
+    /** The row comes from the URL; the old hidden "id" field is ignored. */
+    public function update(Request $request, $id)
     {
-        $id = (int) $request->id;
-        $method = PaymentMethods::find($id);
-        if (! $method) {
-            return redirect('/admin/paymentmethods')->with('error', 'Payment method not found.');
-        }
+        $this->authorizeAction('Edit');
 
-        $request->validate([
-            'payment_name' => 'required|string|max:255',
-            'payment_mode' => 'required|in:test,live',
-            'email' => 'nullable|email|max:255',
+        $method = PaymentMethods::findOrFail((int) $id);
+        $wallet = PaymentMethods::isAppWallet($method);
+        $sections = $this->gatewaySections($method);
+
+        $rules = [
+            'payment_name' => 'required|string|max:50',
             'status' => 'required|in:0,1',
-        ]);
-
-        $filename = $request->ExistPaymentImage;
-        if ($request->hasFile('payment_logo')) {
-            $image = $request->file('payment_logo');
-            $filename = $this->safeUploadName($image);
-            $destinationPath = public_path('uploads/images');
-            $this->storeUpload($image, $destinationPath, $filename);
+            'payment_logo' => 'nullable|file|image|mimes:jpg,jpeg,png,gif,webp|max:2048',
+        ];
+        if (!$wallet) {
+            $rules['payment_mode'] = 'required|in:test,live';
         }
+        $attributes = ['payment_logo' => 'logo'];
+        foreach ($sections as $section) {
+            foreach ($section['fields'] as $field) {
+                $rules[$field['name']] = array_merge(['nullable', 'string', 'max:255'], $field['rules'] ?? []);
+                $attributes[$field['name']] = $section['title'] . ' > ' . $field['label'];
+            }
+        }
+        $request->validate($rules, [
+            'regex' => 'The :attribute does not look like a key for this mode (check you did not paste a test key into live or the other way round).',
+        ], $attributes);
 
         $data = [
-            'payment_mode' => $request->payment_mode,
-            'payment_name' => $request->payment_name,
-            'email' => $request->email,
-            'status' => $request->status,
-            'payment_logo' => $filename,
+            'payment_name' => trim($request->payment_name),
+            'status' => (int) $request->status,
         ];
-
-        $sections = $this->gatewaySections($method);
-        if ($sections) {
-            // Stripe / GrabPay: labelled fields. A secret left empty keeps the saved value.
-            $rules = [];
-            foreach ($sections as $section) {
-                foreach ($section['fields'] as $field) {
-                    $rules[$field['name']] = array_merge(['nullable', 'string', 'max:255'], $field['rules'] ?? []);
+        if (!$wallet) {
+            $data['payment_mode'] = $request->payment_mode;
+        }
+        foreach ($sections as $section) {
+            foreach ($section['fields'] as $field) {
+                if (!$request->exists($field['name'])) {
+                    continue; // not on the submitted form: leave it alone
                 }
-            }
-            $request->validate($rules, [
-                'regex' => 'The :attribute does not look like a key for this mode (check you did not paste a test key into live or the other way round).',
-            ]);
-
-            foreach ($sections as $section) {
-                foreach ($section['fields'] as $field) {
-                    $value = trim((string) $request->input($field['name'], ''));
-                    if ($field['secret'] && $value === '') {
-                        continue; // unchanged
-                    }
-                    $data[$field['name']] = $value;
+                $value = trim((string) $request->input($field['name']));
+                if ($field['secret'] && $value === '') {
+                    continue; // left empty: keep the saved secret
                 }
+                $data[$field['name']] = $value;
             }
-        } else {
-            $data += [
-                'testing_url' => $request->testing_url,
-                'test_api_key' => $request->test_api_key,
-                'test_api_signature' => $request->test_api_signature,
-                'live_url' => $request->live_url,
-                'api_key' => $request->api_key,
-                'api_signature' => $request->api_signature,
-            ];
+        }
+        if ($request->hasFile('payment_logo')) {
+            $image = $request->file('payment_logo');
+            $data['payment_logo'] = $this->safeUploadName($image);
+            $this->storeUpload($image, public_path('uploads/images'), $data['payment_logo']);
         }
 
-        PaymentMethods::where('Id', $id)->update($data);
+        $changed = array_keys(array_filter($data, fn ($value, $field) => (string) $method->{$field} !== (string) $value, ARRAY_FILTER_USE_BOTH));
+        if ($changed) {
+            $method->forceFill($data)->save();
+            Log::info('Payment method updated', [
+                'id' => $method->Id, 'name' => $method->payment_name, 'fields' => $changed, 'by_admin_id' => Auth::guard('admin')->id(),
+            ]);
+        }
 
-        return redirect('/admin/paymentmethods')->with('success', 'PaymentMethods Successfully Updated!');
+        return redirect(self::URL)->with('success', 'Payment Method Successfully Updated!');
+    }
+
+    /** Flips the stored status; the status in the URL (old links) is ignored. */
+    public function updatestatus($id, $status = null)
+    {
+        $this->authorizeAction('Status');
+
+        $method = PaymentMethods::findOrFail((int) $id);
+        $new = (int) $method->status === 1 ? 0 : 1;
+        $method->forceFill(['status' => $new])->save();
+        Log::info('Payment method status changed', ['id' => $method->Id, 'name' => $method->payment_name, 'status' => $new, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect(self::URL)->with('success', 'Payment Method Status Successfully Updated!');
     }
 
     /**
-     * Labelled key fields for gateways whose keys are stored in their own columns (Stripe, GrabPay).
-     * Empty for the others, which keep the generic URL / API key / API signature fields.
+     * The key fields of each method, as a test section and a live section. Empty for the app
+     * wallets (Apple Pay / Google Pay), which have no keys of their own.
      *
      * @return list<array{title: string, mode: string, fields: list<array{name: string, label: string, value: string, secret: bool, rules?: list<string>, hint?: string}>}>
      */
     private function gatewaySections(PaymentMethods $method): array
     {
         $value = fn (string ...$columns) => (string) collect($columns)->map(fn ($c) => trim((string) $method->{$c}))->first(fn ($v) => $v !== '', '');
+        $id = (int) $method->Id;
 
-        if ((int) $method->Id === GatewayCredentials::STRIPE) {
+        if (PaymentMethods::isAppWallet($method)) {
+            return [];
+        }
+
+        if ($id === GatewayCredentials::STRIPE) {
             $section = fn (string $mode, string $pk, string $sk, string $wh) => [
                 'title' => ucfirst($mode) . ' keys',
                 'mode' => $mode,
@@ -178,7 +160,7 @@ class PaymentMethodsController extends Controller
             ];
         }
 
-        if ((int) $method->Id === GatewayCredentials::GRABPAY) {
+        if ($id === GatewayCredentials::GRABPAY) {
             $labels = [
                 'partner_id' => ['Partner ID', false],
                 'partner_secret' => ['Partner secret', true],
@@ -203,22 +185,48 @@ class PaymentMethodsController extends Controller
             return [$section(false), $section(true)];
         }
 
-        return [];
+        // PayPal, Atome and others: key, secret and (not PayPal, whose address is fixed) API URL per mode.
+        $paypal = $id === GatewayCredentials::PAYPAL;
+        $section = function (string $mode, string $url, string $key, string $secret) use ($value, $paypal) {
+            $fields = [];
+            if (!$paypal) {
+                $fields[] = ['name' => $url, 'label' => 'API URL', 'value' => $value($url), 'secret' => false, 'rules' => ['url:http,https']];
+            }
+            $fields[] = ['name' => $key, 'label' => $paypal ? 'Client ID' : 'API key', 'value' => $value($key), 'secret' => false];
+            $fields[] = ['name' => $secret, 'label' => $paypal ? 'Secret' : 'API secret', 'value' => $value($secret), 'secret' => true];
+
+            return ['title' => ucfirst($mode) . ' keys', 'mode' => $mode, 'fields' => $fields];
+        };
+
+        return [
+            $section('test', 'testing_url', 'test_api_key', 'test_api_signature'),
+            $section('live', 'live_url', 'api_key', 'api_signature'),
+        ];
     }
 
-    public function destroy($id)
+    /** @return array{edit: bool, status: bool} */
+    private function rights(): array
     {
-        PaymentMethods::where('Id', '=', $id)->delete();
-        return redirect('/admin/paymentmethods')->with('success', 'PaymentMethods Successfully Deleted!');
+        $admin = $this->currentAdmin();
+        $can = fn (string $action) => !$admin || $admin->isSuperAdmin() || in_array(self::MODULE . '_' . $action, $admin->moduleRights(), true);
+
+        return ['edit' => $can('Edit'), 'status' => $can('Status')];
     }
 
-    public function updatestatus($id, $status)
+    private function currentAdmin(): ?Admin
     {
-        $statusval = 1;
-        if ($status == 1) {
-            $statusval = 0;
+        /** @var Admin|null $admin */
+        $admin = Auth::guard('admin')->user();
+
+        return $admin;
+    }
+
+    private function authorizeAction(string $action): void
+    {
+        $admin = $this->currentAdmin();
+
+        if ($admin && !$admin->isSuperAdmin() && !in_array(self::MODULE . '_' . $action, $admin->moduleRights(), true)) {
+            abort(403, 'You do not have access to this action.');
         }
-        PaymentMethods::where('Id', '=', $id)->update(array('status' => $statusval));
-        return redirect('/admin/paymentmethods')->with('success', 'PaymentMethods Status Successfully Updated!');
     }
 }

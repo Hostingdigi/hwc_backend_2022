@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Cart;
-use App\Models\Category;
 use App\Models\CategoryShippingCharge;
 use App\Models\Country;
 use App\Models\PaymentSettings;
@@ -103,15 +102,7 @@ class MobileCheckoutQuote
         // A category shipping charge replaces the calculated delivery cost
         $defaultDeliveryCharges = [];
         if (!in_array($deliverymethod, [1, 3, 10])) {
-            foreach ($cartdetails as $val) {
-                $product = Product::where('Id', $val->prod_id)->first();
-                if ($product && Category::where('TypeId', $product->Types)->exists()) {
-                    $charge = CategoryShippingCharge::where('status', 1)->whereRaw('FIND_IN_SET(?, category_ids)', [$product->Types])->first();
-                    if ($charge && !in_array($charge->id, $defaultDeliveryCharges)) {
-                        $defaultDeliveryCharges[] = $charge->id;
-                    }
-                }
-            }
+            $defaultDeliveryCharges = CategoryShippingCharge::groupIdsForProducts(collect($cartdetails)->pluck('prod_id'));
         }
         if (!empty($defaultDeliveryCharges)) {
             $deliverycost = $totaldeliverycost = CategoryShippingCharge::where('status', 1)->whereIn('id', $defaultDeliveryCharges)->sum('amount');

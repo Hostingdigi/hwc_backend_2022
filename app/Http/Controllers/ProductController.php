@@ -47,7 +47,8 @@ class ProductController extends Controller
         $categoryid = $parentlevel = $parentcategoryid = $grandparentcategoryid = 0;
         $brandids = $catids = $producttags = [];
         $parentname = $parenturl = $categoryname = $urlkey = $grandparentname = $grandparenturl = '';
-        $categorydata = Category::select('TypeId','ParentLevel','EnName','UniqueKey')->whereRaw("LOWER(UniqueKey) = '".trim($category)."'")->first();
+        // Bound, not built into the SQL (the key comes from the URL); inactive and deleted categories are not shown
+        $categorydata = Category::select('TypeId','ParentLevel','EnName','UniqueKey')->active()->whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $category))])->first();
         $bid = $join = '';
 
         if (!$categorydata)
@@ -131,7 +132,7 @@ class ProductController extends Controller
         $products = $types = $subcategories = $subsubcategories = $categories = [];
         $categoryids = [0];
         $parentname = $parenturl = $categoryname = '';
-        $categorydata = Category::whereRaw("LOWER(UniqueKey) = '".$category."' AND TypeStatus = 1")->first();
+        $categorydata = Category::findActiveByKey((string) $category);
         
         if(!$categorydata) return redirect()->back();
 
@@ -226,7 +227,7 @@ class ProductController extends Controller
                         $subcatproducts = Product::where('Types', '=', $subtype->TypeId)->where('ProdStatus', '=', '1')->count();
                         $productscount = $productscount + $subcatproducts;
                         $subsubcats = [];
-                        $subsubcats = Category::where('ParentLevel', '=', $subtype->TypeId)->orderBy('EnName', 'ASC')->get();
+                        $subsubcats = Category::where('ParentLevel', '=', $subtype->TypeId)->where('TypeStatus', '=', '1')->orderBy('EnName', 'ASC')->get();
                         if (count($subsubcats) > 0) {
                             foreach ($subsubcats as $subsubcat) {
                                 $subsubcatproducts = Product::where('Types', '=', $subsubcat->TypeId)->where('ProdStatus', '=', '1')->count();
@@ -306,7 +307,7 @@ class ProductController extends Controller
 
         // A brand hidden from the current punchout client shows only the products allowed
         // for that client (products.show_for_puchout_clients); with none, it is not found.
-        $branddata = Brand::whereRaw("LOWER(UniqueKey) = '".trim($brand)."'")->visibleToPunchout()->first();
+        $branddata = Brand::whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $brand))])->visibleToPunchout()->first();
 
         if ($branddata) {
             $bid = $branddata->BrandId;
@@ -704,7 +705,7 @@ class ProductController extends Controller
             $displayprice = $optionprice + $displayprice;
             $gstprice = $oprice->getGSTPrice($displayprice, 'SG');
 
-            $globalsettings = PaymentSettings::where('id', '=', '1')->select('discount_percentage', 'promo_discount_percentage')->first();
+            $globalsettings = PaymentSettings::current();
             if ($globalsettings) {
                 $globaldiscount = $globalsettings->discount_percentage;
                 $promodiscount = $globalsettings->promo_discount_percentage;

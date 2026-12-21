@@ -73,7 +73,7 @@
                                                                         @php
                                                                             $otherZone = $taken[$country->countryid] ?? null;
                                                                         @endphp
-                                                                        <option value="{{ $country->countryid }}" @disabled($otherZone)>{{ $country->countryname }}@if ($otherZone) ({{ $otherZone }})@elseif ((int) $country->country_status !== 1) (inactive country)@endif</option>
+                                                                        <option value="{{ $country->countryid }}" @disabled($otherZone)>{{ $country->countryname }}@if ($otherZone) ({{ $otherZone }})@elseif ((int) $country->country_status !== 1) {{ (int) $country->country_status === 2 ? '(deleted country)' : '(inactive country)' }}@endif</option>
                                                                     @endforeach
                                                                 </select>
                                                                 <small class="text-muted">Greyed out: already in another zone. Double-click to move.</small>

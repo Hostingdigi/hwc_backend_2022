@@ -3,313 +3,418 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\Category;
-use App\Models\CategoryShippingCharge;
+use App\Models\Product;
 use Illuminate\Http\Request;
-use Session;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
+/**
+ * Admin > Category (module 18): the product categories (see Category), up to 3 levels.
+ * (Category Shipping Charges, module 29, is CategoryShippingChargeController.)
+ * AuthorizeAdminModule checks access to the module; the actions are checked here.
+ *
+ * Delete sets TypeStatus 2, and only for a category with no sub-categories and no products (products
+ * point at it by id). The URL key is unique among categories that are not deleted (the storefront
+ * finds a category by it). The SiteLayout menu cache is flushed by FlushSiteLayoutCache on every
+ * POST here.
+ */
 class CategoryController extends Controller
 {
+    private const MODULE = 18;
+
+    private const LIST_URL = '/admin/category';
+
+    private const PER_PAGE = 50;
+
     public function index(Request $request)
     {
-        $sortby = 'TypeId';
-        $sortorder = 'ASC';
-        $Types = $request->Types;
-        $dis_type = $request->dis_type;
-        $Nametype = $request->Nametype;
-        $EnName = $request->EnName;
-        $offerCategory = $request->offerCategory;
-        $TypeStatus = $request->TypeStatus;
+        $search = trim((string) $request->query('EnName', ''));
+        $exact = (string) $request->query('Nametype', '') === '1';
+        $parent = (string) $request->query('Types', '');
+        $status = (string) $request->query('TypeStatus', '');
+        $offer = (string) $request->query('offerCategory', '');
 
-        $join = 'TypeId > 0';
+        // The whole tree from one query, filtered and paged here, so the list keeps tree order
+        $tree = Category::tree(['TypeId', 'EnName', 'UniqueKey', 'ParentLevel', 'TypeStatus', 'offerCategory', 'DisplayOrder']);
+        $rows = collect($tree);
 
-        if ($EnName != '') {
-            if ($Nametype == 1) {
-                $join .= ' AND EnName = ' . $this->sqlQuote($EnName) . '';
-            } else {
-                $join .= ' AND EnName LIKE ' . $this->sqlLike($EnName);
-            }
+        if ($parent !== '' && isset($tree[(int) $parent])) {
+            $branch = $this->branchIds($tree, (int) $parent);
+            $rows = $rows->only($branch);
+        }
+        if ($search !== '') {
+            $needle = mb_strtolower($search);
+            $rows = $rows->filter(function ($row) use ($needle, $exact) {
+                $name = mb_strtolower((string) $row['category']->EnName);
+                $key = mb_strtolower((string) $row['category']->UniqueKey);
+
+                return $exact ? ($name === $needle || $key === $needle) : (str_contains($name, $needle) || str_contains($key, $needle));
+            });
+        }
+        if (in_array($status, ['0', '1'], true)) {
+            $rows = $rows->filter(fn ($row) => (int) $row['category']->TypeStatus === (int) $status);
+        }
+        if (in_array($offer, ['0', '1'], true)) {
+            $rows = $rows->filter(fn ($row) => (int) $row['category']->offerCategory === (int) $offer);
         }
 
-        if ($TypeStatus != '') {
-            $join .= ' AND TypeStatus = ' . (int) $TypeStatus;
-        }
+        $page = LengthAwarePaginator::resolveCurrentPage();
+        $categories = new LengthAwarePaginator(
+            $rows->slice(($page - 1) * self::PER_PAGE, self::PER_PAGE)->values(),
+            $rows->count(), self::PER_PAGE, $page,
+            ['path' => $request->url(), 'query' => $request->query()]
+        );
 
-        if ($Types != '') {
-            $join .= ' AND (TypeId = ' . (int) $Types . ' OR ParentLevel = ' . (int) $Types . ')';
-        }
-        if ($dis_type != '') {
-            $join .= ' AND dis_type = ' . (int) $dis_type;
-        }
-        if ($offerCategory != '') {
-            $join .= ' AND offerCategory = ' . (int) $offerCategory;
-        }
+        $pageIds = $categories->getCollection()->map(fn ($row) => $row['category']->TypeId)->all();
+        $productCounts = Product::whereIn('Types', $pageIds ?: [0])
+            ->selectRaw('Types, COUNT(*) AS total, SUM(ProdStatus = 1) AS active')
+            ->groupBy('Types')->get()->keyBy('Types');
+        $childCounts = collect($tree)->countBy(fn ($row) => (int) $row['category']->ParentLevel);
 
-        $adminrole = 0;
-        $moduleaccess = [];
-        if (Session::has('accessrights')) {
-            $moduleaccess = Session::get('accessrights');
-        }
+        $admin = $this->currentAdmin();
+        $adminrole = $admin ? (int) $admin->priority : 0;
+        $moduleaccess = $admin ? $admin->moduleRights() : [];
 
-        if (Session::has('priority')) {
-            $adminrole = Session::get('priority');
-        }
-
-        $categories = Category::whereRaw($join)->orderBy($sortby, $sortorder)->paginate(50);
-        return view('admin.category.index')->with(compact('categories', 'Types', 'dis_type', 'moduleaccess', 'adminrole', 'Nametype', 'EnName', 'offerCategory', 'TypeStatus'));
+        return view('admin.category.index', [
+            'categories' => $categories, 'tree' => $tree, 'productCounts' => $productCounts, 'childCounts' => $childCounts,
+            'moduleaccess' => $moduleaccess, 'adminrole' => $adminrole,
+            'EnName' => $search, 'Nametype' => $exact ? '1' : '', 'Types' => $parent, 'TypeStatus' => $status, 'offerCategory' => $offer,
+        ]);
     }
 
     public function create()
     {
-        $categories = Category::where('ParentLevel', '=', 0)->get();
-        return view('admin/category.create', compact('categories'));
+        $this->authorizeAction('Add');
+
+        $category = (new Category())->forceFill(['TypeStatus' => Category::ACTIVE, 'ParentLevel' => 0, 'offerCategory' => 0]);
+
+        return view('admin.category.form', ['category' => $category, 'parents' => $this->parentOptions($category)]);
     }
 
     public function store(Request $request)
     {
-        $category = new Category;
-        $category->EnName = $request->EnName;
-        $category->UniqueKey = $request->UniqueKey;
-        $category->ParentLevel = $request->ParentLevel;
-        $category->Details = $request->Details;
-        $category->dis_type = $request->dis_type;
-        $category->discount = $request->discount;
+        $this->authorizeAction('Add');
 
-        if (isset($request->offerCategory)) {
-            $category->offerCategory = $request->offerCategory;
-        } else {
-            $category->offerCategory = 0;
-        }
-        $category->meta_title = $request->meta_title;
-        $category->meta_keywords = $request->meta_keywords;
-        $category->meta_description = $request->meta_description;
-        $category->seo_star_script = $request->seo_star_script;
-        $category->TypeStatus = $request->TypeStatus;
-        $filename = $mobilefilename = '';
-        if ($request->hasFile('Image')) {
-            $image = $request->file('Image');
-            //$image_name = time().'.'.$image->getClientOriginalExtension();
-            $filename = $this->safeUploadName($image);
-            $destinationPath = public_path('uploads/category');
-            $this->storeUpload($image, $destinationPath, $filename);
-        }
+        $category = new Category();
+        $category->forceFill($this->validated($request, $category) + ['dis_type' => 0])->save();
 
-        if ($request->hasFile('MobileImage')) {
-            $image = $request->file('MobileImage');
-            //$image_name = time().'.'.$image->getClientOriginalExtension();
-            $mobilefilename = $this->safeUploadName($image);
-            $destinationPath = public_path('uploads/category');
-            $this->storeUpload($image, $destinationPath, $mobilefilename);
-        }
+        Log::info('Category created', ['id' => $category->TypeId, 'name' => $category->EnName, 'by_admin_id' => Auth::guard('admin')->id()]);
 
-        $category->Image = $filename;
-        $category->MobileImage = $mobilefilename;
-        $category->save();
-        return redirect('/admin/category')->with('success', 'Category Successfully Created!');
+        return redirect(self::LIST_URL)->with('success', 'Category Successfully Created!');
     }
+
+    public function show($id)
+    {
+        return redirect(self::LIST_URL);
+    }
+
     public function edit($id)
     {
-        $categories = Category::where('ParentLevel', '=', 0)->orderBy('EnName', 'ASC')->get();
-        $category = Category::where('TypeId', '=', $id)->first();
-        return view('admin/category.edit', compact('category', 'categories'));
+        $this->authorizeAction('Edit');
+
+        $category = $this->find($id);
+
+        return view('admin.category.form', ['category' => $category, 'parents' => $this->parentOptions($category)]);
     }
 
-    public function update(Request $request)
+    public function update(Request $request, $id)
     {
-        $id = $request->id;
+        $this->authorizeAction('Edit');
 
-        $filename = $request->ExistImage;
-        $mobilefilename = $request->ExistMobileImage;
+        $category = $this->find($id);
+        $oldKey = $category->UniqueKey;
+        $data = $this->validated($request, $category);
+        $changed = array_keys(array_diff_assoc(array_map('strval', $data), array_map('strval', $category->only(array_keys($data)))));
+        $category->forceFill($data)->save();
 
-        if ($request->hasFile('Image')) {
-            $image = $request->file('Image');
-            //$image_name = time().'.'.$image->getClientOriginalExtension();
-            $filename = $this->safeUploadName($image);
-            $destinationPath = public_path('uploads/category');
-            $this->storeUpload($image, $destinationPath, $filename);
-        }
-        if ($request->hasFile('MobileImage')) {
-            $image = $request->file('MobileImage');
-            //$image_name = time().'.'.$image->getClientOriginalExtension();
-            $mobilefilename = $this->safeUploadName($image);
-            $destinationPath = public_path('uploads/category');
-            $this->storeUpload($image, $destinationPath, $mobilefilename);
-        }
+        Log::info('Category updated', ['id' => $category->TypeId, 'name' => $category->EnName, 'changed' => $changed, 'by_admin_id' => Auth::guard('admin')->id()]);
 
-        $offerCategory = 0;
-        if (isset($request->offerCategory)) {
-            $offerCategory = $request->offerCategory;
-        }
+        $redirect = redirect(self::LIST_URL)->with('success', 'Category Successfully Updated!');
 
-        Category::where('TypeId', '=', $id)->update(array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'Details' => $request->Details, 'dis_type' => $request->dis_type, 'discount' => $request->discount, 'meta_title' => $request->meta_title, 'meta_keywords' => $request->meta_keywords, 'meta_description' => $request->meta_description, 'seo_star_script' => $request->seo_star_script, 'Image' => $filename, 'MobileImage' => $mobilefilename, 'TypeStatus' => $request->TypeStatus, 'offerCategory' => $offerCategory));
-
-        /*if($filename != '') {
-        Category::where('TypeId', '=', $id)->update(array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'Details' => $request->Details, 'dis_type' => $request->dis_type, 'discount' => $request->discount, 'meta_title' => $request->meta_title, 'meta_keywords' => $request->meta_keywords, 'meta_description' => $request->meta_description, 'seo_star_script' => $request->seo_star_script, 'Image' => $filename, 'TypeStatus' => $request->TypeStatus, 'offerCategory' => $offerCategory));
-        } else {
-        Category::where('TypeId', '=', $id)->update(array('EnName' => $request->EnName, 'UniqueKey' => $request->UniqueKey, 'Details' => $request->Details, 'dis_type' => $request->dis_type, 'discount' => $request->discount, 'meta_title' => $request->meta_title, 'meta_keywords' => $request->meta_keywords, 'meta_description' => $request->meta_description, 'seo_star_script' => $request->seo_star_script, 'TypeStatus' => $request->TypeStatus, 'offerCategory' => $offerCategory));
-        }*/
-
-        return redirect('/admin/category')->with('success', 'Category Successfully Updated!');
+        return strcasecmp((string) $oldKey, (string) $category->UniqueKey) !== 0 && (string) $oldKey !== ''
+            ? $redirect->with('warning', "The page URL changed: links to /category/{$oldKey} no longer work.")
+            : $redirect;
     }
 
     public function destroy($id)
     {
-        Category::where('TypeId', '=', $id)->delete();
-        return redirect('/admin/category')->with('success', 'Category Successfully Deleted!');
+        $this->authorizeAction('Delete');
+
+        $category = $this->find($id);
+        if ($reason = $this->cannotDeleteReason($category)) {
+            return redirect(self::LIST_URL)->with('error', $reason);
+        }
+
+        $this->markDeleted(collect([$category]));
+
+        return redirect(self::LIST_URL)->with('success', 'Category Successfully Deleted!');
     }
 
-    public function updatestatus($id, $status)
+    /** Flips the category's status ($status from the old links is ignored: the stored one counts). */
+    public function updatestatus($id, $status = null)
     {
-        $statusval = 1;
-        if ($status == 1) {
-            $statusval = 0;
-        }
-        Category::where('TypeId', '=', $id)->update(array('TypeStatus' => $statusval));
-        return redirect('/admin/category')->with('success', 'Category Status Successfully Updated!');
+        $this->authorizeAction('Status');
+
+        $category = $this->find($id);
+        $category->forceFill(['TypeStatus' => (int) $category->TypeStatus === Category::ACTIVE ? Category::INACTIVE : Category::ACTIVE])->save();
+
+        return redirect(self::LIST_URL)->with('success', 'Category Status Successfully Updated!');
     }
 
     public function bulkupdate(Request $request)
     {
-        //print_r($request->all());
-        $bulkaction = $request->bulk_action;
-        $typeids = $request->typeids;
-        if ($bulkaction == 'delete') {
-            if (is_array($typeids)) {
-                foreach ($typeids as $typeid) {
-                    Category::where('TypeId', '=', $typeid)->delete();
-                }
-            }
-        } elseif ($bulkaction == 'assign_promo') {
-            if (is_array($typeids)) {
-                foreach ($typeids as $typeid) {
-                    Category::where('TypeId', '=', $typeid)->update(array('dis_type' => 1));
-                }
-            }
-        } elseif ($bulkaction == 'remove_promo') {
-            if (is_array($typeids)) {
-                foreach ($typeids as $typeid) {
-                    Category::where('TypeId', '=', $typeid)->update(array('dis_type' => 0));
-                }
-            }
-        } elseif ($bulkaction == 'status_active') {
-            if (is_array($typeids)) {
-                foreach ($typeids as $typeid) {
-                    Category::where('TypeId', '=', $typeid)->update(array('TypeStatus' => 1));
-                }
-            }
-        } elseif ($bulkaction == 'status_inactive') {
-            if (is_array($typeids)) {
-                foreach ($typeids as $typeid) {
-                    Category::where('TypeId', '=', $typeid)->update(array('TypeStatus' => 0));
-                }
-            }
-        } else {
-            if (is_array($typeids)) {
-                foreach ($typeids as $typeids) {
-                    $field = 'DisplayOrder' . $typeids;
-                    $displayorder = $request->{$field};
+        $this->authorizeAction('Bulk Action');
 
-                    Category::where('TypeId', '=', $typeids)->update(array('DisplayOrder' => $displayorder));
-                }
+        $ids = collect((array) $request->input('typeids', []))->filter(fn ($id) => ctype_digit((string) $id))->map(fn ($id) => (int) $id)->unique();
+        if ($ids->isEmpty()) {
+            return redirect(self::LIST_URL)->with('error', 'Select the categories first.');
+        }
 
+        $categories = Category::notDeleted()->whereIn('TypeId', $ids)->get(['TypeId', 'EnName', 'DisplayOrder', 'TypeStatus']);
+        $action = (string) $request->input('bulk_action');
+
+        if ($action === 'delete') {
+            $this->authorizeAction('Delete');
+
+            $refused = $categories->mapWithKeys(fn ($category) => [$category->TypeId => $this->cannotDeleteReason($category)])->filter();
+            $this->markDeleted($categories->reject(fn ($category) => $refused->has($category->TypeId)));
+
+            $deleted = $categories->count() - $refused->count();
+            $message = $deleted . ' category(ies) deleted.';
+
+            return $refused->isEmpty()
+                ? redirect(self::LIST_URL)->with('success', $message)
+                : redirect(self::LIST_URL)->with('success', $deleted ? $message : null)->with('error', $refused->implode(' '));
+        }
+
+        if ($action === 'status_active' || $action === 'status_inactive') {
+            $this->authorizeAction('Status');
+
+            $count = Category::whereIn('TypeId', $categories->pluck('TypeId'))
+                ->update(['TypeStatus' => $action === 'status_active' ? Category::ACTIVE : Category::INACTIVE]);
+
+            return redirect(self::LIST_URL)->with('success', "Status updated for {$count} category(ies).");
+        }
+
+        if ($action === 'update_disporder') {
+            $orders = [];
+            foreach ($categories as $category) {
+                $value = trim((string) $request->input('DisplayOrder' . $category->TypeId));
+                if (!preg_match('/^\d{1,5}$/', $value)) {
+                    return redirect(self::LIST_URL)->with('error', 'The display order of "' . $category->EnName . '" must be a whole number (0 to 99999).');
+                }
+                if ((int) $value !== (int) $category->DisplayOrder) {
+                    $orders[$category->TypeId] = (int) $value;
+                }
+            }
+
+            DB::transaction(function () use ($orders) {
+                foreach ($orders as $id => $order) {
+                    Category::where('TypeId', $id)->update(['DisplayOrder' => $order]);
+                }
+            });
+
+            return redirect(self::LIST_URL)->with('success', 'Display order updated for ' . count($orders) . ' category(ies).');
+        }
+
+        return redirect(self::LIST_URL)->with('error', 'Choose a bulk action.');
+    }
+
+    private function find($id): Category
+    {
+        return Category::notDeleted()->findOrFail($id);
+    }
+
+    /** The category and everything under it. */
+    private function branchIds(array $tree, int $rootId): array
+    {
+        $children = [];
+        foreach ($tree as $id => $row) {
+            $children[(int) $row['category']->ParentLevel][] = $id;
+        }
+
+        $ids = [];
+        $queue = [$rootId];
+        while ($queue) {
+            $id = array_shift($queue);
+            if (in_array($id, $ids, true)) {
+                continue;
+            }
+            $ids[] = $id;
+            array_push($queue, ...($children[$id] ?? []));
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Where the category can go: [TypeId => ['path' => "A > B", 'allowed' => bool]]. Not under itself or
+     * its own sub-categories, and not so deep that it (or its sub-categories) would pass 3 levels.
+     */
+    private function parentOptions(Category $category): array
+    {
+        $tree = Category::tree();
+        $own = $category->exists && isset($tree[$category->TypeId]) ? $this->branchIds($tree, (int) $category->TypeId) : [];
+
+        $height = 1;
+        if ($own) {
+            $baseDepth = $tree[$category->TypeId]['depth'];
+            foreach ($own as $id) {
+                $height = max($height, $tree[$id]['depth'] - $baseDepth + 1);
             }
         }
 
-        return redirect('/admin/category')->with('success', 'Category Successfully Updated!');
-    }
-
-    public function shippingCharges(Request $request)
-    {
-        $moduleaccess = Session::get('accessrights',[]);
-        $adminrole = Session::get('priority',0);
-        $groups = CategoryShippingCharge::where('status',1)->paginate(50);
-        return view('admin.category.shipping_charges')->with(compact('groups','adminrole','moduleaccess'));
-    }
-
-    public function shippingChargesCreate(Request $request)
-    {
-        $previousGroups = CategoryShippingCharge::where('status',1)->get();
-        $availableCategories = [];
-        foreach($previousGroups as $g) $availableCategories = array_merge($availableCategories,explode(',',$g->category_ids));
-        $categories = Category::where(['ParentLevel' => 0,'TypeStatus' => 1])->get();
-        return view('admin/category.shipping_charges_create', compact('categories','availableCategories'));
-    }
-
-    public function shippingChargesEdit(Request $request, $id)
-    {
-        $group = CategoryShippingCharge::find($id);
-        if(!$group || $group->status!=1) return redirect()->back()->with('message', "Category group is not exists.");
-
-        $previousGroups = CategoryShippingCharge::where([['status','=',1],['id','!=',$group->id]])->get();
-        $availableCategories = [];
-        foreach($previousGroups as $g) $availableCategories = array_merge($availableCategories,explode(',',$g->category_ids));
-        $categories = Category::where(['ParentLevel' => 0,'TypeStatus' => 1])->get();
-        return view('admin/category.shipping_charges_edit', compact('categories','availableCategories','group'));
-    }
-
-    public function shippingChargesSave(Request $request)
-    {
-        foreach($request->categories as $category)
-        {
-            $previousGroups = CategoryShippingCharge::where('status',1)->whereRaw('FIND_IN_SET(?, category_ids)', [$category])->first();
-            if($previousGroups){
-                $isCategoryExists = Category::where('TypeId',$category)->first();
-                $categoryName = $isCategoryExists ? $isCategoryExists->EnName : '-';
-                return redirect()->back()->with('message', "<b>'".$categoryName."'</b> category is already available in another group.");
-            }
+        $options = [];
+        foreach ($tree as $id => $row) {
+            $options[$id] = [
+                'path' => $row['path'],
+                'depth' => $row['depth'],
+                'allowed' => !in_array($id, $own, true) && $row['depth'] + $height <= Category::MAX_DEPTH,
+            ];
         }
 
-        $name = trim(strtolower(str_replace(' ','',$request->gname)));
+        return $options;
+    }
 
-        $previousGroups = CategoryShippingCharge::where('status',1)->whereRaw("TRIM(LOWER(REPLACE(name,' ',''))) = ?",[$name])->first();
-
-        if($previousGroups){
-            return redirect()->back()->with('message', "category name <b>'".($request->gname)."'</b> is already available in another group.");
+    private function cannotDeleteReason(Category $category): ?string
+    {
+        $children = Category::notDeleted()->where('ParentLevel', $category->TypeId)->count();
+        if ($children) {
+            return "\"{$category->EnName}\" has {$children} sub-category(ies): move or delete them first.";
         }
 
-        CategoryShippingCharge::create([
-            'name' => trim($request->gname),
-            'category_ids' => implode(',',$request->categories),
-            'amount' => $request->amount
+        $products = Product::where('Types', $category->TypeId)->count();
+        if ($products) {
+            return "\"{$category->EnName}\" has {$products} product(s): move them to another category first.";
+        }
+
+        return null;
+    }
+
+    private function markDeleted($categories): void
+    {
+        if ($categories->isEmpty()) {
+            return;
+        }
+
+        Category::whereIn('TypeId', $categories->pluck('TypeId'))->update(['TypeStatus' => Category::DELETED]);
+
+        Log::info('Categories deleted', [
+            'categories' => $categories->map(fn ($c) => ['id' => $c->TypeId, 'name' => $c->EnName])->values()->all(),
+            'by_admin_id' => Auth::guard('admin')->id(),
+        ]);
+    }
+
+    private function validated(Request $request, Category $category): array
+    {
+        $request->merge([
+            'EnName' => trim((string) $request->input('EnName')),
+            'UniqueKey' => trim((string) $request->input('UniqueKey')),
+            'ParentLevel' => (string) $request->input('ParentLevel', '0'),
         ]);
 
-        return redirect('admin/category/shipping-charges')->with('success', 'Successfully category shipping charge is created.');
-    }
+        $keyChanged = !$category->exists || strcasecmp((string) $category->UniqueKey, $request->input('UniqueKey')) !== 0;
+        $parents = collect($this->parentOptions($category))->filter(fn ($option) => $option['allowed'])->keys()->push(0)->all();
+        $image = ['nullable', 'file', 'mimes:jpg,jpeg,png,gif,webp', 'max:5120'];
 
-    public function shippingChargesUpdate(Request $request)
-    {
-        foreach($request->categories as $category)
-        {
-            $previousGroups = CategoryShippingCharge::where([['status','=',1],['id','!=',$request->group_id]])->whereRaw('FIND_IN_SET(?, category_ids)', [$category])->first();
-            if($previousGroups){
-                $isCategoryExists = Category::where('TypeId',$category)->first();
-                $categoryName = $isCategoryExists ? $isCategoryExists->EnName : '-';
-                return redirect()->back()->with('message', "<b>'".$categoryName."'</b> category is already available in another group.");
+        $data = $request->validate([
+            'EnName' => ['required', 'string', 'max:255'],
+            'UniqueKey' => array_merge(
+                ['required', 'string', 'max:255', Rule::unique('types', 'UniqueKey')->ignore($category->TypeId, 'TypeId')->where(fn ($q) => $q->where('TypeStatus', '!=', Category::DELETED))],
+                // Old keys (some have spaces) stay as they are; new ones must be URL-safe
+                $keyChanged ? ['regex:/^[A-Za-z0-9][A-Za-z0-9_-]*$/'] : []
+            ),
+            'ParentLevel' => ['required', 'integer', Rule::in($parents)],
+            'Image' => $image,
+            'MobileImage' => $image,
+            'Details' => ['nullable', 'string', 'max:65000'],
+            'offerCategory' => ['nullable', 'boolean'],
+            'meta_title' => ['nullable', 'string', 'max:1000'],
+            'meta_keywords' => ['nullable', 'string', 'max:2000'],
+            'meta_description' => ['nullable', 'string', 'max:2000'],
+            'seo_star_script' => ['nullable', 'string', 'max:65000'],
+            'DisplayOrder' => ['nullable', 'integer', 'min:0', 'max:99999'],
+            'TypeStatus' => ['required', Rule::in(array_keys(Category::STATUSES))],
+        ], [
+            'UniqueKey.unique' => 'Another category already uses this page URL.',
+            'UniqueKey.regex' => 'The page URL may only contain letters, numbers, - and _ (e.g. power-tools).',
+            'ParentLevel.in' => 'Choose a parent from the list: not the category itself or one under it, and at most ' . Category::MAX_DEPTH . ' levels deep.',
+        ], [
+            'EnName' => 'category', 'UniqueKey' => 'page URL', 'ParentLevel' => 'level', 'MobileImage' => 'mobile image',
+            'TypeStatus' => 'status', 'DisplayOrder' => 'display order',
+        ]);
+
+        if ($this->isRouteKey($data['UniqueKey']) && $keyChanged) {
+            throw ValidationException::withMessages(['UniqueKey' => 'This page URL is used by the site itself. Choose another.']);
+        }
+
+        $fields = [
+            'EnName' => $data['EnName'],
+            'UniqueKey' => $data['UniqueKey'],
+            'ParentLevel' => (int) $data['ParentLevel'],
+            'Details' => (string) ($data['Details'] ?? ''),
+            'offerCategory' => !empty($data['offerCategory']) ? 1 : 0,
+            'meta_title' => (string) ($data['meta_title'] ?? ''),
+            'meta_keywords' => (string) ($data['meta_keywords'] ?? ''),
+            'meta_description' => (string) ($data['meta_description'] ?? ''),
+            'seo_star_script' => (string) ($data['seo_star_script'] ?? ''),
+            'TypeStatus' => (int) $data['TypeStatus'],
+        ];
+
+        foreach (['Image', 'MobileImage'] as $field) {
+            if ($request->hasFile($field)) {
+                $file = $request->file($field);
+                $name = $this->safeUploadName($file);
+                $this->storeUpload($file, public_path(Category::IMAGE_FOLDER), $name);
+                $fields[$field] = $name;
+            } elseif (!$category->exists) {
+                $fields[$field] = '';
             }
         }
 
-        $name = trim(strtolower(str_replace(' ','',$request->gname)));
-
-        $previousGroups = CategoryShippingCharge::where([['status','=',1],['id','!=',$request->group_id]])->whereRaw("TRIM(LOWER(REPLACE(name,' ',''))) = ?",[$name])->first();
-
-        if($previousGroups){
-            return redirect()->back()->with('message', "category name <b>'".($request->gname)."'</b> is already available in another group.");
+        if (isset($data['DisplayOrder'])) {
+            $fields['DisplayOrder'] = (int) $data['DisplayOrder'];
+        } elseif (!$category->exists || (int) $category->ParentLevel !== $fields['ParentLevel']) {
+            // Last among its new siblings
+            $fields['DisplayOrder'] = (int) Category::notDeleted()->where('ParentLevel', $fields['ParentLevel'])->max('DisplayOrder') + 1;
         }
 
-        CategoryShippingCharge::where('id',$request->group_id)->update(['status' => 0]);
-
-        CategoryShippingCharge::create([
-            'name' => trim($request->gname),
-            'category_ids' => implode(',',$request->categories),
-            'amount' => $request->amount
-        ]);
-
-        return redirect('admin/category/shipping-charges')->with('success', 'Successfully category shipping charge is updated.');
+        return $fields;
     }
 
-    public function shippingChargesDelete(Request $request, $id)
+    /** Whether /category/{key} is a fixed page of the site (then the category could not be opened). */
+    private function isRouteKey(string $key): bool
     {
-        CategoryShippingCharge::where('id',$id)->update(['status' => 0]);
-        return redirect('admin/category/shipping-charges')->with('success', 'Successfully category shipping charge is updated.');
+        foreach (Route::getRoutes() as $route) {
+            if (in_array('GET', $route->methods(), true) && strcasecmp($route->uri(), 'category/' . $key) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function currentAdmin(): ?Admin
+    {
+        /** @var Admin|null $admin */
+        $admin = Auth::guard('admin')->user();
+
+        return $admin;
+    }
+
+    private function authorizeAction(string $action): void
+    {
+        $admin = $this->currentAdmin();
+
+        if ($admin && !$admin->isSuperAdmin() && !in_array(self::MODULE . '_' . $action, $admin->moduleRights(), true)) {
+            abort(403, 'You do not have access to this action.');
+        }
     }
 }

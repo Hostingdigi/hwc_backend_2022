@@ -27,7 +27,7 @@ class CustomerController extends Controller
 {
     public function index()
     {
-        $countries = Country::all();
+        $countries = Country::active()->orderBy('countryname')->get();
         return view('public/Customer.register', compact('countries'));
     }
     

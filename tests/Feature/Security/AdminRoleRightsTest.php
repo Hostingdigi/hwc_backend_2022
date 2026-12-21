@@ -41,7 +41,8 @@ it('blocks state changes in a forbidden section, before the controller runs', fu
 });
 
 it('lets a role into the sections it has', function () {
-    $this->actingAs(adminWithRole([29]), 'admin')
+    // The module, plus the Status action that CountryController checks
+    $this->actingAs(adminWithRole([29, '29_Status']), 'admin')
         ->post('/admin/country/999/1/updatestatus')
         ->assertRedirect();
 

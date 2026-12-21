@@ -34,7 +34,7 @@
 							$orderid = $orders->order_id;
 							
 							$quoteexpiry = 0;
-							$settings = \App\Models\PaymentSettings::first();
+							$settings = \App\Models\PaymentSettings::current();
 							if($settings) {
 								$quoteexpiry = $settings->quotation_expiry_day;
 							}

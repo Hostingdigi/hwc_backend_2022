@@ -5,189 +5,107 @@
 @include('admin.includes.topmenu')
 <!-- BEGIN: Body-->
 @include('admin.includes.mainmenu')
-    <!-- BEGIN: Header-->
+	<div class="app-content content" style="background-color:#fff;">
+        <div class="content-overlay"></div>
+        <div class="header-navbar-shadow"></div>
+        <div class="content-wrapper" style="width:90%; margin:0 auto;">
+            <div class="content-header row mb-2">
+                <div class="content-header-left col-md-12 col-12 mb-2">
+                    <div class="row breadcrumbs-top">
+                        <div class="col-8">
+                            <h2 class="content-header-title float-left mb-0">Category Shipping Charges</h2>
+                        </div>
+						<div class="col-4" style="float:right; text-align:right;">
+							@if (request()->has('from'))
+								<div class="dt-buttons btn-group"><a href="{{ url('/admin/category') }}" class="btn btn-outline-primary"><span><i class="feather icon-arrow-left"></i> Back to Category</span></a></div>
+							@endif
+							@if ($rights['add'])
+								<div class="dt-buttons btn-group"><a href="{{ url('/admin/category/shipping-charges/create') }}" class="btn btn-outline-primary" tabindex="0" aria-controls="shipping_charges"><span>
+								<i class="feather icon-plus"></i> Add New</span></a></div>
+							@endif
+						</div>
+                    </div>
+                </div>
+            </div>
+			<div class="content-body">
+            <section id="data-list-view" class="data-list-view-header">
+				@foreach (['success' => 'success', 'error' => 'danger'] as $key => $class)
+					@if (session($key))
+						<div class="alert alert-{{ $class }} alert-dismissible fade show" role="alert">
+							<button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+							<p class="mb-0">{{ session($key) }}</p>
+						</div>
+					@endif
+				@endforeach
 
-<div class="app-content content" style="background-color:#fff;">
-	<div class="content-overlay"></div>
-	<div class="header-navbar-shadow"></div>
-	<div class="content-wrapper" style="width:90%; margin:0 auto;">
-		<div class="content-header row">
-			<div class="content-header-left col-md-12 col-12 mb-2">
-				<div class="row breadcrumbs-top">
-					<div class="col-8">
-						<h2 class="content-header-title float-left mb-0">Category Shipping Charges</h2>                            
+				<form method="get" action="{{ url('/admin/category/shipping-charges') }}" class="row mb-0">
+					<div class="col-md-5 mb-1">
+						<input type="text" name="search" class="form-control" placeholder="Search group or category name" value="{{ $search }}">
 					</div>
-					@if(in_array('18_Add', $moduleaccess) || $adminrole == 0)
-					<div class="col-4" style="float:right; text-align:right;">
-						<div class="dt-buttons btn-group">
-							<a href="{{ url('/admin/category/shipping-charges/create') }}" class="btn btn-outline-primary" tabindex="0" aria-controls="categories"><span>
-								<i class="feather icon-plus"></i> Add New</span>
-							</a>
-						</div>
-						@if(request()->has('from'))
-						<div class="dt-buttons btn-group">
-							<a href="{{ url('/admin/category') }}" class="btn btn-outline-primary" tabindex="0" aria-controls="categories"><span>
-								<i class="feather icon-arrow-left"></i> Back to Category</span>
-							</a> 
-						</div>
+					<div class="col-md-3 mb-1">
+						<button type="submit" class="btn btn-primary">Search</button>
+						@if ($search !== '')
+							<a href="{{ url('/admin/category/shipping-charges') }}" class="btn btn-outline-secondary">Clear</a>
 						@endif
 					</div>
-					@endif
-					<div class="col-sm-12">
-						@if(Session::get('success'))
-			<div class="alert success">{{ Session::get('success') }}</div>
-			@endif
-					</div>
-				</div>
-			</div>                
-		</div>
-			
-		
-		<div class="content-body">
-            <section id="data-list-view" class="data-list-view-header">
-				{{ csrf_field() }}	
-                <div class="table-responsive mt-3">				
-                        <table class="table table-striped table-bordered dataex-html5-selectors" id="subscriber">
-                            <thead>
-                                <tr style="background:#CCC;">
-                                    <th>#</th>
-                                    <th>Group Name</th>
-                                    <th>Categories</th>                                                                        
-                                    <th>Amount</th>
-									<th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-								@foreach($groups as $gk => $g)
-                                    <tr>
+				</form>
+
+				<p class="text-muted">In the mobile app, when the cart has products from these categories, the delivery charge becomes the total of their groups (each group counted once). Self collection is not charged.</p>
+
+                <div class="table-responsive">
+					<table class="table table-striped table-bordered" id="shipping_charges">
+						<thead>
+							<tr style="background:#CCC;">
+								<th>S.NO</th>
+								<th>GROUP NAME</th>
+								<th>CATEGORIES</th>
+								<th>AMOUNT</th>
+								<th>UPDATED ON</th>
+								<th>ACTIONS</th>
+							</tr>
+						</thead>
+						<tbody>
+							@forelse ($groups as $group)
+								<tr>
+									<td>{{ $loop->iteration }}</td>
+									<td>{{ $group->name }}</td>
 									<td>
-										{{$gk+1}}
-								</td>
-                                        <td>{{ $g->name }}</td>
-                                        <td>
-											@php
-												$names = \App\Models\Category::whereIn('TypeId',explode(',',$g->category_ids))->get()
-													->pluck('EnName')->toArray();
-											@endphp
-											{{ !empty($names) ? implode(',',$names) : '' }}
-										</td>
-										<td>S${{$g->amount}}</td>
-										<td>
-										
-										@if(in_array('18_Edit', $moduleaccess) || $adminrole == 0)
-										<a href="{{ url('/admin/category/shipping-charges/edit/'.$g->id) }}"><i class="fa fa-pencil fa-lg" aria-hidden="true"></i></a>&nbsp;&nbsp;|&nbsp;&nbsp;
+										@foreach ($group->categoryIdList() as $id)
+											@php($info = $categoryInfo[(int) $id])
+											<div>{{ $info['path'] }}@if (!$info['active']) <span class="badge badge-warning">inactive</span>@endif</div>
+										@endforeach
+									</td>
+									<td>S$ {{ number_format((float) $group->amount, 2) }}</td>
+									<td>{{ $group->updated_at ? $group->updated_at->format('d M Y') : '' }}</td>
+									<td style="white-space:nowrap;">
+										@if ($rights['edit'])
+											<a href="{{ url('/admin/category/shipping-charges/edit/'.$group->id) }}" title="Edit"><i class="fa fa-pencil fa-lg" aria-hidden="true"></i></a>
 										@endif
-										
-										@if(in_array('18_Delete', $moduleaccess) || $adminrole == 0)
-										<a href="javascript:void(0);" onclick="chkdelete({{ $g->id }})"><i class="fa fa-trash fa-lg" aria-hidden="true"></i></a>
+										@if ($rights['edit'] && $rights['delete']) &nbsp;|&nbsp; @endif
+										@if ($rights['delete'])
+											<a href="javascript:void(0);" onclick="chkdelete({{ $group->id }})" title="Delete"><i class="fa fa-trash fa-lg" aria-hidden="true"></i></a>
 										@endif
 									</td>
-                                    </tr>
-                                @endforeach
-							@if($groups->isEmpty())
-								<tr><td colspan="6" align="center">No Records Found</td></tr>
-							@endif	
-                            </tbody>
-                            </table>
-							
-							<div class="row" style="padding:10px 0;">
-								<div class="col-md-10">
-									@if ($groups->hasPages())
-										<ul class="pagination pagination">
-											{{-- Previous Page Link --}}
-											@if ($groups->onFirstPage())
-												<li class="disabled"><span>«</span></li>
-											@else
-												<li><a href="{{ $groups->appends($_GET)->previousPageUrl() }}" rel="prev">«</a></li>
-											@endif
-
-											@if($groups->currentPage() > 3)
-												<li class="hidden-xs"><a href="{{ $groups->appends($_GET)->url(1) }}">1</a></li>
-											@endif
-											@if($groups->currentPage() > 4)
-												<li><span>...</span></li>
-											@endif
-											@foreach(range(1, $groups->lastPage()) as $i)
-												@if($i >= $groups->currentPage() - 2 && $i <= $groups->currentPage() + 2)
-													@if ($i == $groups->currentPage())
-														<li class="active"><span>{{ $i }}</span></li>
-													@else
-														<li><a href="{{ $groups->appends($_GET)->url($i) }}">{{ $i }}</a></li>
-													@endif
-												@endif
-											@endforeach
-											@if($groups->currentPage() < $groups->lastPage() - 3)
-												<li><span>...</span></li>
-											@endif
-											@if($groups->currentPage() < $groups->lastPage() - 2)
-												<li class="hidden-xs"><a href="{{ $groups->appends($_GET)->url($groups->lastPage()) }}">{{ $groups->lastPage() }}</a></li>
-											@endif
-
-											{{-- Next Page Link --}}
-											@if ($groups->hasMorePages())
-												<li><a href="{{ $groups->appends($_GET)->nextPageUrl() }}" rel="next">»</a></li>
-											@else
-												<li class="disabled"><span>»</span></li>
-											@endif
-										</ul>
-									@endif
-								</div>
-							</div>
-					</div>
-				</form>
+								</tr>
+							@empty
+								<tr><td colspan="6" class="text-center">No category shipping charges found.</td></tr>
+							@endforelse
+						</tbody>
+					</table>
+				</div>
             </section>
             </div>
-			
         </div>
 </div>
 
-<div class="sidenav-overlay"></div>
-<div class="drag-target"></div>   
+    <div class="sidenav-overlay"></div>
+    <div class="drag-target"></div>
 @include('admin.includes.footer')
 
 <script type="text/javascript">
 function chkdelete(id) {
-	var chk = confirm('Are you sure! you want to delete this category?');
-	if(chk) {
-		adminPost("{{ url('/admin/category/shipping-charges/delete') }}/"+id);
-	}
-}
-function chkupdatestatus(id, status) {
-	var statustext = 'Activate';
-	if(status == 1) {
-		statustext = 'De-Activate';
-	}
-	var chk = confirm('Are you sure! you want to '+statustext+' this category?');
-	if(chk) {
-		adminPost("{{ url('/admin/category') }}/"+id+"/"+status+"/updatestatus");
-	}
-}
-
-function bulk_update_item(val){
-	var del_process = 0;
-	for(i=0; i < window.document.type_frm.elements.length; i++)
-	{		
-		if(window.document.type_frm.elements[i].name == "typeids[]")
-		{
-			if(window.document.type_frm.elements[i].checked == true)
-			{
-				del_process = 1;
-				break;
-			}
-		}
-	}
-	
-	if(del_process == 0)
-	{
-		alert("Select records to continue !!");
-	}
-	else
-	{
-		 doyou = confirm("Do you want to continue? (OK = Yes   Cancel = No)");
-		 if (doyou == true)
-		 {		  	
-		 	window.document.type_frm.submit();
-		 }
+	if (confirm('Are you sure you want to delete this category shipping charge?')) {
+		adminPost("{{ url('/admin/category/shipping-charges/delete') }}/" + id);
 	}
 }
 </script>

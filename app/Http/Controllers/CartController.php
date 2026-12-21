@@ -659,7 +659,8 @@ class CartController extends Controller
         $shipRule = $sameAddress ? 'nullable' : 'required';
 
         $data = $request->validate([
-            'deliverymethod' => 'required|integer|exists:shipping_methods,Id',
+            // active methods only: an inactive or deleted one (old page, tampered form) is refused
+            'deliverymethod' => ['required', 'integer', \Illuminate\Validation\Rule::exists('shipping_methods', 'Id')->where('Status', \App\Models\ShippingMethods::ACTIVE)],
             'if_items_unavailabel' => 'required|in:1,2,3',
             'delivery_instructions' => 'nullable|string|max:2000',
             'bill_fname' => 'required|string|max:100',

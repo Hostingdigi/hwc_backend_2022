@@ -19,14 +19,15 @@ Route::prefix('admin')->group(function () {
         Route::post('country/{id}/destroy', [Admin\CountryController::class, 'destroy']);
         Route::post('country/{id}/{status}/updatestatus', [Admin\CountryController::class, 'updatestatus']);
 
+        // Category Shipping Charges (module 29): same URLs as before
         Route::prefix('category/shipping-charges')
             ->group(function () {
-                Route::get('/', [Admin\CategoryController::class, 'shippingCharges']);
-                Route::get('create', [Admin\CategoryController::class, 'shippingChargesCreate']);
-                Route::post('save', [Admin\CategoryController::class, 'shippingChargesSave']);
-                Route::get('edit/{id}', [Admin\CategoryController::class, 'shippingChargesEdit']);
-                Route::post('update', [Admin\CategoryController::class, 'shippingChargesUpdate']);
-                Route::post('delete/{id}', [Admin\CategoryController::class, 'shippingChargesDelete']);
+                Route::get('/', [Admin\CategoryShippingChargeController::class, 'index']);
+                Route::get('create', [Admin\CategoryShippingChargeController::class, 'create']);
+                Route::post('save', [Admin\CategoryShippingChargeController::class, 'store']);
+                Route::get('edit/{id}', [Admin\CategoryShippingChargeController::class, 'edit']);
+                Route::post('update', [Admin\CategoryShippingChargeController::class, 'update']);
+                Route::post('delete/{id}', [Admin\CategoryShippingChargeController::class, 'destroy']);
             });
 
         Route::resource('/category', Admin\CategoryController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
@@ -35,15 +36,15 @@ Route::prefix('admin')->group(function () {
         Route::post('/category/bulkupdate', [Admin\CategoryController::class, 'bulkupdate']);
 
         Route::resource('brands', Admin\BrandController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/brands/{id}/destroy', [Admin\BrandController::class, 'destroy']);
-        Route::post('/brands/{id}/{status}/updatestatus', [Admin\BrandController::class, 'updatestatus']);
-        Route::post('/brands/bulkupdate', [Admin\BrandController::class, 'bulkupdate']);
-        Route::get('/brands/{brandid}/groupprice', [Admin\BrandController::class, 'groupprice']);
-        Route::post('/brands/addgroupprice', [Admin\BrandController::class, 'addgroupprice']);
+        Route::post('brands/{id}/destroy', [Admin\BrandController::class, 'destroy']);
+        Route::post('brands/{id}/{status}/updatestatus', [Admin\BrandController::class, 'updatestatus']);
+        Route::post('brands/bulkupdate', [Admin\BrandController::class, 'bulkupdate']);
+        Route::get('brands/{brandid}/groupprice', [Admin\BrandController::class, 'groupprice']);
+        Route::post('brands/addgroupprice', [Admin\BrandController::class, 'addgroupprice']);
 
-        Route::get('/brands/groupprice/{id}/{brandid}/editgroupprice', [Admin\BrandController::class, 'editgroupprice']);
-        Route::post('/brands/updategroupprice', [Admin\BrandController::class, 'updategroupprice']);
-        Route::post('/brands/groupprice/{id}/{brandid}/destroygroupprice', [Admin\BrandController::class, 'destroygroupprice']);
+        Route::get('brands/groupprice/{id}/{brandid}/editgroupprice', [Admin\BrandController::class, 'editgroupprice']);
+        Route::post('brands/updategroupprice', [Admin\BrandController::class, 'updategroupprice']);
+        Route::post('brands/groupprice/{id}/{brandid}/destroygroupprice', [Admin\BrandController::class, 'destroygroupprice']);
 
         Route::resource('products', Admin\ProductController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('products/{id}/destroy', [Admin\ProductController::class, 'destroy']);
@@ -146,15 +147,14 @@ Route::prefix('admin')->group(function () {
         Route::resource('subadmin_settings', Admin\SettingsController::class)->only(['index', 'update']);
         Route::post('subadmin_settings', [Admin\SettingsController::class, 'update']);
 
-        Route::resource('/payment_settings', Admin\PaymentSettingsController::class)->only(['index', 'update']);
+        Route::resource('payment_settings', Admin\PaymentSettingsController::class)->only(['index', 'update']);
 
-        Route::resource('/shipping_methods', Admin\ShippingMethodController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/shipping_methods/{id}/destroy', [Admin\ShippingMethodController::class, 'destroy']);
-        Route::post('/shipping_methods/{id}/{status}/updatestatus', [Admin\ShippingMethodController::class, 'updatestatus']);
+        Route::resource('shipping_methods', Admin\ShippingMethodController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('shipping_methods/{id}/destroy', [Admin\ShippingMethodController::class, 'destroy']);
+        Route::post('shipping_methods/{id}/{status}/updatestatus', [Admin\ShippingMethodController::class, 'updatestatus']);
 
-        Route::resource('/paymentmethods', Admin\PaymentMethodsController::class);
-        Route::post('/paymentmethods/{id}/destroy', [Admin\PaymentMethodsController::class, 'destroy']);
-        Route::post('/paymentmethods/{id}/{status}/updatestatus', [Admin\PaymentMethodsController::class, 'updatestatus']);
+        Route::resource('paymentmethods', Admin\PaymentMethodsController::class)->only(['index', 'edit', 'update']);
+        Route::post('paymentmethods/{id}/{status}/updatestatus', [Admin\PaymentMethodsController::class, 'updatestatus']);
 
 
         Route::resource('/page_content', Admin\Page_ContentController::class)->only(['index']);

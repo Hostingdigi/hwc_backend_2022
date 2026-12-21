@@ -29,7 +29,7 @@ class Price extends Model
 		
 		if($productid > 0) {
 			
-			$globalsettings = PaymentSettings::where('id', '=', '1')->select('discount_percentage', 'promo_discount_percentage')->first();
+			$globalsettings = PaymentSettings::current();
 			if($globalsettings) {
 				$globaldiscount = $globalsettings->discount_percentage;
 				$promodiscount = $globalsettings->promo_discount_percentage;
@@ -149,7 +149,7 @@ class Price extends Model
 		
 		if($productid > 0) {
 			
-			$globalsettings = PaymentSettings::where('id', '=', '1')->select('discount_percentage', 'promo_discount_percentage')->first();
+			$globalsettings = PaymentSettings::current();
 			if($globalsettings) {
 				$globaldiscount = $globalsettings->discount_percentage;
 				$promodiscount = $globalsettings->promo_discount_percentage;
@@ -242,7 +242,7 @@ class Price extends Model
 				}
 			}
 			
-			$globalsettings = PaymentSettings::where('id', '=', '1')->select('discount_percentage', 'promo_discount_percentage')->first();
+			$globalsettings = PaymentSettings::current();
 			if($globalsettings) {
 				$globaldiscount = $globalsettings->discount_percentage;
 				$promodiscount = $globalsettings->promo_discount_percentage;
@@ -269,7 +269,7 @@ class Price extends Model
 		
 		if($productid > 0) {
 			
-			$globalsettings = PaymentSettings::where('id', '=', '1')->select('discount_percentage', 'promo_discount_percentage')->first();
+			$globalsettings = PaymentSettings::current();
 			if($globalsettings) {
 				$globaldiscount = $globalsettings->discount_percentage;
 				$promodiscount = $globalsettings->promo_discount_percentage;
