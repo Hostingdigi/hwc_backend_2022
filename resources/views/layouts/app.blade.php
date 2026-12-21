@@ -22,8 +22,8 @@
 
         <!-- Favicon -->
         <link href="{{ url('frontend/images/favicon.ico') }}" rel="shortcut icon"/>
-        @if($meta['canonical'] == 1)
-        <link href="{{ url('prod') }}/{{$meta['seo_url']}}" rel="canonical" />
+        @if(!empty($meta['canonical_url']))
+        <link href="{{ $meta['canonical_url'] }}" rel="canonical" />
         @endif
         <!-- Google Font -->
         <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300&display=swap" rel="stylesheet">

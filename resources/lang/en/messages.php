@@ -8,7 +8,9 @@ return [
     'invalid_email' => 'Please enter a valid email address.',
     'required' => 'Mandatory fields are missing.',
     'went_wrong' => 'Something went wrong, please try again later.',
-    'product_not_available' => 'Product no longer available.'
+    'product_not_available' => 'Product no longer available.',
+    'account_inactive' => 'Your account is inactive. Please contact us.',
+    'account_deleted' => 'Your account has been deleted. Please contact us.',
 ]
 
 ?>

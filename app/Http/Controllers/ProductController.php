@@ -169,7 +169,7 @@ class ProductController extends Controller
             $categoryids = array_merge($categoryids,$subsubcategories);
         }
 
-        $adbanners = Bannerads::where('PageId', '=', 'types')->where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get();
+        $adbanners = Bannerads::onPage('types')->get();
         return view('frontend.product.types', compact('types', 'categoryname', 'page', 'show', 'sortby', 'urlkey', 'parentlevel', 'products', 'categories', 'parenturl', 'parentname', 'adbanners'));
     }
 
@@ -280,7 +280,7 @@ class ProductController extends Controller
         if (isset($request->brandname)) {
             $brandname = $request->brandname;
         }
-        return view('public.Product/brands', compact('filter', 'brandname'));
+        return view('frontend.product.brands', compact('filter', 'brandname'));
     }
 
     public function branditems($brand, Request $request)
@@ -333,7 +333,7 @@ class ProductController extends Controller
             ->orderByDesc($sortby)->paginate($show);
 
         $favproducts = getFavProductsIds();
-        $adbanners = Bannerads::where('PageId', '=', 'brands')->where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get();
+        $adbanners = Bannerads::onPage('brands')->get();
 
         return view('frontend.product.branditems', compact('products', 'branddata', 'categories', 'brand', 'sortby', 'show', 'page', 'catid', 'bid', 'favproducts', 'adbanners', 'producttags'));
     }
@@ -345,7 +345,7 @@ class ProductController extends Controller
 
 		if(empty($productKey) || !$productdetail || $productdetail->isHiddenForPunchout()){
 			$staticpage = HWCModel\PageContent::where('UniqueKey', 'page-not-found')->first();
-			$bannerads = HWCModel\Bannerads::where(['ban_status' => '1', 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+			$bannerads = HWCModel\Bannerads::onPage('page-not-found')->get();
 			return view('frontend.staticpages', compact('staticpage', 'bannerads'));
 		}
     
@@ -474,7 +474,7 @@ class ProductController extends Controller
             ->orderByDesc($sortby)->paginate($show);
 
         $favproducts = getFavProductsIds();
-        $adbanners = Bannerads::where(['PageId' => 'promotions', 'ban_status' => 1])->orderBy('display_order')->get();
+        $adbanners = Bannerads::onPage('promotions')->get();
 
         return view('frontend.product.promotions', compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'favproducts', 'producttags', 'adbanners'));
     }
@@ -551,7 +551,7 @@ class ProductController extends Controller
             ->orderByDesc($sortby)->paginate($show);
 
         $favproducts = getFavProductsIds();
-        $adbanners = HWCModel\Bannerads::select('Video','ban_link', 'EnBanimage', 'ban_name')->where(['PageId' => 'newarrivals', 'ban_status' => 1])->orderBy('display_order')->get();
+        $adbanners = HWCModel\Bannerads::select('Video','ban_link', 'EnBanimage', 'ban_name')->onPage('new-arrival')->get();
         
         return view('frontend.product.newarrivals', compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'favproducts', 'producttags', 'adbanners'));
     }

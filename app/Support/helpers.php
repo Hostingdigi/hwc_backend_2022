@@ -8,7 +8,7 @@ if (! function_exists('getPageNotFoundContent')) {
         return [
             'staticPage' => HWCModel\PageContent::select('EnTitle','ChContent')->where('UniqueKey', $key)->first(),
             'bannerAds' => HWCModel\Bannerads::select('Video','ban_link','EnBanimage','ban_name')
-                ->where(['ban_status' => 1, 'PageId' => $key])->orderBy('display_order')->get()
+                ->onPage($key)->get()
         ];
     }
 }
@@ -26,8 +26,7 @@ if (! function_exists('getFavProductsIds')) {
 if( ! function_exists('getBanners')) {
     function getBanners($pageId): object
     {
-        return HWCModel\Bannerads::select('Video','ban_link','EnBanimage', 'ban_name')->where(['PageId' => $pageId, 'ban_status' => 1])
-            ->orderBy('display_order')->get();
+        return HWCModel\Bannerads::select('Video','ban_link','EnBanimage', 'ban_name')->onPage((string) $pageId)->get();
     }
 }
 

@@ -115,7 +115,7 @@ class CatalogueController extends Controller
         return response()->json(['data' => [
             'home' => Promotions::where('ban_status', 1)->orderBy('display_order')->get()->map($map('promotionsbanner')),
             'ads' => MastheadImage::where('ban_status', 1)->orderBy('display_order')->get()->map($map('bannermaster')),
-            'announcements' => Announcements::where('status', 1)->orderBy('display_order')->pluck('message'),
+            'announcements' => Announcements::shown()->pluck('message'),
         ]]);
     }
 

@@ -1,4 +1,5 @@
-@php $promotions = \App\Models\Promotions::where('ban_status', '=', '1')->orderBy('display_order', 'asc')->get(); @endphp@if(count($promotions) > 0)
+{{-- $promotions: the active slider banners, from HomeController --}}
+@if(isset($promotions) && count($promotions) > 0)
 	<section id="hero">
 		<div id="heroCarousel" class="carousel slide carousel-fade" data-ride="carousel">
 			<ol class="carousel-indicators" id="hero-carousel-indicators"></ol>

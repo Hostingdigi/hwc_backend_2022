@@ -56,7 +56,6 @@ class AuthorizeAdminModule
         'shipping_methods' => 28,
         'country' => 29,
         'local_shipping_methods' => 30,
-        'local_shipping_method' => 30,
         'international_shipping_methods' => 31,
         'roleandrights' => 32,
         'manageadmin' => 33,

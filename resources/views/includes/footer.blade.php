@@ -39,31 +39,14 @@
 				<h2 class="find22">FIND US ON :</h2>
 				<hr style="width:50px; float:left; border-bottom:4px solid #000;"></hr>
 				<p style="clear:both;">
-					@php
-						$sociallinks = \App\Models\Socialmedia::where('status', '=', '1')->orderBy('display_order', 'asc')->get();
-					@endphp
-					@if($sociallinks)
-						@foreach($sociallinks as $sociallink)
-							@if($sociallink->id == 1)
-								<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank"><img src="{{ url('/images/fb.png') }}"></a></div>
-							@endif
-							@if($sociallink->id == 2)
-								<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank"><img src="{{ url('/images/insta.png') }}"></a></div>
-							@endif
-							@if($sociallink->id == 3)
-								<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank"><img src="{{ url('/images/linkedin.png') }}"></a></div>
-							@endif
-							@if($sociallink->id == 4)
-								<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank"><img src="{{ url('/images/youtube.png') }}"></a></div>
-							@endif
-							@if($sociallink->id == 5)
-								<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank"><i class="fa fa-pinterest"></i></a></div>
-							@endif
-							@if($sociallink->id == 6)
-								<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank"><i class="fa fa-google-plus"></i></a></div>
-							@endif
-						@endforeach
-					@endif	
+					@foreach($footerBar['socialMedia'] as $sociallink)
+						@php
+							$icon = \App\Models\Socialmedia::ICONS[$sociallink->id] ?? null;
+						@endphp
+						@if($icon)
+							<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank" rel="noopener" title="{{ $sociallink->name }}">@if(isset($icon['image']))<img src="{{ url('/images/'.$icon['image']) }}" alt="{{ $sociallink->name }}">@else<i class="{{ $icon['class'] }}"></i>@endif</a></div>
+						@endif
+					@endforeach	
 						
 					<!--div><img src="{{ url('img/ari.jpg') }}" alt="Ariba Network" class="findus"></div-->
 				</p>
@@ -96,17 +79,10 @@
 		<div class="container">
 			<p class="text-white text-center mt-3">&copy;<script>document.write(new Date().getFullYear());</script> HardwareCity Singapore. All rights reserved.</p>
 		<div class="mx-auto text-center text-white footerText mb-3">
-			@php
-				$bm = 1;
-				$bottommenus = [];
-				$bottommenus = \App\Models\PageContent::where('menu_type', '=', '6')->where('display_status', '=', '1')->orderBy('display_order', 'asc')->get();
-			@endphp
-			@if($bottommenus)
-				@foreach($bottommenus as $bottommenu)
-				<span><a href="{{ url('/'.$bottommenu->UniqueKey) }}" class="siteLink">{{ $bottommenu->EnTitle }}</a></span>@if($bm < count($bottommenus)) | @endif 
-				@php ++$bm; @endphp
-				@endforeach
-			@endif					
+			@foreach($footerBar['bottomMenus'] as $bottommenu)
+				<span><a href="{{ url('/'.$bottommenu->UniqueKey) }}" class="siteLink">{{ $bottommenu->EnTitle }}</a></span> |
+			@endforeach
+			<span><a href="https://blogs.hardwarecity.com.sg/" class="siteLink" target="_blank" rel="noopener">Blog</a></span>
 		</div>
 		</div>
 	</div>

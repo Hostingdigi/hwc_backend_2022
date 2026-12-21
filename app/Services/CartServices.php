@@ -7,7 +7,6 @@ use App\Models\Country;
 use App\Models\Customer;
 use App\Models\PaymentSettings;
 use App\Models\ShippingMethods;
-use App\Models\InternationalShipping;
 use App\Models\LocalShipping;
 use App\Models as HWCModel;
 use Illuminate\Support\Facades\Auth;
@@ -335,7 +334,7 @@ class CartServices
 
         if ($countrycode == 'SG')
         {
-            $zones = LocalShipping::where('Status', 1)->orderBy('DisplayOrder')->first();
+            $zones = LocalShipping::forCheckout();
             $shippingmethods = ShippingMethods::where('Id', $deliverymethod)->first();
 
             if (($freeshippingcost >= $zones->FreeShipCost || ($shippingmethods->shipping_type == 0 && strpos($shippingmethods->EnName, 'Ninja Van Delivery') === false))) {
@@ -356,8 +355,8 @@ class CartServices
         } else {
 
             $weight = $totalweight;
-            $zones = InternationalShipping::where('Status', 1)
-                ->whereRaw("concat(',',CountriesList,',') LIKE '%," . $countryid . "%,'")->first();
+            // Exact country id: the old LIKE '%,1%,' also matched 12, 150, ... (another zone's rates)
+            $zones = \App\Services\ShippingZones::forCountryId($countryid);
 
             if ($zones) {
                 $freeshipcost = $zones->FreeShippingCost;

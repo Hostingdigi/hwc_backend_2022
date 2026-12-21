@@ -241,9 +241,6 @@
 <!-- Product imaes end -->
 
 <!-- banner  start -->
-@php
-	$homeban1 = \App\Models\MastheadImage::select('EnBanimage','ban_link','ban_name')->where('ban_status', 1)->orderBy('display_order')->skip(0)->take(1)->first();
-@endphp
 @if($homeban1)
 <section>	
 	<div><a href="{{ strtolower($homeban1->ban_link) }}">

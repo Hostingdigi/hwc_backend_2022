@@ -38,7 +38,7 @@ class HomeController extends Controller
     public function index()
     {
         $favproducts = getFavProductsIds();
-        $bannerads = HWCModel\Bannerads::select('Video','ban_link','EnBanimage','ban_name')->where(['ban_status' => 1, 'PageId' => 'home'])->orderBy('display_order')->get();
+        $bannerads = HWCModel\Bannerads::select('Video','ban_link','EnBanimage','ban_name')->onPage('home')->get();
 		$promoitems = HWCModel\Product::select('Id','EnName','Image','Price','Quantity','UniqueKey','enquiryProduct','onlineExclusive')->where(['IsPromotion' => 1,'ProdStatus' => 1])
             ->visibleToPunchout()
             ->where('Quantity', '>', '0')->orderByRaw('RAND()')->take(12)->get();
@@ -58,29 +58,33 @@ class HomeController extends Controller
             }])
             ->orderBy('DisplayOrder')->skip(0)->take(8)->get();
 	    $homebrands = HWCModel\Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')->where(['BrandStatus' => '1','ParentLevel' => '0','PopularBrand' => '1'])->visibleToPunchout()->orderBy('DisplayOrder')->skip(0)->take(18)->get();
-	    $homeban2 = HWCModel\MastheadImage::select('ban_link','EnBanimage','ban_name')->where('ban_status', 1)->orderBy('display_order')->skip(1)->take(1)->first();
+	    // The first two active banners (one query): one above the brands, one below
+	    $homebanners = HWCModel\MastheadImage::select('ban_link','EnBanimage','ban_name')->shown()->take(2)->get();
+	    [$homeban1, $homeban2] = [$homebanners->get(0), $homebanners->get(1)];
+	    // The slider at the top (banner.blade.php): all active promotion banners
+	    $promotions = HWCModel\Promotions::select('ban_id', 'ban_name', 'ban_link', 'EnBanimage', 'ban_caption')->shown()->get();
 		$welcomecontent = HWCModel\PageContent::select('banner_image', 'ChContent')->where(['page_link' => 'about-hardwarecity','display_status' => '1'])->first();
 
-        return view('frontend.index', compact('favproducts', 'bannerads', 'promoitems', 'homecategories', 'homebrands', 'homeban2', 'welcomecontent'));
+        return view('frontend.index', compact('favproducts', 'bannerads', 'promoitems', 'homecategories', 'homebrands', 'homeban1', 'homeban2', 'promotions', 'welcomecontent'));
     }
 
     public function staticpages($urlkey)
 	{
-		$staticpage = PageContent::where('UniqueKey', $urlkey)->first();
+		$staticpage = PageContent::where('UniqueKey', $urlkey)->where('display_status', PageContent::ACTIVE)->first(); // an in-active or deleted page shows "page not found"
 
 		if($staticpage)
 		{
 			if(in_array($urlkey,['contact-us', 'contact']))
 			{
-				$bannerads = Bannerads::where(['ban_status' => 1, 'PageId' => 'contact-us'])->orderBy('display_order')->get();
+				$bannerads = Bannerads::onPage('contact-us')->get();
 				$bladeFile = 'frontend.contact-us';
 				$compactData = compact('bannerads');
 			} elseif($urlkey == 'feedback') {
-				$bannerads = Bannerads::where(['ban_status' => 1, 'PageId' => 'feedback'])->orderBy('display_order')->get();
+				$bannerads = Bannerads::onPage('feedback')->get();
 				$bladeFile = 'frontend.feedback';
 				$compactData = compact('bannerads');
 			} else {
-				$bannerads = Bannerads::where(['ban_status' => 1, 'PageId' => $urlkey])->orderBy('display_order')->get();
+				$bannerads = Bannerads::onPage($urlkey)->get();
 				$bladeFile = 'frontend.staticpages';
 				$compactData = compact('staticpage', 'bannerads');
 			}
@@ -92,7 +96,7 @@ class HomeController extends Controller
 		if($chkmenu) return view('frontend.emptypage');
 		
 		$staticpage = PageContent::where('UniqueKey', 'page-not-found')->first();
-		$bannerads = Bannerads::where(['ban_status' => '1', 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+		$bannerads = Bannerads::onPage('page-not-found')->get();
 		return view('frontend.staticpages', compact('staticpage', 'bannerads'));
 	}
 

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -36,6 +37,39 @@ class Customer extends Authenticatable
 
     /** Statuses an admin can choose (DELETED only comes from Delete) */
     public const STATUSES = [self::ACTIVE => 'Active', self::INACTIVE => 'In-Active'];
+
+    /**
+     * For a failed login: the message for an account that is not active (0) or deleted (2) but whose
+     * password matches, so the customer knows why. Null when no such account matches, so wrong
+     * passwords keep the generic message and strangers cannot learn which accounts exist.
+     * Used by the website login, the app v1 login and the app v2 login.
+     */
+    public static function blockedLoginMessage(?string $login, ?string $password): ?string
+    {
+        if ((string) $login === '' || (string) $password === '') {
+            return null;
+        }
+
+        $candidates = static::query()
+            ->where(fn (Builder $q) => $q->where('cust_username', $login)->orWhere('cust_email', $login))
+            ->where(fn (Builder $q) => $q->where('cust_status', '!=', self::ACTIVE)->orWhereNull('cust_status'))
+            ->whereNotNull('cust_password')->where('cust_password', '!=', '')
+            ->limit(5)
+            ->get(['cust_id', 'cust_status', 'cust_password']);
+
+        foreach ($candidates as $customer) {
+            try {
+                $matches = Hash::check($password, $customer->cust_password);
+            } catch (\RuntimeException $e) {
+                $matches = false; // an old record whose password is not a bcrypt hash
+            }
+            if ($matches) {
+                return (int) $customer->cust_status === self::DELETED ? __('messages.account_deleted') : __('messages.account_inactive');
+            }
+        }
+
+        return null;
+    }
 
     public function scopeNotDeleted(Builder $query): Builder
     {

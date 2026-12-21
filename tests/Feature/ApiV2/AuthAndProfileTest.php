@@ -32,11 +32,20 @@ it('refuses to register an email that already has an account', function () {
 it('logs in by email or username and rejects wrong or inactive accounts', function () {
     $this->makeCustomer(['cust_email' => 'buyer@example.test', 'cust_username' => 'buyer']);
     $this->makeCustomer(['cust_email' => 'gone@example.test', 'cust_status' => 0]);
+    $this->makeCustomer(['cust_email' => 'deleted@example.test', 'cust_status' => 2]);
 
     $this->postJson('/api/v2/auth/login', ['login' => 'buyer@example.test', 'password' => 'right-password', 'device_name' => 'x'])->assertOk()->assertJsonStructure(['token']);
     $this->postJson('/api/v2/auth/login', ['login' => 'buyer', 'password' => 'right-password', 'device_name' => 'x'])->assertOk();
     $this->postJson('/api/v2/auth/login', ['login' => 'buyer', 'password' => 'wrong', 'device_name' => 'x'])->assertStatus(422);
-    $this->postJson('/api/v2/auth/login', ['login' => 'gone@example.test', 'password' => 'right-password', 'device_name' => 'x'])->assertStatus(422);
+    // Right password on an in-active or deleted account: 403 with the reason, and no token
+    $this->postJson('/api/v2/auth/login', ['login' => 'gone@example.test', 'password' => 'right-password', 'device_name' => 'x'])
+        ->assertStatus(403)->assertExactJson(['message' => __('messages.account_inactive')]);
+    $this->postJson('/api/v2/auth/login', ['login' => 'deleted@example.test', 'password' => 'right-password', 'device_name' => 'x'])
+        ->assertStatus(403)->assertExactJson(['message' => __('messages.account_deleted')]);
+    // Wrong password: the generic answer, whatever the status
+    $this->postJson('/api/v2/auth/login', ['login' => 'gone@example.test', 'password' => 'wrong', 'device_name' => 'x'])
+        ->assertStatus(422)->assertJsonPath('message', 'The email or password is incorrect.');
+    expect(DB::table('personal_access_tokens')->count())->toBe(2); // only the two good logins above
 });
 
 it('rate-limits sign-in attempts', function () {

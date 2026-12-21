@@ -136,7 +136,7 @@ class UserController extends Controller
     private function quotationNotFound()
     {
         $staticpage = HWCModel\PageContent::where('UniqueKey', 'page-not-found')->first();
-        $bannerads = HWCModel\Bannerads::where(['ban_status' => 1, 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+        $bannerads = HWCModel\Bannerads::onPage('page-not-found')->get();
 
         return response()->view('frontend.staticpages', compact('staticpage', 'bannerads'), 404);
     }

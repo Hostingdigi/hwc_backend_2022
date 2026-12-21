@@ -22,7 +22,8 @@ it('queues template emails in the database and sends them when the worker runs',
 });
 
 it('schedules the queue worker every minute so cPanel cron can drain the queue', function () {
-    $events = collect(app(Schedule::class)->events())->map(fn ($e) => [$e->expression, $e->command]);
+    // Daily tasks run as recorded closures (App\Services\ScheduledTasks): their name is the description
+    $events = collect(app(Schedule::class)->events())->map(fn ($e) => [$e->expression, (string) ($e->command ?? $e->description)]);
 
     expect($events->first(fn ($e) => str_contains($e[1], 'queue:work') && $e[0] === '* * * * *'))->not->toBeNull()
         ->and($events->first(fn ($e) => str_contains($e[1], 'sanctum:prune-expired')))->not->toBeNull();

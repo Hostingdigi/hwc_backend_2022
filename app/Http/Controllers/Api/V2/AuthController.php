@@ -45,6 +45,11 @@ class AuthController extends Controller
             ->where('cust_status', 1)->first();
 
         if (!$customer || !Hash::check($request->password, (string) $customer->cust_password)) {
+            // Right password, but the account is in-active or deleted: say why (403)
+            if ($blocked = Customer::blockedLoginMessage($request->login, $request->password)) {
+                return response()->json(['message' => $blocked], 403);
+            }
+
             return response()->json(['message' => 'The email or password is incorrect.'], 422);
         }
 

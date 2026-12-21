@@ -29,7 +29,7 @@ class SiteLayout
 {
     public const TTL = 600; // 10 minutes: backstop for changes made outside the admin screens
 
-    private const KEYS = ['site:category-menu', 'site:header', 'site:footer-menus'];
+    private const KEYS = ['site:category-menu', 'site:header', 'site:footer-menus', 'site:bottom-menus'];
 
     /**
      * Active categories as a 3-level tree, same shape as before (collections at every level):
@@ -70,8 +70,8 @@ class SiteLayout
             $settings = Settings::select('company_phone', 'admin_email')->first();
 
             return [
-                'announcements' => Announcements::where('status', 1)->orderBy('display_order')->get()
-                    ->map(fn ($a) => trim(strip_tags($a->message)))->implode(''),
+                'announcements' => Announcements::shown()->pluck('message')
+                    ->map(fn ($message) => Announcements::plainText($message))->implode(''),
                 'settings' => [
                     'company_phone' => (string) ($settings->company_phone ?? ''),
                     'admin_email' => (string) ($settings->admin_email ?? ''),
@@ -81,7 +81,7 @@ class SiteLayout
                     ->where('display_status', 1)->orderBy('display_order')->get()->toArray(),
                 'brands' => Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')
                     ->where(['BrandStatus' => 1, 'ParentLevel' => 0, 'PopularBrand' => 1])->orderBy('DisplayOrder')->get()->toArray(),
-                'social_media' => Socialmedia::where('status', 1)->orderBy('display_order')->get()->toArray(),
+                'social_media' => Socialmedia::shown()->get(['id', 'name', 'sociallink'])->toArray(),
             ];
         });
 
@@ -121,6 +121,14 @@ class SiteLayout
                     ->map(fn ($s) => ['Id' => $s->Id, 'url' => $s->url, 'title' => $s->title])->values()->all(),
             ])->all();
         }));
+    }
+
+    /** Links in the bottom bar of the footer (menu_type 6): objects with UniqueKey and EnTitle. */
+    public static function bottomMenus(): Collection
+    {
+        return collect(Cache::remember('site:bottom-menus', self::TTL, fn () => PageContent::select(['UniqueKey', 'EnTitle'])
+            ->where(['menu_type' => 6, 'display_status' => 1])->orderBy('display_order')->get()->toArray()))
+            ->map(fn ($row) => (object) $row);
     }
 
     public static function flush(): void

@@ -236,10 +236,10 @@ class CustomerMobileController extends Controller
                 }
                 $data = response()->json(['response' => 'success', 'message' => 'successfully login', 'customerdata' => $customerdata]);
             } else {
-                $data = response()->json(['response' => 'failed', 'message' => 'Invalid Login Credentials', 'customerdata' => (object) $customerdata]);
+                $data = response()->json(['response' => 'failed', 'message' => Customer::blockedLoginMessage(is_string($username) ? $username : null, is_string($request->password) ? $request->password : null) ?? 'Invalid Login Credentials', 'customerdata' => (object) $customerdata]);
             }
         } else {
-            $data = response()->json(['response' => 'failed', 'message' => 'Invalid Login Credentials', 'customerdata' => (object) $customerdata]);
+            $data = response()->json(['response' => 'failed', 'message' => Customer::blockedLoginMessage(is_string($username) ? $username : null, is_string($request->password) ? $request->password : null) ?? 'Invalid Login Credentials', 'customerdata' => (object) $customerdata]);
         }
         return $data;
     }

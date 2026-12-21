@@ -1152,13 +1152,13 @@ class CartController extends Controller
 
         if (! $orders) {
             $staticpage = PageContent::where('UniqueKey', 'page-not-found')->first();
-            $bannerads = Bannerads::where(['ban_status' => 1, 'PageId' => 'page-not-found'])->orderBy('display_order')->get();
+            $bannerads = Bannerads::onPage('page-not-found')->get();
             return response()->view('frontend.staticpages', compact('staticpage', 'bannerads'), 404);
         }
 
         $orderdetails = OrderDetails::where('order_id', $orders->order_id)->get();
         $settings = Settings::where('Id', 1)->first();
-        $bannerads = Bannerads::where(['PageId' => 'invoice', 'ban_status' => 1])->orderBy('display_order')->get();
+        $bannerads = Bannerads::onPage('invoice')->get();
 
         $countryNames = Country::whereIn('countrycode', array_filter([$orders->ship_country, $orders->bill_country]))
             ->pluck('countryname', 'countrycode');

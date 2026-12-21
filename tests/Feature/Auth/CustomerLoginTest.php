@@ -45,15 +45,40 @@ it('rejects a wrong password', function () {
     $this->assertGuest('web');
 });
 
-it('refuses an in-active or deleted customer, even with the right password', function (int $status) {
+it('tells an in-active or deleted customer why, once the password is right, without logging in', function (int $status, string $message) {
     \Illuminate\Support\Facades\DB::table('customer_master')->where('cust_id', $this->customer)->update(['cust_status' => $status]);
 
     $this->from('/login')->post('/logincheck', ['username' => 'buyer', 'password' => 'right-password'])
         ->assertRedirect('/login')
-        ->assertSessionHasErrors('message');
+        ->assertSessionHasErrors(['message' => __($message)]);
 
     $this->assertGuest('web');
-})->with(['in-active' => 0, 'deleted' => 2]);
+})->with([
+    'in-active' => [0, 'messages.account_inactive'],
+    'deleted' => [2, 'messages.account_deleted'],
+]);
+
+it('gives an in-active customer with a wrong password only the generic message', function () {
+    \Illuminate\Support\Facades\DB::table('customer_master')->where('cust_id', $this->customer)->update(['cust_status' => 0]);
+
+    $this->from('/login')->post('/logincheck', ['username' => 'buyer', 'password' => 'wrong'])
+        ->assertSessionHasErrors(['message' => 'Invalid Login Credentials!']);
+
+    $this->assertGuest('web');
+});
+
+it('logs in the active account when an in-active one shares the email', function () {
+    \Illuminate\Support\Facades\DB::table('customer_master')->where('cust_id', $this->customer)->update(['cust_status' => 0]);
+    $active = Fixtures::insert('customer_master', [
+        'cust_username' => 'buyer2', 'cust_email' => 'buyer@example.test', 'cust_firstname' => 'Tan', 'cust_lastname' => 'Ah Kow',
+        'cust_password' => Hash::make('right-password'), 'cust_status' => 1,
+    ]);
+
+    $this->post('/logincheck', ['username' => 'buyer@example.test', 'password' => 'right-password']);
+
+    $this->assertAuthenticated('web');
+    expect(auth('web')->id())->toBe($active);
+});
 
 it('requires a username and password', function () {
     $this->from('/login')->post('/logincheck', [])

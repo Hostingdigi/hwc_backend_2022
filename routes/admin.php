@@ -15,9 +15,9 @@ Route::prefix('admin')->group(function () {
 
         Route::get('/dashboard', [AdminController::class, 'dashboard']);
 
-        Route::resource('/country', Admin\CountryController::class);
-        Route::post('/country/{id}/destroy', [Admin\CountryController::class, 'destroy']);
-        Route::post('/country/{id}/{status}/updatestatus', [Admin\CountryController::class, 'updatestatus']);
+        Route::resource('country', Admin\CountryController::class);
+        Route::post('country/{id}/destroy', [Admin\CountryController::class, 'destroy']);
+        Route::post('country/{id}/{status}/updatestatus', [Admin\CountryController::class, 'updatestatus']);
 
         Route::prefix('category/shipping-charges')
             ->group(function () {
@@ -74,36 +74,36 @@ Route::prefix('admin')->group(function () {
         Route::post('subscriber/{id}/destroy', [Admin\SubscriberController::class, 'destroy']);
         Route::post('subscriber/{id}/{status}/updatestatus', [Admin\SubscriberController::class, 'updatestatus']);
 
-        Route::resource('/local_shipping_methods', Admin\LocalShippingController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/local_shipping_methods/{id}/destroy', [Admin\LocalShippingController::class, 'destroy']);
-        Route::post('/local_shipping_methods/{id}/{status}/updatestatus', [Admin\LocalShippingController::class, 'updatestatus']);
+        Route::resource('local_shipping_methods', Admin\LocalShippingController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('local_shipping_methods/{id}/destroy', [Admin\LocalShippingController::class, 'destroy']);
+        Route::post('local_shipping_methods/{id}/{status}/updatestatus', [Admin\LocalShippingController::class, 'updatestatus']);
 
-        Route::resource('/international_shipping_methods', Admin\InternationalShippingController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/international_shipping_methods/{id}/destroy', [Admin\InternationalShippingController::class, 'destroy']);
-        Route::post('/international_shipping_methods/{id}/{status}/updatestatus', [Admin\InternationalShippingController::class, 'updatestatus']);
+        Route::resource('international_shipping_methods', Admin\InternationalShippingController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('international_shipping_methods/{id}/destroy', [Admin\InternationalShippingController::class, 'destroy']);
+        Route::post('international_shipping_methods/{id}/{status}/updatestatus', [Admin\InternationalShippingController::class, 'updatestatus']);
 
-        Route::resource('/static_pages', Admin\PageContentController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/static_pages/{id}/destroy', [Admin\PageContentController::class, 'destroy']);
-        Route::post('/static_pages/{id}/{status}/updatestatus', [Admin\PageContentController::class, 'updatestatus']);
-        Route::post('/static_pages/bulkupdate', [Admin\PageContentController::class, 'bulkupdate']);
+        Route::resource('static_pages', Admin\PageContentController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
+        Route::post('static_pages/{id}/destroy', [Admin\PageContentController::class, 'destroy']);
+        Route::post('static_pages/{id}/{status}/updatestatus', [Admin\PageContentController::class, 'updatestatus']);
+        Route::post('static_pages/bulkupdate', [Admin\PageContentController::class, 'bulkupdate']);
 
         Route::resource('promotions', Admin\PromotionsController::class);
-        Route::post('/promotions/{id}/destroy', [Admin\PromotionsController::class, 'destroy']);
-        Route::post('/promotions/{id}/{status}/updatestatus', [Admin\PromotionsController::class, 'updatestatus']);
-        Route::post('/promotions/bulkupdate', [Admin\PromotionsController::class, 'bulkupdate']);
+        Route::post('promotions/{id}/destroy', [Admin\PromotionsController::class, 'destroy']);
+        Route::post('promotions/{id}/{status}/updatestatus', [Admin\PromotionsController::class, 'updatestatus']);
+        Route::post('promotions/bulkupdate', [Admin\PromotionsController::class, 'bulkupdate']);
 
-        Route::resource('/banner_ads', Admin\BanneradsController::class);
-        Route::post('/banner_ads/{id}/destroy', [Admin\BanneradsController::class, 'destroy']);
-        Route::post('/banner_ads/{id}/{status}/updatestatus', [Admin\BanneradsController::class, 'updatestatus']);
-        Route::post('/banner_ads/bulkupdate', [Admin\BanneradsController::class, 'bulkupdate']);
+        Route::resource('banner_ads', Admin\BanneradsController::class);
+        Route::post('banner_ads/{id}/destroy', [Admin\BanneradsController::class, 'destroy']);
+        Route::post('banner_ads/{id}/{status}/updatestatus', [Admin\BanneradsController::class, 'updatestatus']);
+        Route::post('banner_ads/bulkupdate', [Admin\BanneradsController::class, 'bulkupdate']);
 
         Route::resource('customergroup', Admin\CustomerGroupController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('customergroup/{id}/destroy', [Admin\CustomerGroupController::class, 'destroy']);
         Route::post('customergroup/{id}/{status}/updatestatus', [Admin\CustomerGroupController::class, 'updatestatus']);
 
-        Route::resource('/emailtemplate', Admin\EmailTemplateController::class);
-        Route::post('/emailtemplate/{id}/destroy', [Admin\EmailTemplateController::class, 'destroy']);
-        Route::post('/emailtemplate/{id}/{status}/updatestatus', [Admin\EmailTemplateController::class, 'updatestatus']);
+        Route::resource('emailtemplate', Admin\EmailTemplateController::class);
+        Route::post('emailtemplate/{id}/destroy', [Admin\EmailTemplateController::class, 'destroy']);
+        Route::post('emailtemplate/{id}/{status}/updatestatus', [Admin\EmailTemplateController::class, 'updatestatus']);
 
         Route::resource('customer', Admin\CustomerController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('customer/{id}/destroy', [Admin\CustomerController::class, 'destroy']);
@@ -138,13 +138,13 @@ Route::prefix('admin')->group(function () {
         Route::get('/scheduled-tasks', [Admin\ScheduledTaskController::class, 'index']);
         Route::post('/scheduled-tasks/run', [Admin\ScheduledTaskController::class, 'run']);
 
-        Route::resource('/manageadmin', Admin\ManageAdminController::class);
-        Route::post('/manageadmin/{id}/destroy', [Admin\ManageAdminController::class, 'destroy']);
+        Route::resource('manageadmin', Admin\ManageAdminController::class);
+        Route::post('manageadmin/{id}/destroy', [Admin\ManageAdminController::class, 'destroy']);
 
         Route::resource('/passwordchange', Admin\PasswordChangeController::class)->only(['index', 'store']);
 
-        Route::resource('/subadmin_settings', Admin\SettingsController::class)->only(['index', 'update']);
-        Route::post('/subadmin_settings', [Admin\SettingsController::class, 'update']);
+        Route::resource('subadmin_settings', Admin\SettingsController::class)->only(['index', 'update']);
+        Route::post('subadmin_settings', [Admin\SettingsController::class, 'update']);
 
         Route::resource('/payment_settings', Admin\PaymentSettingsController::class)->only(['index', 'update']);
 
@@ -156,15 +156,13 @@ Route::prefix('admin')->group(function () {
         Route::post('/paymentmethods/{id}/destroy', [Admin\PaymentMethodsController::class, 'destroy']);
         Route::post('/paymentmethods/{id}/{status}/updatestatus', [Admin\PaymentMethodsController::class, 'updatestatus']);
 
-        Route::resource('/local_shipping_method', Admin\Local_ShippingController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/local_shipping_method/{id}/destroy', [Admin\Local_ShippingController::class, 'destroy']);
 
         Route::resource('/page_content', Admin\Page_ContentController::class)->only(['index']);
 
-        Route::resource('/banner_master', Admin\MastheadImageController::class);
-        Route::post('/banner_master/{id}/destroy', [Admin\MastheadImageController::class, 'destroy']);
-        Route::post('/banner_master/{id}/{status}/updatestatus', [Admin\MastheadImageController::class, 'updatestatus']);
-        Route::post('/banner_master/bulkupdate', [Admin\MastheadImageController::class, 'bulkupdate']);
+        Route::resource('banner_master', Admin\MastheadImageController::class);
+        Route::post('banner_master/{id}/destroy', [Admin\MastheadImageController::class, 'destroy']);
+        Route::post('banner_master/{id}/{status}/updatestatus', [Admin\MastheadImageController::class, 'updatestatus']);
+        Route::post('banner_master/bulkupdate', [Admin\MastheadImageController::class, 'bulkupdate']);
 
         Route::resource('/home_banner', Admin\Home_BannerController::class)->only(['index']);
         Route::resource('/advertising_banner', Admin\Advertising_BannerController::class)->only(['index']);
@@ -183,22 +181,22 @@ Route::prefix('admin')->group(function () {
         Route::post('/menu/{id}/destroy', [Admin\MenuController::class, 'destroy']);
         Route::post('/menu/bulkupdate', [Admin\MenuController::class, 'bulkupdate']);
 
-        Route::resource('/announcement', Admin\AnnouncementController::class);
-        Route::post('/announcement/{id}/destroy', [Admin\AnnouncementController::class, 'destroy']);
-        Route::post('/announcement/{id}/{status}/updatestatus', [Admin\AnnouncementController::class, 'updatestatus']);
+        Route::resource('announcement', Admin\AnnouncementController::class);
+        Route::post('announcement/{id}/destroy', [Admin\AnnouncementController::class, 'destroy']);
+        Route::post('announcement/{id}/{status}/updatestatus', [Admin\AnnouncementController::class, 'updatestatus']);
 
         Route::get('/couponcode/customers', [Admin\CouponcodeController::class, 'customers']);
         Route::resource('/couponcode', Admin\CouponcodeController::class)->except(['show']);
         Route::post('/couponcode/{id}/destroy', [Admin\CouponcodeController::class, 'destroy']);
         Route::post('/couponcode/{id}/{status}/updatestatus', [Admin\CouponcodeController::class, 'updatestatus']);
 
-        Route::resource('/socialmedia', Admin\SocialmediaController::class)->only(['index', 'store']);
+        Route::resource('socialmedia', Admin\SocialmediaController::class)->only(['index', 'store']);
 
-        Route::resource('/smstemplate', Admin\SMSTemplateController::class);
-        Route::post('/smstemplate/{id}/destroy', [Admin\SMSTemplateController::class, 'destroy']);
-        Route::post('/smstemplate/{id}/{status}/updatestatus', [Admin\SMSTemplateController::class, 'updatestatus']);
+        Route::resource('smstemplate', Admin\SMSTemplateController::class);
+        Route::post('smstemplate/{id}/destroy', [Admin\SMSTemplateController::class, 'destroy']);
+        Route::post('smstemplate/{id}/{status}/updatestatus', [Admin\SMSTemplateController::class, 'updatestatus']);
 
-        Route::resource('/roleandrights', Admin\RoleRightsController::class);
-        Route::post('/roleandrights/{id}/destroy', [Admin\RoleRightsController::class, 'destroy']);
+        Route::resource('roleandrights', Admin\RoleRightsController::class);
+        Route::post('roleandrights/{id}/destroy', [Admin\RoleRightsController::class, 'destroy']);
     });
 });

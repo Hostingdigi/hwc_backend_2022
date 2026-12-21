@@ -414,7 +414,7 @@ class CommonMobileController extends Controller
     {
         $data = $offers = [];
         $offermessage = '';
-        $alloffers = Announcements::where('status', '=', '1')->orderBy('display_order', 'asc')->get();
+        $alloffers = Announcements::shown()->get(['message']);
         if ($alloffers) {
             $x = 0;
             foreach ($alloffers as $alloffer) {

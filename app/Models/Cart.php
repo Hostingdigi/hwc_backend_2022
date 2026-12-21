@@ -117,7 +117,7 @@ class Cart extends Model
 			}
 			$freeshippingcost = (float)str_replace(',', '', $subtotal) + (float)str_replace(',', '', $gst);
 			if($countrycode == 'SG') {
-				$zones = LocalShipping::where('Status', '=', '1')->orderBy('DisplayOrder', 'asc')->first();					
+				$zones = LocalShipping::forCheckout();					
 				$shippingmethods = ShippingMethods::where('Id', '=', $deliverymethod)->first();
 				
 				if ($shippingmethods && ($freeshippingcost >= $free_shipping_amount || ($shippingmethods->shipping_type == 0 && strpos($shippingmethods->EnName, 'Ninja Van Delivery') === false))) {
@@ -218,7 +218,7 @@ class Cart extends Model
 		
 		if($countrycode == 'SG') {			
 			
-			$zones = LocalShipping::where('Status', '=', '1')->orderBy('DisplayOrder', 'asc')->first();
+			$zones = LocalShipping::forCheckout();
 			
 			$shippingmethods = ShippingMethods::where('Id', '=', $deliverymethod)->first();
 			

@@ -8,8 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Facades\Route;
-use App\Services\CartServices;
+use App\Services\PageMeta;
 use App\Services\SiteLayout;
 
 class AppServiceProvider extends ServiceProvider
@@ -27,83 +26,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        View::composer('layouts.app', function($view) : void {
-            $metaData = [
-                'title' => 'Your Default Meta Title here',
-                'description' => 'Your default meta description here',
-                'keywords' => 'default, keywords, here',
-                'canonical' => 0,
-                'seo_url' => '',
-            ];
-            $selectFields = ['meta_title', 'meta_keywords', 'meta_description'];
-
-            $seo = HWCModel\PageContent::where('UniqueKey', 'home')->select($selectFields)->first();
-
-            if($seo) {
-                $metaData['title'] = $seo->meta_title;
-                $metaData['description'] = $seo->meta_description;
-                $metaData['keywords'] = $seo->meta_keywords;
-            }
-
-            $actionname = Route::currentRouteAction();
-            $routename = Route::currentRouteName();
-            $currenturl = url()->current();
-            
-            $seourl = '';
-            $urlarray = @explode('/', $currenturl);
-            if($urlarray) {
-                $seourl = end($urlarray);
-                $seourl = trim(str_replace('%20', ' ', $seourl));
-            }
-            $metaData['seo_url'] = $seourl;
-            $uniqueKeyCondition = ['UniqueKey' => $seourl];
-
-            if(request()->is('prod/*')) {		
-                
-                if(!empty($seourl)) {
-                    $seo = HWCModel\Product::where($uniqueKeyCondition)->select('MetaTitle', 'MetaKey', 'MetaDesc')->first();
-                    if($seo) {
-                        $metaData['title'] = $seo->MetaTitle;
-                        $metaData['keywords'] = $seo->MetaKey;
-                        $metaData['description'] = $seo->MetaDesc;
-                    }
-                }
-                $metaData['canonical'] = 1;
-
-            } else {
-                
-                if(request()->is('promotions')) {
-                    $seo = HWCModel\PageContent::where('UniqueKey', 'promotions')->select($selectFields)->first();
-                } elseif(request()->is('brand/*')) {
-                    if(!empty($seourl)) $seo = HWCModel\Brand::where($uniqueKeyCondition)->select($selectFields)->first();				
-                } elseif(request()->is('categories/*') || request()->is('category/*')) {
-                    if(!empty($seourl)) $seo = HWCModel\Category::where($uniqueKeyCondition)->select($selectFields)->first();
-                } elseif(str_contains((string) $actionname, '@staticpages')) { // no route (e.g. 404) => null
-                    if(!empty($seourl)) $seo = HWCModel\PageContent::where($uniqueKeyCondition)->select($selectFields)->first();
-                }
-
-                if($seo) {
-                    $metaData['title'] = $seo->meta_title;
-                    $metaData['keywords'] = $seo->meta_keywords;
-                    $metaData['description'] = $seo->meta_description;
-                }
-            }
+        View::composer('layouts.app', function ($view): void {
+            // <title>, meta description / keywords and canonical link (App\Services\PageMeta)
+            $metaData = app(PageMeta::class)->forRequest(request());
 
             // Menus, header and footer are the same for everyone: cached (App\Services\SiteLayout).
             $header = SiteLayout::header();
-            $cartCount = 0;
-            
-            if(auth()->check()) {
-                $cartServices = new CartServices();
-                $cartItems = $cartServices->cartItems();
-                $cartCount = count($cartItems['cartItems']);
-            } else {
-                if(session()->has('cartdata')) {
-                    $sessid = session()->getId(); 
-                    $cartitems = session()->get('cartdata');
-                    if(count($cartitems) && isset($cartitems[$sessid])) $cartCount = count($cartitems[$sessid]);
-                }
-            }
+            $cartCount = $this->headerCartCount();
 
             $topBar = [
                 'settings' => $header['settings'],
@@ -120,6 +49,7 @@ class AppServiceProvider extends ServiceProvider
                 'footerBar' => [
                     'socialMedia' => $header['social_media'],
                     'menus' => SiteLayout::footerMenus(),
+                    'bottomMenus' => SiteLayout::bottomMenus(),
                 ]
             ]);
         });
@@ -148,5 +78,23 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('api-v2-auth', function (Request $request) {
             return Limit::perMinute(10)->by($request->ip());
         });
+    }
+
+    /**
+     * Number of lines in the header cart badge. One count query instead of CartServices::cartItems(),
+     * which re-prices every line (dozens of queries) on every page. Like the cart page, only lines whose
+     * product is still active and in stock are counted. Guests: the session cart (a plain list).
+     */
+    private function headerCartCount(): int
+    {
+        if (auth()->check()) {
+            return HWCModel\CartDetail::where('user_id', auth()->id())
+                ->whereIn('prod_id', HWCModel\Product::query()->select('Id')->where('ProdStatus', 1)->where('Quantity', '>', 0))
+                ->count();
+        }
+
+        $lines = session('cartdata', []);
+
+        return is_array($lines) ? count($lines) : 0;
     }
 }

@@ -51,12 +51,17 @@ class CustomerLoginRequest extends FormRequest
                 fn (Builder $q) => $q->where('cust_username', $username)->orWhere('cust_email', $username)
             ),
             'password' => $this->string('password')->toString(),
-            // In-active, closed and deleted accounts cannot log in (the app logins check this too)
-            'cust_status' => Customer::ACTIVE,
         ];
 
+        // In-active, closed and deleted accounts cannot log in (the app logins check this too).
         // customer_master has no remember_token column, so "remember me" is not supported.
-        if (! Auth::attempt($credentials)) {
+        if (! Auth::attempt($credentials + ['cust_status' => Customer::ACTIVE])) {
+            // Right password, but the account is not active: say why. Only after the password
+            // matched, so the message does not tell strangers which accounts exist.
+            if ($blocked = Customer::blockedLoginMessage($username, $this->string('password')->toString())) {
+                throw ValidationException::withMessages(['message' => $blocked]);
+            }
+
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
