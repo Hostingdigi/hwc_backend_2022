@@ -71,7 +71,7 @@ class CatalogueController extends Controller
             'sort' => 'nullable|in:' . implode(',', array_keys(self::SORTS)),
         ]);
 
-        $query = Product::where('ProdStatus', 1);
+        $query = Product::where('ProdStatus', 1)->ofActiveBrand();
 
         if ($request->filled('search')) {
             $like = '%' . $request->search . '%';
@@ -98,7 +98,7 @@ class CatalogueController extends Controller
 
     public function product(int $id)
     {
-        $product = Product::where('Id', $id)->where('ProdStatus', 1)->firstOrFail();
+        $product = Product::where('Id', $id)->where('ProdStatus', 1)->ofActiveBrand()->firstOrFail();
 
         return new ProductDetailResource($product);
     }

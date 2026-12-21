@@ -39,22 +39,22 @@ class HomeController extends Controller
     {
         $favproducts = getFavProductsIds();
         $bannerads = HWCModel\Bannerads::select('Video','ban_link','EnBanimage','ban_name')->onPage('home')->get();
-		$promoitems = HWCModel\Product::select('Id','EnName','Image','Price','Quantity','UniqueKey','enquiryProduct','onlineExclusive')->where(['IsPromotion' => 1,'ProdStatus' => 1])
+		$promoitems = HWCModel\Product::select('Id','EnName','Image','Price','Quantity','UniqueKey','enquiryProduct','onlineExclusive')->where(['IsPromotion' => 1,'ProdStatus' => 1])->ofActiveBrand()
             ->visibleToPunchout()
             ->where('Quantity', '>', '0')->orderByRaw('RAND()')->take(12)->get();
 	    $homecategories = HWCModel\Category::selectRaw('TypeId, Image, LOWER(UniqueKey) as UniqueKey, EnName')
             ->where(['TypeStatus' => 1,'offerCategory' => 1,'ParentLevel' => 0])
-            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])
+            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])
             // Sub categories and their sub categories, each with its product count, loaded up front
             // (the view used to query the third level once per sub category: ~140 queries).
             ->with(['children' => function ($query) {
                     $query->select('TypeId', 'ParentLevel')
                         ->where('TypeStatus', 1)
                         ->orderBy('EnName')
-                        ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])
+                        ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])
                         ->with(['children' => fn ($sub) => $sub->select('TypeId', 'ParentLevel')
                             ->where('TypeStatus', 1)
-                            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)])]);
+                            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])]);
             }])
             ->orderBy('DisplayOrder')->skip(0)->take(8)->get();
 	    $homebrands = HWCModel\Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')->where(['BrandStatus' => '1','ParentLevel' => '0','PopularBrand' => '1'])->visibleToPunchout()->orderBy('DisplayOrder')->skip(0)->take(18)->get();

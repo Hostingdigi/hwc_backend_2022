@@ -167,8 +167,8 @@ Route::prefix('admin')->group(function () {
         Route::resource('/home_banner', Admin\Home_BannerController::class)->only(['index']);
         Route::resource('/advertising_banner', Admin\Advertising_BannerController::class)->only(['index']);
 
-        Route::resource('/brand', Admin\BrandController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/brand/{id}/destroy', [Admin\BrandController::class, 'destroy']);
+        // Old address of the brand list (side menu): same screen as /admin/brands
+        Route::redirect('/brand', '/admin/brands');
 
         Route::resource('/product', Admin\ProductController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('/product/{id}/destroy', [Admin\ProductController::class, 'destroy']);

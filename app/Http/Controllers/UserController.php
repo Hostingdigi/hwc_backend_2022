@@ -306,7 +306,7 @@ class UserController extends Controller
         $products = HWCModel\Product::query()
             ->joinSub($favourites, 'fav', 'fav.prod_id', '=', 'products.Id')
             ->select('products.*', 'fav.fav_id')
-            ->where('products.ProdStatus', 1)
+            ->where('products.ProdStatus', 1)->ofActiveBrand()
             // has_variants: one query for the whole batch instead of one per row in the view
             ->withExists(['variants as has_variants' => fn ($q) => $q->where('Status', 1)])
             ->orderByDesc('fav.fav_id')
@@ -330,7 +330,7 @@ class UserController extends Controller
      */
     public function addtofavorite(Request $request)
     {
-        $product = HWCModel\Product::where(['Id' => (int) $request->input('prodid'), 'ProdStatus' => 1])
+        $product = HWCModel\Product::where(['Id' => (int) $request->input('prodid'), 'ProdStatus' => 1])->ofActiveBrand()
             ->select('Id', 'EnName')
             ->first();
 

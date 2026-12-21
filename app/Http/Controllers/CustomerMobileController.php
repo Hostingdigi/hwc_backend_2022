@@ -310,7 +310,7 @@ class CustomerMobileController extends Controller
             $productids = getFavProductsIds();
 
             if (is_array($productids) && !empty($productids)) {
-                $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->get();
+                $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->ofActiveBrand()->get();
             }
 
             if ($products) {
@@ -394,7 +394,7 @@ class CustomerMobileController extends Controller
         if ($customerid > 0) {
             $productids = getFavProductsIds();
             if (is_array($productids) && !empty($productids)) {
-                $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->get();
+                $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->ofActiveBrand()->get();
             }
 
             if ($products) {
@@ -482,7 +482,7 @@ class CustomerMobileController extends Controller
             FavouriteProducts::where('cust_id', '=', $customerid)->where('prod_id', '=', $productid)->delete();
             $productids = getFavProductsIds();
             if (is_array($productids) && !empty($productids)) {
-                $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->get();
+                $products = Product::whereIn('Id', $productids)->where('ProdStatus', '=', '1')->ofActiveBrand()->get();
             }
 
             if ($products) {

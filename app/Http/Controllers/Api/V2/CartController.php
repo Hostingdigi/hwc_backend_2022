@@ -30,7 +30,7 @@ class CartController extends Controller
 
     public function add(CartItemRequest $request): JsonResponse
     {
-        $product = Product::where('Id', $request->product_id)->where('ProdStatus', 1)->first();
+        $product = Product::where('Id', $request->product_id)->where('ProdStatus', 1)->ofActiveBrand()->first();
         if (!$product) {
             return response()->json(['message' => 'This product is not available.'], 422);
         }

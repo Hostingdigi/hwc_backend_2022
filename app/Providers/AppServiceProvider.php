@@ -89,7 +89,7 @@ class AppServiceProvider extends ServiceProvider
     {
         if (auth()->check()) {
             return HWCModel\CartDetail::where('user_id', auth()->id())
-                ->whereIn('prod_id', HWCModel\Product::query()->select('Id')->where('ProdStatus', 1)->where('Quantity', '>', 0))
+                ->whereIn('prod_id', HWCModel\Product::query()->select('Id')->where('ProdStatus', 1)->ofActiveBrand()->where('Quantity', '>', 0))
                 ->count();
         }
 

@@ -75,11 +75,11 @@ class ProductMobileController extends Controller
 
         //$promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
         if ($searchkey != '') {
-            $promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalpromoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
+            $promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalpromoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
         } else {
-            $promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalpromoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->get();
+            $promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalpromoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->ofActiveBrand()->get();
         }
 
         $productsCount = count($totalpromoproducts);
@@ -187,7 +187,7 @@ class ProductMobileController extends Controller
 
         $whereCondition = [['ProdStatus', '=', '1'], ['isPromotion', '=', '1']];
 
-        $items = Product::select('Id as id', 'EnName as name')->where($whereCondition)->latest()->get();
+        $items = Product::select('Id as id', 'EnName as name')->where($whereCondition)->ofActiveBrand()->latest()->get();
 
         return response()->json(['response' => 'success', 'message' => 'New Items Names', 'items' => $items]);
 
@@ -222,12 +222,12 @@ class ProductMobileController extends Controller
         //$whereCondition = [['ProdStatus','=','1'],['isPromotion','=','1']];
         $whereCondition = [['ProdStatus', '=', '1']];
 
-        $productsCount = Product::where($whereCondition)->count();
-        $items = Product::where($whereCondition)->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+        $productsCount = Product::where($whereCondition)->ofActiveBrand()->count();
+        $items = Product::where($whereCondition)->ofActiveBrand()->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
 
         if (!empty($searchkey)) {
-            $items = Product::where($whereCondition)->whereRaw('LOWER(EnName) LIKE ?', ['%' . $searchkey . '%'])->orderBy($sortby, $orderby)->skip($skip)->take($take)->orderBy($sortby, $orderby)->get();
-            $productsCount = Product::where($whereCondition)->whereRaw('LOWER(EnName) LIKE ?', ['%' . $searchkey . '%'])->count();
+            $items = Product::where($whereCondition)->ofActiveBrand()->whereRaw('LOWER(EnName) LIKE ?', ['%' . $searchkey . '%'])->orderBy($sortby, $orderby)->skip($skip)->take($take)->orderBy($sortby, $orderby)->get();
+            $productsCount = Product::where($whereCondition)->ofActiveBrand()->whereRaw('LOWER(EnName) LIKE ?', ['%' . $searchkey . '%'])->count();
         }
 
         $islastpage = ($page == (ceil($productsCount / 20))) ? 1 : 0;
@@ -321,7 +321,7 @@ class ProductMobileController extends Controller
     public function promotionalitemnames()
     {
         $data = [];
-        $promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
+        $promoproducts = Product::where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy('DisplayOrder', 'asc')->get();
 
         if ($promoproducts) {
             $x = 0;
@@ -385,11 +385,11 @@ class ProductMobileController extends Controller
         //$brandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
 
         if ($searchkey != '') {
-            $brandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalbrandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
+            $brandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalbrandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
         } else {
-            $brandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalbrandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->get();
+            $brandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalbrandproducts = Product::where('Brand', '=', $brand)->where('ProdStatus', '=', '1')->ofActiveBrand()->get();
         }
 
         $productsCount = count($totalbrandproducts);
@@ -535,11 +535,11 @@ class ProductMobileController extends Controller
         //$categoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
 
         if ($searchkey != '') {
-            $categoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalctegoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
+            $categoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalctegoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
         } else {
-            $categoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalctegoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->get();
+            $categoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalctegoryproducts = Product::where('Types', '=', $category)->where('ProdStatus', '=', '1')->ofActiveBrand()->get();
         }
 
         $productsCount = count($totalctegoryproducts);
@@ -646,7 +646,7 @@ class ProductMobileController extends Controller
         $data = $itemdetails = [];
         $productprice = 0;
         $productid = $request->productid;
-        $products = Product::where('Id', '=', $productid)->where('ProdStatus', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
+        $products = Product::where('Id', '=', $productid)->where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy('DisplayOrder', 'asc')->get();
         if ($products) {
             $x = 0;
             foreach ($products as $product) {
@@ -871,11 +871,11 @@ class ProductMobileController extends Controller
             if (!empty($catids)) {
 
                 if (!empty($searchkey)) {
-                    $categoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-                    $totalctegoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->count();
+                    $categoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+                    $totalctegoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->count();
                 } else {
-                    $totalctegoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '1')->count();
-                    $categoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '=', '1')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+                    $totalctegoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '1')->ofActiveBrand()->count();
+                    $categoryproducts = Product::whereIn('Types', $catids)->where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
                 }
 
                 if ($categoryproducts) {
@@ -986,11 +986,11 @@ class ProductMobileController extends Controller
 
         if (isset($request->searchkey)) {
             $searchkey = $request->searchkey;
-            $products = Product::where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalallproducts = Product::where('ProdStatus', '=', '1')->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
+            $products = Product::where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalallproducts = Product::where('ProdStatus', '=', '1')->ofActiveBrand()->where('EnName', 'LIKE', '%' . $searchkey . '%')->get();
         } else {
-            $products = Product::where('ProdStatus', '=', '1')->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
-            $totalallproducts = Product::where('ProdStatus', '=', '1')->get();
+            $products = Product::where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy($sortby, $orderby)->skip($skip)->take($take)->get();
+            $totalallproducts = Product::where('ProdStatus', '=', '1')->ofActiveBrand()->get();
         }
 
         $productsCount = count($totalallproducts);
@@ -1107,7 +1107,7 @@ class ProductMobileController extends Controller
     public function allitemnames()
     {
         $data = [];
-        $products = Product::where('ProdStatus', '=', '1')->orderBy('DisplayOrder', 'asc')->get();
+        $products = Product::where('ProdStatus', '=', '1')->ofActiveBrand()->orderBy('DisplayOrder', 'asc')->get();
         if ($products) {
             $x = 0;
             foreach ($products as $product) {
@@ -1197,7 +1197,7 @@ class ProductMobileController extends Controller
         $allCategories = Category::where([['TypeStatus', '=', '1'], ['ParentLevel', '=', $category]])->pluck('TypeId');
         $allCategories->push((int) $category);
 
-        $items = Product::select(['id', 'EnName'])->where('ProdStatus', '=', '1')
+        $items = Product::select(['id', 'EnName'])->where('ProdStatus', '=', '1')->ofActiveBrand()
             ->whereIn('types', $allCategories);
 
         if (!empty($searchkey)) {
@@ -1235,7 +1235,7 @@ class ProductMobileController extends Controller
         $allBrands = Brand::where([['BrandStatus', '=', '1'], ['ParentLevel', '=', $brandId]])->pluck('BrandId');
         $allBrands->push((int) $brandId);
 
-        $items = Product::select(['id', 'EnName'])->where('ProdStatus', '1')->whereIn('Brand', $allBrands);
+        $items = Product::select(['id', 'EnName'])->where('ProdStatus', '1')->ofActiveBrand()->whereIn('Brand', $allBrands);
 
         if (!empty($searchkey)) {
             $items = $items->where('EnName', 'LIKE', '%' . $searchkey . '%');

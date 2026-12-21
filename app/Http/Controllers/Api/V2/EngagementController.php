@@ -23,7 +23,7 @@ class EngagementController extends Controller
     {
         $ids = FavouriteProducts::where('cust_id', $request->user()->cust_id)->pluck('prod_id');
 
-        return ProductResource::collection(Product::whereIn('Id', $ids)->where('ProdStatus', 1)->get());
+        return ProductResource::collection(Product::whereIn('Id', $ids)->where('ProdStatus', 1)->ofActiveBrand()->get());
     }
 
     public function addToWishlist(Request $request): JsonResponse
@@ -51,7 +51,7 @@ class EngagementController extends Controller
     /** One review per customer per product; a new one replaces the old. Shown after admin approval (status 1). */
     public function review(ReviewRequest $request, int $product): JsonResponse
     {
-        Product::where('Id', $product)->where('ProdStatus', 1)->firstOrFail();
+        Product::where('Id', $product)->where('ProdStatus', 1)->ofActiveBrand()->firstOrFail();
 
         ProductReviews::query()->updateOrInsert(
             ['ProdId' => $product, 'CustomerId' => $request->user()->cust_id],
@@ -63,7 +63,7 @@ class EngagementController extends Controller
 
     public function question(QuestionRequest $request, int $product): JsonResponse
     {
-        $item = Product::where('Id', $product)->where('ProdStatus', 1)->firstOrFail();
+        $item = Product::where('Id', $product)->where('ProdStatus', 1)->ofActiveBrand()->firstOrFail();
         $customer = $request->user();
 
         $this->toStore('Product question: ' . $item->EnName,

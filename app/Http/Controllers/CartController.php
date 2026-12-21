@@ -95,7 +95,7 @@ class CartController extends Controller
 		
 		$prodoption = NULL;
 		$sesid = session()->getId();
-		$product = Product::where(['Id' => $productid, 'ProdStatus' => 1])->visibleToPunchout()->first();
+		$product = Product::where(['Id' => $productid, 'ProdStatus' => 1])->ofActiveBrand()->visibleToPunchout()->first();
 
 		if(!$product) return [
 			'status' => false, 
@@ -924,7 +924,7 @@ class CartController extends Controller
 
         // Items still on sale go back into the cart (added to what is already there, no duplicate lines).
         $lines = OrderDetails::where('order_id', $order->order_id)->get();
-        $available = Product::whereIn('Id', $lines->pluck('prod_id'))->where('ProdStatus', 1)->where('Quantity', '>', 0)->pluck('Id')->all();
+        $available = Product::whereIn('Id', $lines->pluck('prod_id'))->where('ProdStatus', 1)->ofActiveBrand()->where('Quantity', '>', 0)->pluck('Id')->all();
         $items = $lines->filter(fn ($line) => in_array($line->prod_id, $available))->map(fn ($line) => [
             'productId' => $line->prod_id,
             'qty' => $line->prod_quantity,

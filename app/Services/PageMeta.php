@@ -39,14 +39,14 @@ class PageMeta
         $key = fn (string $name) => $route && is_string($route->parameter($name)) ? trim($route->parameter($name)) : '';
 
         if ($request->is('prod/*') && ($k = $key('product')) !== '') {
-            $product = Product::where('UniqueKey', $k)->first(['EnName', 'MetaTitle', 'MetaKey', 'MetaDesc']);
+            $product = Product::where('UniqueKey', $k)->where('ProdStatus', 1)->ofActiveBrand()->first(['EnName', 'MetaTitle', 'MetaKey', 'MetaDesc']);
             $page = $product ? [$product->MetaTitle, $product->MetaDesc, $product->MetaKey, $product->EnName] : null;
             $meta['canonical'] = 1;
             $meta['canonical_url'] = url('prod/' . rawurlencode($k));
         } elseif ($request->is('promotions')) {
             $page = $this->pageContent('promotions');
         } elseif ($request->is('brand/*') && ($k = $key('brand')) !== '') {
-            $brand = Brand::where('UniqueKey', $k)->first(['EnName', 'meta_title', 'meta_keywords', 'meta_description']);
+            $brand = Brand::where('UniqueKey', $k)->where('BrandStatus', Brand::ACTIVE)->first(['EnName', 'meta_title', 'meta_keywords', 'meta_description']);
             $page = $brand ? [$brand->meta_title, $brand->meta_description, $brand->meta_keywords, $brand->EnName] : null;
         } elseif ($request->is('category/*', 'categories/*') && ($k = $key('category')) !== '') {
             $category = Category::where('UniqueKey', $k)->first(['EnName', 'meta_title', 'meta_keywords', 'meta_description']);

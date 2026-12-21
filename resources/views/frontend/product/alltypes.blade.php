@@ -55,7 +55,7 @@
 											@foreach($types as $type)
 												@php
 													$productscount = 0;
-													$catproducts = \App\Models\Product::where('Types', '=', $type->TypeId)->where('ProdStatus', '=', '1')->count();
+													$catproducts = \App\Models\Product::where('Types', '=', $type->TypeId)->where('ProdStatus', '=', '1')->ofActiveBrand()->count();
 													$productscount = $productscount + $catproducts;
 													
 													$subtypes = \App\Models\Category::where('ParentLevel', '=', $type->TypeId)->where('TypeStatus', '=', '1')->get();
@@ -63,7 +63,7 @@
 												@if(count($subtypes) > 0)
 													@foreach($subtypes as $subtype)
 														@php 
-															$subcatproducts = \App\Models\Product::where('Types', '=', $subtype->TypeId)->where('ProdStatus', '=', '1')->count();
+															$subcatproducts = \App\Models\Product::where('Types', '=', $subtype->TypeId)->where('ProdStatus', '=', '1')->ofActiveBrand()->count();
 															$productscount = $productscount + $subcatproducts;
 															$subsubcats = [];
 															$subsubcats = \App\Models\Category::where('ParentLevel','=',$subtype->TypeId)->orderBy('EnName', 'ASC')->get();
@@ -71,7 +71,7 @@
 														@if(count($subsubcats) > 0)
 															@foreach($subsubcats as $subsubcat)
 																@php 
-																	$subsubcatproducts = \App\Models\Product::where('Types', '=', $subsubcat->TypeId)->where('ProdStatus', '=', '1')->count();
+																	$subsubcatproducts = \App\Models\Product::where('Types', '=', $subsubcat->TypeId)->where('ProdStatus', '=', '1')->ofActiveBrand()->count();
 																	$productscount = $productscount + $subsubcatproducts;
 																@endphp
 															@endforeach

@@ -11,6 +11,8 @@ beforeEach(function () {
     Fixtures::insert('paymentsettings', ['id' => 1, 'discount_percentage' => 0, 'promo_discount_percentage' => 0]);
 
     $this->customer = Fixtures::insert('customer_master', ['cust_email' => 'buyer@example.test', 'cust_status' => 1, 'group_admin' => 0]);
+    // A product whose brand has no brands row is hidden from the shop (Product::activeBrandSql)
+    Fixtures::insert('brands', ['BrandId' => 7, 'EnName' => 'Bosch', 'UniqueKey' => 'bosch', 'BrandStatus' => 1]);
     $this->drill = Fixtures::insert('products', ['EnName' => 'Drill', 'Code' => 'DR-1', 'Price' => 109, 'StandardPrice' => 109,
         'Types' => 50, 'Brand' => 7, 'Weight' => 2, 'Quantity' => 10, 'ProdStatus' => 1]);
     DB::table('cart_details')->insert(Fixtures::fill('cart_details', [

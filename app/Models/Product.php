@@ -30,6 +30,44 @@ class Product extends Model
 			. " OR FIND_IN_SET({$clientId}, REPLACE(IFNULL(`{$table}`.`show_for_puchout_clients`, ''), ' ', '')) > 0)";
 	}
 
+	/** Ids of the Active brands, for isSellable() on loaded products (queries use ofActiveBrand / activeBrandSql). */
+	public static function activeBrandIds(): array
+	{
+		// once(): one query per request (reset between requests and tests); keys for isset() lookups
+		return once(fn () => Brand::where('BrandStatus', Brand::ACTIVE)->pluck('BrandId')->mapWithKeys(fn ($id) => [(int) $id => true])->all());
+	}
+
+	/** Forget activeBrandIds() after a brand's status changes (Brand saved event, admin bulk updates). */
+	public static function clearBrandCache(): void
+	{
+		\Illuminate\Support\Once::flush();
+	}
+
+	/**
+	 * SQL condition: the product has no brand (0/NULL), or its brand exists and is Active. A brand
+	 * id with no brands row (a brand removed by the old hard delete) is hidden like a deleted brand.
+	 * Part of the same query (brands primary key lookup), so it adds no query and can't go stale.
+	 * $table: the products table or its alias.
+	 */
+	public static function activeBrandSql(string $table = 'products'): string
+	{
+		return "(IFNULL(`{$table}`.`Brand`, 0) = 0 OR EXISTS (SELECT 1 FROM `brands` WHERE `brands`.`BrandId` = `{$table}`.`Brand` AND `brands`.`BrandStatus` = " . Brand::ACTIVE . '))';
+	}
+
+	/** Leave out products whose brand is inactive, deleted or missing (see activeBrandSql). */
+	public function scopeOfActiveBrand(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+	{
+		return $query->whereRaw(self::activeBrandSql($query->getModel()->getTable()));
+	}
+
+	/** Shown and sold: active, and no brand or an Active brand (as activeBrandSql). */
+	public function isSellable(): bool
+	{
+		$brand = (int) $this->Brand;
+
+		return (int) $this->ProdStatus === 1 && ($brand === 0 || isset(self::activeBrandIds()[$brand]));
+	}
+
 	/** Leave out products hidden from the current punchout client (see punchoutVisibleSql). */
 	public function scopeVisibleToPunchout(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
 	{
@@ -67,7 +105,9 @@ class Product extends Model
     {
         $typeproducts = DB::table('products')->select('Types')
             ->whereRaw($searchCondition)
-            ->where('ProdStatus', 1)->groupBy('Types');
+            ->where('ProdStatus', 1)
+            ->whereRaw(self::activeBrandSql())
+            ->groupBy('Types');
 
         return DB::table('types')			
             ->joinSub($typeproducts, 'products', function ($join) {

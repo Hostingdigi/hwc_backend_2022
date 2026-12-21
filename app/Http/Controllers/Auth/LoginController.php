@@ -111,7 +111,7 @@ class LoginController extends Controller
         if (! is_array($pending) || empty($pending['product_id'])) return;
         if (time() - (int) ($pending['at'] ?? 0) > 30 * 60) return;
 
-        $product = HWCModel\Product::where(['Id' => (int) $pending['product_id'], 'ProdStatus' => 1])
+        $product = HWCModel\Product::where(['Id' => (int) $pending['product_id'], 'ProdStatus' => 1])->ofActiveBrand()
             ->select('Id', 'EnName')
             ->first();
         if (! $product) return;

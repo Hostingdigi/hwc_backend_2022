@@ -82,7 +82,7 @@
 								@endphp
 								@foreach($type->children as $subtype)
 									@php
-										$productscount += $subtype->products()->where('ProdStatus' , 1)
+										$productscount += $subtype->products()->where('ProdStatus' , 1)->ofActiveBrand()
 											->count();
 									@endphp																				
 								@endforeach

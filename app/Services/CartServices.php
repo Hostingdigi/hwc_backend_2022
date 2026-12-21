@@ -148,7 +148,7 @@ class CartServices
         foreach($cartItems as $ik => $item)
         {
             $productId = $item['productId'];
-            $product = Product::where(['ProdStatus' => 1, 'Id' => $productId])->first();
+            $product = Product::where(['ProdStatus' => 1, 'Id' => $productId])->ofActiveBrand()->first();
 
             if(!$product || empty($product->Quantity)){
                 unset($cartItems[$ik]);

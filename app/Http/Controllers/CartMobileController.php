@@ -651,6 +651,12 @@ class CartMobileController extends Controller
             // The app sends its own payable_amount. Check it against the server's quote
             // (the same calculation as get-shipping-package-price) so a tampered or
             // stale total can't create an order. See services.mobile_pricing.mode.
+            // A product switched off (or whose brand is no longer active) since it was added
+            // to the cart can't be ordered: same reply shape as the total check below.
+            if ($unavailable = $this->unsellableNames($userid, $guestCheckout, $orderinfo)) {
+                return response()->json(['response' => 'failed', 'message' => 'Some items in your cart are no longer available: ' . implode(', ', $unavailable) . '. Please remove them and try again.']);
+            }
+
             $quote = $this->serverQuoteFor($userid, $guestCheckout, $orderinfo, $shippinginfo['ship_country']);
             $serverTotal = MobileCheckoutQuote::amount($quote);
             $appTotal = (float) str_replace(',', '', (string) $orderinfo['payable_amount']);
@@ -1818,6 +1824,19 @@ class CartMobileController extends Controller
      * when they have one, otherwise the products in the request priced from the
      * database (guest checkout).
      */
+    /** Names of the order's products that can't be sold now (Product::isSellable). */
+    private function unsellableNames($customerId, $guestCheckout, array $orderinfo): array
+    {
+        $ids = collect($orderinfo['products'] ?? [])->pluck('id');
+        if (!$guestCheckout) {
+            $ids = $ids->merge(DB::table('cart_details')->where('user_id', $customerId)->pluck('prod_id'));
+        }
+
+        return Product::whereIn('Id', $ids->map(fn ($id) => (int) $id)->unique()->all())->get(['Id', 'EnName', 'ProdStatus', 'Brand'])
+            ->reject(fn (Product $product) => $product->isSellable())
+            ->pluck('EnName')->all();
+    }
+
     private function serverQuoteFor($customerId, $guestCheckout, array $orderinfo, $shipCountry): array
     {
         $items = $guestCheckout ? collect() : DB::table('cart_details')->where('user_id', $customerId)->get();

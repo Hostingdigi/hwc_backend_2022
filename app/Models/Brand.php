@@ -7,9 +7,42 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * A brand (table brands). Products point at it by id (products.Brand), so a brand is never
+ * removed: delete sets BrandStatus 2, and only for a brand without products.
+ *
+ * Pricing (Price): dis_type 1 = the brand's customer group prices (brand_prices) apply;
+ * exclude_global_dis 1 = no global / promo discount, and signed-in customers get no group price.
+ */
 class Brand extends Model
 {
     use HasFactory;
+
+    protected $primaryKey = 'BrandId';
+
+    public const INACTIVE = 0;
+    public const ACTIVE = 1;
+    public const DELETED = 2;
+
+    public const STATUSES = [self::ACTIVE => 'Active', self::INACTIVE => 'In-Active'];
+
+    public const IMAGE_FOLDER = 'uploads/brands';
+
+    protected static function booted(): void
+    {
+        // Product::activeBrandIds() is cached for the request
+        static::saved(fn () => Product::clearBrandCache());
+    }
+
+    public function scopeNotDeleted(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('BrandStatus'), '!=', self::DELETED);
+    }
+
+    public static function imageUrl(?string $file): ?string
+    {
+        return $file ? asset(self::IMAGE_FOLDER . '/' . rawurlencode($file)) : null;
+    }
 
     /** Hidden brand ids per punchout client id, so the lookup runs once per request. */
     private static array $hiddenForPunchout = [];

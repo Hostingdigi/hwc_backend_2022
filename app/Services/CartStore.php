@@ -38,7 +38,8 @@ class CartStore
                     'quantity' => (int) $row->prod_quantity,
                     'unit_price' => round((float) $unit, 2),
                     'line_total' => round((float) $unit * (int) $row->prod_quantity, 2),
-                    'in_stock' => (int) ($option ? $option->Quantity : $product->Quantity) > 0,
+                    // isSellable: product Active and its brand not inactive (OrderPlacement refuses such lines)
+                    'in_stock' => $product->isSellable() && (int) ($option ? $option->Quantity : $product->Quantity) > 0,
                 ];
             })
             ->filter()
