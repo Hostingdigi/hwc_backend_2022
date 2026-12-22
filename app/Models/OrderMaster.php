@@ -20,6 +20,54 @@ class OrderMaster extends Model
 		'ship_mobile', 'ship_fax', 'ship_landline', 'ship_ads1', 'ship_ads2', 'ship_country', 'ship_city', 'ship_state', 'ship_zip', 'date_entered'
 	];
 
+	public const TYPE_ORDER = 1;
+	public const TYPE_QUOTATION = 2;
+
+	/** order_status => label (2 and 3 are both "Shipped": 3 is what the bulk action and self collection set). */
+	public const STATUSES = [
+		0 => 'Payment Pending',
+		1 => 'Paid, Shipping Pending',
+		2 => 'Shipped',
+		3 => 'Shipped',
+		4 => 'Delivered',
+		5 => 'On The Way To You',
+		6 => 'Partially Delivered',
+		7 => 'Partially Refunded',
+		8 => 'Fully Refunded',
+		9 => 'Ready For Collection',
+	];
+
+	/** quotation_status => label (quotations: order_type 2). */
+	public const QUOTATION_STATUSES = [0 => 'New', 1 => 'Converted (Invoice)', 2 => 'Expired'];
+
+	public function statusLabel(): string
+	{
+		if ((int) $this->order_type === self::TYPE_QUOTATION && (int) $this->order_status === 0) {
+			return self::QUOTATION_STATUSES[(int) $this->quotation_status] ?? '';
+		}
+
+		return self::STATUSES[(int) $this->order_status] ?? '';
+	}
+
+	/**
+	 * Delivered (status 1) and refunded (status 2) quantities of each order line, from
+	 * order_delivery_details: [detail_id => ['delivered' => n, 'refunded' => n]].
+	 */
+	public static function deliveryProgress(int $orderId): array
+	{
+		$progress = [];
+		foreach (OrderDeliveryDetails::where('order_id', $orderId)->get(['detail_id', 'quantity', 'status']) as $row) {
+			$progress[$row->detail_id] ??= ['delivered' => 0, 'refunded' => 0];
+			if ((int) $row->status === 1) {
+				$progress[$row->detail_id]['delivered'] += (int) $row->quantity;
+			} elseif ((int) $row->status === 2) {
+				$progress[$row->detail_id]['refunded'] += (int) $row->quantity;
+			}
+		}
+
+		return $progress;
+	}
+
 	// The table's key is order_id, but $primaryKey is left as "id" on purpose:
 	// OrderServices::createOrder() reads $order->id after create(). Relationships
 	// therefore name their keys explicitly.

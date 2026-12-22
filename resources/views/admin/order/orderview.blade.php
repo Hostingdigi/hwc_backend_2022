@@ -7,9 +7,6 @@
 @include('admin.includes.mainmenu')
     <!-- BEGIN: Header-->
 
-	@php
-		$roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
-	@endphp
 <div class="app-content content" style="background-color:#fff;">
         <div class="content-overlay"></div>
         <div class="header-navbar-shadow"></div>
@@ -17,7 +14,8 @@
             <div class="content-header row">
                 <div class="content-header-left col-md-12 col-12 mb-2">
                     <div style="width:100%;" class="mb-5">
-                    <button onclick="printDiv('printMe')" style="margin-right:67px !important;" class="btn btn-primary float-right m-1">Print</button>
+                    <a href="{{ $backUrl }}" style="margin-right:67px !important;" class="btn btn-outline-primary float-right m-1">Back</a>
+                    <button onclick="printDiv('printMe')" class="btn btn-primary float-right m-1">Print</button>
                 </div>
                     <div class="row breadcrumbs-top">
                         <div class="col-8">
@@ -31,6 +29,7 @@
                 </div>                
             </div>
             <div class="content-body">
+            <div style="width:90%; margin:0 auto;">@include('admin.order.partials.warnings')</div>
             <section style="width:90%; margin:0 auto;" id="printMe">
             
                 <div class="table-responsive" style="width:100%; margin:0 auto; border:1px solid #ccc; padding:0 20px;color:#000">
@@ -39,19 +38,8 @@
 						<tr><th style="text-align:center;" colspan="2"><img src="{{ url('/img/logo.png') }}"></th></tr>
 						<tr><td colspan="2">&nbsp;</td></tr>
 						<tr><td align="center" colspan="2">
-						@php
-							$orderid = $orders->order_id;
-							if(strlen($orderid) == 3) {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).'0'.$orderid;
-							} elseif(strlen($orderid) == 2) {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).'00'.$orderid;
-							} elseif(strlen($orderid) == 1) {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).'000'.$orderid;
-							} else {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).$orderid;
-							}
-						@endphp
-						@if($orders->order_type == 2 && $orders->order_status == 0) Quotation @else Invoice @endif #: {{ $orderid }} </td></tr>
+						
+						@if($orders->order_type == 2 && $orders->order_status == 0) Quotation @else Invoice @endif #: {{ $orderNumber }} </td></tr>
 						<tr><td colspan="2">&nbsp;</td></tr>
 						<tr>
 							<td width="65%">
@@ -62,16 +50,10 @@
 								</table>
 							</td>
 							<td width="35%" style="vertical-align:top;">
-								@php
-									$shippinginfo = '';
-									$shipping = \App\Models\ShippingMethods::where('Id', '=', $orders->ship_method)->select('EnName')->first();
-									if($shipping) {
-										$shippinginfo = $shipping->EnName;
-									}
-								@endphp								
+								@php $shippinginfo = $shippingName; @endphp								
 								<table>
 									<tr><td>Date: {{ date('d/m/Y', strtotime($orders->date_entered)) }}</td></tr>
-									<tr><td>Status: @if($orders->order_status == 0) Payment Pending @elseif($orders->order_status == 1) Paid, Shipping Pending @elseif($orders->order_status == 2) Shipped @elseif($orders->order_status == 3) Shipped @elseif($orders->order_status == 4) Delivered @elseif($orders->order_status == 5) On The Way To You @elseif($orders->order_status == 6) Partially Delivered @elseif($orders->order_status == 7) Partially Refunded @elseif($orders->order_status == 8) Fully Refunded @elseif($orders->order_status == 9) Ready For Collection @endif</td></tr>
+									<tr><td>Status: {{ $orders->statusLabel() }}</td></tr>
 									<tr><td>Delivery Method: {{ $shippinginfo }}</td></tr>
 									@if(isset($orderdeliveryinfo->ship_tracking_number) && $orderdeliveryinfo->ship_tracking_number !='')
 									<tr><td>Tracking NO.: {{ $orderdeliveryinfo->ship_tracking_number }}</td></tr>
@@ -158,9 +140,7 @@
 									<tr><th width="40%">Item</th><th width="12%" style="text-align:center;">Quantity</th><th width="18%" style="text-align:right">Price</th><th width="20%" style="text-align:right">Status</th><th width="20%" style="text-align:right">Total</th></tr>
 									@if($orderdetails)
 										@foreach($orderdetails as $orderdetail)	
-											@php
-												$product = \App\Models\Product::where('Id', '=', $orderdetail->prod_id)->first();
-											@endphp
+											
 											<tr>
 												<td>{{ $orderdetail->prod_name }}<br>
 												@if($orderdetail->prod_option != '')
@@ -171,23 +151,8 @@
 												<td style="text-align:center;">{{ $orderdetail->prod_quantity }}</td>
 												<td style="text-align:right">S${{ $orderdetail->prod_unit_price }}</td>
 												<td style="text-align:right">
-												@php
-													$delivered = $refunded = 0;
-													$deliverydetails = \App\Models\OrderDeliveryDetails::where('order_id', '=', $orders->order_id)->where('prod_id', '=', $orderdetail->prod_id)->where('detail_id', '=', $orderdetail->detail_id)->get();
-												@endphp
-												@if($deliverydetails)
-													@foreach($deliverydetails as $deliverydetail)											
-														@if($deliverydetail->status == 1)
-															@php 
-																$delivered = $delivered + $deliverydetail->quantity;
-															@endphp	
-														@elseif($deliverydetail->status == 2)
-															@php
-																$refunded = $refunded + $deliverydetail->quantity;
-															@endphp
-														@endif	
-													@endforeach
-												@endif	
+												@php $delivered = $progress[$orderdetail->detail_id]['delivered'] ?? 0; @endphp
+												@php $refunded = $progress[$orderdetail->detail_id]['refunded'] ?? 0; @endphp
 												@if($delivered > 0)
 												Delivered: {{ $delivered }}<br>
 												@endif
@@ -202,7 +167,7 @@
 									<tr><td colspan="4">&nbsp;</td></tr>
 									<tr>
 										<td colspan="2"></td><td colspan="2">Sub Total</td>
-										<td style="text-align:right">S${{ number_format(($orders->payable_amount + $orders->discount_amount) - ($orders->shipping_cost + $orders->packaging_fee + $orders->tax_collected + $orders->fuelcharges + $orders->handlingfee), 2) }}</td>										
+										<td style="text-align:right">S${{ number_format($subTotal, 2) }}</td>										
 									</tr>
 									<tr>
 										<td colspan="2"></td><td colspan="2">{{($orders->tax_label !='')?$orders->tax_label:'Tax'}}</td>
@@ -230,10 +195,7 @@
 										<td style="text-align:right">S${{ number_format($orders->packaging_fee, 2) }}</td>
 									</tr>
 									@if($orders->discount_id > 0)
-                						@php
-                							$coupondata = [];
-                							$coupondata = \App\Models\Couponcode::where('id', '=', $orders->discount_id)->first();
-                						@endphp
+                						@php $coupondata = $coupon; @endphp
                 						
                 						@if($coupondata)
                 						    <tr>
@@ -244,7 +206,7 @@
                 					@endif
 									<tr>
 										<td colspan="2"></td><td colspan="2"><b>Grand Total</b></td>
-										<td style="text-align:right"><!--<b>S${{ number_format($roundObj->roundDecimal($orders->payable_amount),2)}}</b>-->
+										<td style="text-align:right">
 									<b>S${{ number_format($orders->payable_amount,2)}}</b></td>
 									</tr>
 								</table>

@@ -38,6 +38,7 @@
                                 </div>
                                 <div class="card-content">
                                     <div class="card-body">
+                                        @include('admin.order.partials.flash')
                                         <form class="form form-horizontal" name="addproducttag" id="addproducttag" method = "post" action="{{ url('/admin/orders/updateselfcollect') }}" enctype="multipart/form-data"> 
                                         <input type="hidden" name="orderid" value="{{ $order->order_id}}">			
 										
@@ -50,19 +51,7 @@
                                                                 <span>Invoice No <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-																@php
-																	$orderid = $order->order_id;
-																	if(strlen($orderid) == 3) {
-																		$orderid = date('Ymd', strtotime($order->created_at)).'0'.$orderid;
-																	} elseif(strlen($orderid) == 2) {
-																		$orderid = date('Ymd', strtotime($order->created_at)).'00'.$orderid;
-																	} elseif(strlen($orderid) == 1) {
-																		$orderid = date('Ymd', strtotime($order->created_at)).'000'.$orderid;
-																	} else {
-																		$orderid = date('Ymd', strtotime($order->created_at)).$orderid;
-																	}
-																@endphp
-                                                                <input type="text" id="invoiceno" class="form-control" name="invoiceno" value = "{{ $orderid }}" disabled>
+                                                                <input type="text" id="invoiceno" class="form-control" name="invoiceno" value="{{ $orderNumber }}" disabled>
                                                             </div>
                                                         </div>
                                                     </div>   
@@ -73,9 +62,9 @@
                                                             </div>
                                                             <div class="col-md-8">
                                                                 <select name="order_status" id="order_status" class="form-control">
-                                                                <option value="1" @if($order->order_status == 1) selected @endif>Shippment Pending</option>
-                                                                <option value="9" @if($order->order_status == 9) selected @endif>Ready For Collection</option>
-                                                                <option value="3" @if($order->order_status == 3) selected @endif>Collected / Shipped</option>
+                                                                <option value="1" @selected((string) old('order_status', $order->order_status) === '1')>Shippment Pending</option>
+                                                                <option value="9" @selected((string) old('order_status', $order->order_status) === '9')>Ready For Collection</option>
+                                                                <option value="3" @selected((string) old('order_status', $order->order_status) === '3')>Collected / Shipped</option>
                                                                 </select>    
                                                              </div>
                                                         </div>
@@ -112,7 +101,7 @@
                                                                 <span>Remarks <span class="badge badge-dot badge-danger"> </span></span>
                                                             </div>
                                                             <div class="col-md-8">
-                                                                <textarea id="remarks" class="form-control" name="remarks" value = "{{ $order->remarks }}" required></textarea>
+                                                                <textarea id="remarks" class="form-control" name="remarks" maxlength="2000" required>{{ old('remarks') }}</textarea>
                                                             </div>
                                                         </div>
                                                     </div>  

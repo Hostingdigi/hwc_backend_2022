@@ -14,7 +14,8 @@
             <div class="content-header row">
                 <div class="content-header-left col-md-12 col-12 mb-2">
                     <div style="width:100%;" class="mb-5">
-                    <button onclick="printDiv('printMe')" style="margin-right:67px !important;" class="btn btn-primary float-right m-1">Print</button>
+                    <a href="{{ $backUrl }}" style="margin-right:67px !important;" class="btn btn-outline-primary float-right m-1">Back</a>
+                    <button onclick="printDiv('printMe')" class="btn btn-primary float-right m-1">Print</button>
                 </div>
                     <div class="row breadcrumbs-top">
                         <div class="col-8">
@@ -28,6 +29,7 @@
                 </div>                
             </div>
             <div class="content-body">
+            <div style="width:90%; margin:0 auto;">@include('admin.order.partials.warnings')</div>
             <section style="width:90%; margin:0 auto;" id="printMe">
             
                 <div class="table-responsive" style="width:100%; margin:0 auto; border:1px solid #ccc; padding:0 20px;color:#000">
@@ -36,21 +38,8 @@
 						<tr><th style="text-align:center;" colspan="2"><img src="{{ url('/img/logo.png') }}"></th></tr>
 						<tr><td colspan="2">&nbsp;</td></tr>
 						<tr><td align="center" colspan="2">
-						@php
-							$orderid = $orders->order_id;
-							if(strlen($orderid) == 3) {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).'0'.$orderid;
-							} elseif(strlen($orderid) == 2) {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).'00'.$orderid;
-							} elseif(strlen($orderid) == 1) {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).'000'.$orderid;
-							} else {
-								$orderid = date('Ymd', strtotime($orders->date_entered)).$orderid;
-							}
-							$orderid = trim($orderid.$orders->order_alt_text);
-
-						@endphp
-						@if($orders->order_type == 2 && $orders->order_status == 0) Quotation @else Invoice @endif #: {{ $orderid }} </td></tr>
+						
+						@if($orders->order_type == 2 && $orders->order_status == 0) Quotation @else Invoice @endif #: {{ $orderNumber }} </td></tr>
 						<tr><td colspan="2">&nbsp;</td></tr>
 						<tr>
 							<td width="65%">
@@ -61,16 +50,10 @@
 								</table>
 							</td>
 							<td width="35%" style="vertical-align:top;">
-								@php
-									$shippinginfo = '';
-									$shipping = \App\Models\ShippingMethods::where('Id', '=', $orders->ship_method)->select('EnName')->first();
-									if($shipping) {
-										$shippinginfo = $shipping->EnName;
-									}
-								@endphp								
+								@php $shippinginfo = $shippingName; @endphp								
 								<table>
 									<tr><td>Date: {{ date('d/m/Y', strtotime($orders->date_entered)) }}</td></tr>
-									<tr><td>Status: @if($orders->order_status == 0) Payment Pending @elseif($orders->order_status == 1) Paid, Shipping Pending @elseif($orders->order_status == 2) Shipped @elseif($orders->order_status == 3) Shipped @elseif($orders->order_status == 4) Delivered @elseif($orders->order_status == 5) On The Way To You @elseif($orders->order_status == 6) Partially Delivered @elseif($orders->order_status == 7) Partially Refunded @elseif($orders->order_status == 8) Fully Refunded @elseif($orders->order_status == 9) Ready For Collection @endif</td></tr>
+									<tr><td>Status: {{ $orders->statusLabel() }}</td></tr>
 									<tr><td>Delivery Method: {{ $shippinginfo }}</td></tr>
 									@if(isset($orderdeliveryinfo->ship_tracking_number) && $orderdeliveryinfo->ship_tracking_number !='')
 									<tr><td>Tracking NO.: {{ $orderdeliveryinfo->ship_tracking_number }}</td></tr>
@@ -150,6 +133,7 @@
 							@endif
 						</td></tr>
 						@endif
+						@if($canEdit)
 						<tr class="print-hide"><td colspan="2">&nbsp;</td></tr>
 						<tr class="print-hide"><td colspan="2"><a href="javascript:(0);" class="btn btn-primary" id="addNewItem">Add New Item</a></td></tr>
 						<tr style="display:none;" class="newItemBlocks print-hide"><td colspan="2">&nbsp;</td></tr>
@@ -176,6 +160,7 @@
 								<a href="javascript:(0);" class="btn btn-outline-warning" id="clearNewItems">Cancel</a>
 							</td>
 						</tr>
+						@endif
 						<tr><td colspan="2">&nbsp;</td></tr>
 						<tr>
 							<td colspan="2">
@@ -187,14 +172,13 @@
 										<th width="10%" style="text-align:right">Price</th>
 										<th width="20%" style="text-align:right">Status</th>
 										<th width="10%" style="text-align:right">Total</th>
-										<th width="15%" align="center" class="print-hide">Actions</th>
+										@if($canEdit)<th width="15%" align="center" class="print-hide">Actions</th>@endif
 									</tr>
 									@if($orderdetails)
 										@foreach($orderdetails as $orderdetail)	
 											@php
-												$product = \App\Models\Product::where('Id', '=', $orderdetail->prod_id)->first();
 												$totalAmt = number_format(($orderdetail->prod_quantity * $orderdetail->prod_unit_price), 2);
-												$productOptions = \App\Models\ProductOptions::where([['Prod', '=', $orderdetail->prod_id],['Status','=',1]])->get();
+												$productOptions = $lineOptions[$orderdetail->prod_id] ?? collect();
 											@endphp
 											<tr id="item_row_{{ $orderdetail->detail_id }}">
 												<td>{{ $orderdetail->prod_name }}<br>
@@ -218,23 +202,8 @@
 												    <input id="unit_price_{{ $orderdetail->detail_id }}" type="number" min="1" class="form-control ed_sh_{{ $orderdetail->detail_id }} w-100 float-right validNum sv_{{ $orderdetail->detail_id }}" value="{{ $orderdetail->prod_unit_price }}" style="display:none;" />
 												</td>
 												<td style="text-align:right">
-												@php
-													$delivered = $refunded = 0;
-													$deliverydetails = \App\Models\OrderDeliveryDetails::where('order_id', '=', $orders->order_id)->where('prod_id', '=', $orderdetail->prod_id)->where('detail_id', '=', $orderdetail->detail_id)->get();
-												@endphp
-												@if($deliverydetails)
-													@foreach($deliverydetails as $deliverydetail)											
-														@if($deliverydetail->status == 1)
-															@php 
-																$delivered = $delivered + $deliverydetail->quantity;
-															@endphp	
-														@elseif($deliverydetail->status == 2)
-															@php
-																$refunded = $refunded + $deliverydetail->quantity;
-															@endphp
-														@endif	
-													@endforeach
-												@endif	
+												@php $delivered = $progress[$orderdetail->detail_id]['delivered'] ?? 0; @endphp
+												@php $refunded = $progress[$orderdetail->detail_id]['refunded'] ?? 0; @endphp
 												@if($delivered > 0)
 												Delivered: {{ $delivered }}<br>
 												@endif
@@ -245,12 +214,14 @@
 												<td style="text-align:right">
 												    S${{ $totalAmt }}
 												</td>
+												@if($canEdit)
 												<td style="font-size:1.7rem !important;" class="print-hide">
 												    <a href="javascript:void(0);" title="Edit" data-row-type="item" class="text-info editRows ed_row_{{ $orderdetail->detail_id }}" data-row-id="{{ $orderdetail->detail_id }}"><i class="fa fa-pencil fa-fw"></i></a>
 												    <a href="javascript:void(0);" class="text-success ed_sh_{{ $orderdetail->detail_id }} saveRow" data-row-id="{{ $orderdetail->detail_id }}" title="Update" style="display:none"><i class="fa fa-check fa-fw"></i></a>
 												    <a href="" class="text-grey ed_sh_{{ $orderdetail->detail_id }}" data-row-id="{{ $orderdetail->detail_id }}" title="Cancel edit" style="display:none"><i class="fa fa-close fa-fw"></i></a>
 												    <a href="javascript:void(0);" data-row-id="{{ $orderdetail->detail_id }}" class="text-danger deleteRow" title="Delete"><i class="fa fa-trash fa-fw"></i></a>
 												</td>
+												@endif
 											</tr>											
 										@endforeach
 									@endif
@@ -262,37 +233,36 @@
 									</tr>
 									<tr><td colspan="4">&nbsp;</td></tr>
 									<tr>
-									    @php
-									        $subTotal = number_format(($orders->payable_amount + $orders->discount_amount) - ($orders->shipping_cost + $orders->packaging_fee + $orders->tax_collected + $orders->fuelcharges + $orders->handlingfee), 2);
-									    @endphp
+									    
 										<td colspan="2"></td><td colspan="2">Sub Total</td>
 										<td style="text-align:right">
-										    <span class="ed_trow_{{ $orderdetail->order_id }}">S${{ ($orders->sub_total!=0 ? $orders->sub_total : $subTotal) }}</span>
-										<input id="sub_total_{{ $orderdetail->order_id }}" data-allow-zero="0" type="number" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right tv_{{ $orderdetail->order_id }} validNum" 
-										    value="{{ ($orders->sub_total!=0 ? $orders->sub_total : $subTotal) }}" min="1" style="display:none;" />
+										    <span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($subTotal, 2) }}</span>
+										@if($subTotalEditable)
+										<input id="sub_total_{{ $orders->order_id }}" data-allow-zero="0" type="number" step="0.01" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right tv_{{ $orders->order_id }} validNum" value="{{ $subTotal }}" min="0.01" style="display:none;" />
+										@endif
 										</td>
 										</td>
 									</tr>
 									<tr>
 										<td colspan="2"></td><td colspan="2">{{($orders->tax_label !='')?$orders->tax_label:'Tax'}}</td>
 										<td style="text-align:right">
-										<span class="ed_trow_{{ $orderdetail->order_id }}">S${{ number_format($orders->tax_collected, 2) }}</span>
-										<input id="tax_total_{{ $orderdetail->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum" value="{{ $orders->tax_collected }}" style="display:none;" />
+										<span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($orders->tax_collected, 2) }}</span>
+										<input id="tax_total_{{ $orders->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum" value="{{ $orders->tax_collected }}" style="display:none;" />
 										</td>
 									</tr>
 									<tr>
 										<td colspan="2"></td><td colspan="2">Shipping</td>
 										<td style="text-align:right">
-										<span class="ed_trow_{{ $orderdetail->order_id }}">S${{ number_format($orders->shipping_cost, 2) }}</span>
-										<input id="shipping_total_{{ $orderdetail->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum" value="{{ $orders->shipping_cost }}" style="display:none;" />
+										<span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($orders->shipping_cost, 2) }}</span>
+										<input id="shipping_total_{{ $orders->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum" value="{{ $orders->shipping_cost }}" style="display:none;" />
 										</td>
 									</tr>
 									@if($orders->fuelcharges >0 )
 									<tr>
 										<td colspan="2"></td><td colspan="2">{{(int)$orders->fuelcharge_percentage}}% Fuel Charges</td>
 										<td style="text-align:right">
-										<span class="ed_trow_{{ $orderdetail->order_id }}">S${{ number_format($orders->fuelcharges, 2) }}</span>
-										<input id="fuelcharges_total_{{ $orderdetail->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum" value="{{ $orders->fuelcharges }}" style="display:none;" />
+										<span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($orders->fuelcharges, 2) }}</span>
+										<input id="fuelcharges_total_{{ $orders->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum" value="{{ $orders->fuelcharges }}" style="display:none;" />
 										</td>
 									</tr>
 									@endif
@@ -300,8 +270,8 @@
 									<tr>
 										<td colspan="2"></td><td colspan="2">Handling Fee</td>
 										<td style="text-align:right">
-										<span class="ed_trow_{{ $orderdetail->order_id }}">S${{ number_format($orders->handlingfee, 2) }}</span>
-										<input id="handlingfee_total_{{ $orderdetail->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum" value="{{ $orders->handlingfee }}" style="display:none;" />
+										<span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($orders->handlingfee, 2) }}</span>
+										<input id="handlingfee_total_{{ $orders->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum" value="{{ $orders->handlingfee }}" style="display:none;" />
 										</td>
 										</td>
 									</tr>
@@ -310,22 +280,19 @@
 									<tr>
 										<td colspan="2"></td><td colspan="2">Packaging Fee</td>
 										<td style="text-align:right">
-										<span class="ed_trow_{{ $orderdetail->order_id }}">S${{ number_format($orders->packaging_fee, 2) }}</span>
-										<input id="packaging_fee_total_{{ $orderdetail->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum" value="{{ $orders->packaging_fee }}" style="display:none;" />
+										<span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($orders->packaging_fee, 2) }}</span>
+										<input id="packaging_fee_total_{{ $orders->order_id }}" data-allow-zero="1" type="number" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum" value="{{ $orders->packaging_fee }}" style="display:none;" />
 										</td>
 									</tr>
 									@if($orders->discount_id > 0)
-                						@php
-                							$coupondata = [];
-                							$coupondata = \App\Models\Couponcode::where('id', '=', $orders->discount_id)->first();
-                						@endphp
+                						@php $coupondata = $coupon; @endphp
                 						
                 						@if($coupondata)
                 						    <tr>
                 							 <td colspan="2"></td><td colspan="2">Coupon discount({{ ($coupondata->discount_type == 1 ? $coupondata->discount.'%' : 'S$'.$coupondata->discount) }})</td>
         									 <td style="text-align:right">
-        									 <span class="ed_trow_{{ $orderdetail->order_id }}">S${{ number_format($orders->discount_amount, 2) }}</span>
-        									 <input id="discount_amount_total_{{ $orderdetail->order_id }}" type="number" data-allow-zero="1" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum" value="{{ $orders->discount_amount }}" style="display:none;" />
+        									 <span class="ed_trow_{{ $orders->order_id }}">S${{ number_format($orders->discount_amount, 2) }}</span>
+        									 <input id="discount_amount_total_{{ $orders->order_id }}" type="number" data-allow-zero="1" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum" value="{{ $orders->discount_amount }}" style="display:none;" />
 										</td>
         									 </td>
         									</tr>
@@ -334,14 +301,16 @@
 									<tr>
 										<td colspan="2"></td><td colspan="2"><b>Grand Total</b></td>
 										<td style="text-align:right">
-										<span class="ed_trow_{{ $orderdetail->order_id }} text-bold">S${{ number_format($orders->payable_amount, 2) }}</span>
-										<input id="payable_amount_total_{{ $orderdetail->order_id }}" type="number" min="0" class="form-control sh_trow_{{ $orderdetail->order_id }} w-100 float-right validNum tv_{{ $orderdetail->order_id }}" value="{{ $orders->payable_amount }}" style="display:none;" />
+										<span class="ed_trow_{{ $orders->order_id }} text-bold">S${{ number_format($orders->payable_amount, 2) }}</span>
+										<input id="payable_amount_total_{{ $orders->order_id }}" type="number" min="0" class="form-control sh_trow_{{ $orders->order_id }} w-100 float-right validNum tv_{{ $orders->order_id }}" value="{{ $orders->payable_amount }}" style="display:none;" />
 										</td>
+										@if($canEdit)
 										<td align="center" style="font-size:1.7rem !important;" class="print-hide">
-										    <a href="javascript:void(0);" title="Edit amount" class="text-info editRows ed_trow_{{ $orderdetail->order_id }}" data-row-type="total" data-row-id="{{ $orderdetail->order_id }}"><i class="fa fa-pencil fa-fw"></i></a>
-										    <a href="javascript:void(0);" title="Update" class="text-info saveTRow sh_trow_{{ $orderdetail->order_id }}" data-row-id="{{ $orderdetail->order_id }}" style="display:none"><i class="fa fa-check fa-fw"></i></a>
-										    <a href="" title="Cancel edit" class="text-grey sh_trow_{{ $orderdetail->order_id }}" data-row-id="{{ $orderdetail->order_id }}" title="Cancel edit" style="display:none"><i class="fa fa-close fa-fw"></i></a>
+										    <a href="javascript:void(0);" title="Edit amount" class="text-info editRows ed_trow_{{ $orders->order_id }}" data-row-type="total" data-row-id="{{ $orders->order_id }}"><i class="fa fa-pencil fa-fw"></i></a>
+										    <a href="javascript:void(0);" title="Update" class="text-info saveTRow sh_trow_{{ $orders->order_id }}" data-row-id="{{ $orders->order_id }}" style="display:none"><i class="fa fa-check fa-fw"></i></a>
+										    <a href="" title="Cancel edit" class="text-grey sh_trow_{{ $orders->order_id }}" data-row-id="{{ $orders->order_id }}" title="Cancel edit" style="display:none"><i class="fa fa-close fa-fw"></i></a>
 										</td>
+										@endif
 									</tr>
 								</table>
 							</td>
@@ -567,8 +536,8 @@
     	                _token : '{{ csrf_token() }}'
     	            },
     				success: function(result){
-    				    alert('Successfully order has been updated.');
-    				    window.location.reload();
+    				    alert(result.message);
+    				    if(result.status) window.location.reload();
     				}
 	            });
 	        }else{

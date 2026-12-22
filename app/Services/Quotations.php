@@ -36,6 +36,12 @@ class Quotations
         return Carbon::parse($order->created_at)->addDays((int) PaymentSettings::value('quotation_expiry_day'));
     }
 
+    /** Quotations created before this moment have expired (the same rule as isExpired, for queries). */
+    public static function expiredBefore(): Carbon
+    {
+        return Carbon::now()->subDays((int) PaymentSettings::value('quotation_expiry_day'))->max(Carbon::parse(self::PAYABLE_FROM));
+    }
+
     public static function isExpired(OrderMaster $order): bool
     {
         return self::expiresAt($order)->isPast() || (string) $order->created_at < self::PAYABLE_FROM;

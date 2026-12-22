@@ -38,6 +38,7 @@
                                 </div>
                                 <div class="card-content">
                                     <div class="card-body">
+                                        @include('admin.order.partials.flash')
                                         <form class="form form-horizontal" name="multipledelivery_frm" id="multipledelivery_frm" method = "post" action="{{ url('/admin/orders/updatemultipledelivery') }}" enctype="multipart/form-data">    
 											<input type="hidden" name="orderid" value="{{ $order->order_id}}">			
 											{{ csrf_field() }}
@@ -53,58 +54,34 @@
 																<th width="100">Status</th>
 																<th>Ready to Ship / Refund</th>
 															</tr>
-															@if($orderdetails)
-																@foreach($orderdetails as $orderdetail)
+															@foreach($orderdetails as $orderdetail)
 																@php
-																	$remainingqty = 0;
-																	$delrefundqty = 0;
-																	$refunded =0;
-																	$delivered =0;
-
-																	$orddeldetails = \App\Models\OrderDeliveryDetails::where('order_id', '=', $orderdetail->order_id)->where('detail_id', '=', $orderdetail->detail_id)->where('prod_id', '=', $orderdetail->prod_id)->select('quantity','status')->get();
-																	if($orddeldetails) {
-																		foreach($orddeldetails as $orddeldetail) {
-																			
-																			$delrefundqty += $orddeldetail->quantity;
-																			if($orddeldetail->status ==2)
-																				$refunded +=$orddeldetail->quantity;
-
-																			if($orddeldetail->status ==1)
-																				$delivered +=$orddeldetail->quantity;
-																		}
-																	}
-																	
-																	$remainingqty = $orderdetail->prod_quantity - $delrefundqty;
+																	$delivered = $progress[$orderdetail->detail_id]['delivered'] ?? 0;
+																	$refunded = $progress[$orderdetail->detail_id]['refunded'] ?? 0;
+																	$remainingqty = max(0, (int) $orderdetail->prod_quantity - $delivered - $refunded);
 																@endphp
 																<tr @if($remainingqty == 0) style="background:#CCC;" @endif>
 																	<td><input type="checkbox" value="{{ $orderdetail->detail_id }}" name="prodids[]" @if($remainingqty == 0) disabled @endif></td>
-																	<td>{{ $orderdetail->prod_name }}</td>
+																	<td>{{ $orderdetail->prod_name }}@if($orderdetail->prod_option != '')<br><small>Option: {{ $orderdetail->prod_option }}</small>@endif</td>
 																	<td>${{ $orderdetail->prod_unit_price }}</td>
 																	<td>{{ $orderdetail->prod_quantity }}</td>
 																	<td>
-																	@php 
-																	
-																	if($refunded >0)
-																		echo "Refunded: ".$refunded;
-																	if($delivered >0)
-																		echo "Delivered: ".$delivered;
-																	@endphp
+																		@if($delivered > 0) Delivered: {{ $delivered }}<br> @endif
+																		@if($refunded > 0) Refunded: {{ $refunded }} @endif
 																	</td>
 																	<td>
 																	@if($remainingqty > 0)
-																	<select class="form-control"  name="detail_id_{{$orderdetail->detail_id}}" style="width:100px;">
-																	@for($i=1;$i<=$orderdetail->prod_quantity;$i++)
-																		<option value="{{$i}}">{{$i}}</option>
-																	@endfor
-																	</select>	
-																		
+																		<select class="form-control" name="detail_id_{{ $orderdetail->detail_id }}" style="width:100px;">
+																		@for($i = 1; $i <= $remainingqty; $i++)
+																			<option value="{{ $i }}" @selected($i == $remainingqty)>{{ $i }}</option>
+																		@endfor
+																		</select>
 																	@else
-																		{{ $remainingqty }}
-																	@endif	
+																		0
+																	@endif
 																	</td>
 																</tr>
 																@endforeach
-															@endif	
 														</table>
                                                     </div>
                                                     <div class="col-md-3">
@@ -138,27 +115,9 @@
 															<tr>
 																<td>{{ date('d M Y', strtotime($info->created_at)) }}</td>
 																<td>
-																@php
-																	
-																$productname = '';
-																	$productids = [];
-																	$deldetails = \App\Models\OrderDeliveryDetails::where('order_id', '=', $info->order_id)->where('delivery_info_id', '=', $info->delivery_id)->get();
-																	
-																	if($deldetails) {
-																		foreach($deldetails as $deldetail) {
-																			
-																			$orddetails = \App\Models\OrderDetails::where('detail_id', '=', $deldetail->detail_id)->select('prod_name')->get();
-																			
-
-																			foreach($orddetails as $orddetail) {
-																				if(true) {
-																					echo $orddetail->prod_name.': '.$deldetail->quantity." Qty <br>";
-																					$productids[] = $deldetail->prod_id;
-																				}
-																			}
-																		}
-																	}
-																@endphp
+																@foreach($deliveryItems[$info->delivery_id] ?? [] as $item)
+																	{{ $lineNames[$item->detail_id] ?? 'Removed item' }}: {{ $item->quantity }} Qty <br>
+																@endforeach
 																</td>
 																<td>@if($info->status == 1) Delivered @else Refunded @endif</td>
 																<td>

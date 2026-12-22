@@ -39,7 +39,7 @@ class AuthorizeAdminModule
         'orders' => 21,
         'vieworders' => 21,
         'exportorders' => 21,
-        'archiveorder' => 21,
+        'archiveorder' => 23, // an order on the Archives page
         'remove-order-items' => 21,
         'fetch_otions_and_price' => 21,
         'fetch_otions_price' => 21,

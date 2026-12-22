@@ -51,45 +51,23 @@
 																<th>Total Qty</th>
 																<th width="100">Status</th>
 															</tr>
-															@if($orderdetails)
-																@foreach($orderdetails as $orderdetail)	
-																<tr>																	
-																	<td>{{ $orderdetail->prod_name }}</td>
+															@foreach($orderdetails as $orderdetail)
+																<tr>
+																	<td>{{ $orderdetail->prod_name }}@if($orderdetail->prod_option != '')<br><small>Option: {{ $orderdetail->prod_option }}</small>@endif</td>
 																	<td>${{ $orderdetail->prod_unit_price }}</td>
-																	<td>
-																	@php
-																		$delrefundqty = $deliveryinfoid = 0;
-																		
-																		$orddeldetails = \App\Models\OrderDeliveryDetails::where('order_id', '=', $orderdetail->order_id)->where('prod_id', '=', $orderdetail->prod_id)->select('quantity', 'delivery_info_id' )->first();
-																		if($orddeldetails) {
-																			$delrefundqty = $orddeldetails->quantity;
-																			$deliveryinfoid = $orddeldetails->delivery_info_id;
-																		}
-																	@endphp
-																	{{ $orderdetail->prod_quantity }}</td>
+																	<td>{{ $orderdetail->prod_quantity }}</td>
 																	<td>Shipped</td>
 																</tr>
-																
 																@endforeach
-															@endif
-																
-															@php
-																$shippingby = '';
-																$deliveryinfo = \App\Models\OrderDeliveryInfo::where('delivery_id', '=', $deliveryinfoid)->select('shipping_by')->first();
-																if($deliveryinfo) {
-																	$shippingby = $deliveryinfo->shipping_by;
-																}
-															@endphp
-															
-															@if($shippingby == 'Ninja Van')
+																@if($delivery && $delivery->shipping_by == 'Ninja Van')
 																<tr>
-																	<td colspan="4" align="right"><a href="{{ url('/admin/orders/'.$deliveryinfoid.'/trackorder') }}" class="btn btn-primary mr-1 mb-1" target="_blank">Track Order</a></td>
+																	<td colspan="4" align="right">Tracking No: <b>{{ $delivery->ship_tracking_number }}</b> &nbsp; <a href="{{ url('/admin/orders/'.$delivery->delivery_id.'/trackorder') }}" class="btn btn-primary mr-1 mb-1" target="_blank">Track Order</a></td>
 																</tr>
-															@else
+																@elseif($delivery)
 																<tr>
-																	<td colspan="4" align="right">Shipping By: <b>{{ $shippingby }}</b></td>
+																	<td colspan="4" align="right">Shipping By: <b>{{ $delivery->shipping_by }}</b> &nbsp; Tracking No: <b>{{ $delivery->ship_tracking_number }}</b></td>
 																</tr>
-															@endif
+																@endif
 														</table>
                                                     </div>                                                    
                                                 </div>

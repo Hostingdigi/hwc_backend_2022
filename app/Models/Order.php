@@ -34,11 +34,10 @@ class Order extends Model
 		$response = curl_exec($ch);
 		curl_close($ch);
 		
-		var_dump($response);
 
 		$ninja_obj = json_decode($response, true);		
 				
-		$authkey = $ninja_obj['access_token'];
+		$authkey = (string) ($ninja_obj['access_token'] ?? ''); // '' when Ninja Van refuses: no tracking number is asked for
 		
 		Session::put('ninja_authkey', $authkey);
 		
@@ -130,12 +129,11 @@ class Order extends Model
 			));
 			
 			$response = curl_exec($ch);
-			print_r($response);
 			curl_close($ch);
 			if($response) {
 				$result = json_decode($response);
 				
-				$tracking_number = $result->tracking_number;				
+				$tracking_number = $result->tracking_number ?? $tracking_number;				
 			}
 		}
 		return $tracking_number;
