@@ -48,7 +48,7 @@ Route::prefix('admin')->group(function () {
 
         Route::resource('products', Admin\ProductController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
         Route::post('products/{id}/destroy', [Admin\ProductController::class, 'destroy']);
-        Route::get('products/{id}/{status}/updatestatus', [Admin\ProductController::class, 'updatestatus']);
+        Route::post('products/{id}/{status}/updatestatus', [Admin\ProductController::class, 'updatestatus']);
         Route::post('products/bulkupdate', [Admin\ProductController::class, 'bulkupdate']);
 
         Route::get('products/{id}/quantity', [Admin\ProductController::class, 'quantity']);
@@ -56,11 +56,13 @@ Route::prefix('admin')->group(function () {
         Route::get('products/{id}/gallery', [Admin\ProductController::class, 'gallery']);
         Route::post('products/addgallery', [Admin\ProductController::class, 'addgallery']);
         Route::post('products/{id}/{status}/updategallerystatus', [Admin\ProductController::class, 'updategallerystatus']);
+        Route::post('products/{id}/destroygallery', [Admin\ProductController::class, 'destroygallery']);
         Route::get('products/{id}/productoptions', [Admin\ProductController::class, 'productoptions']);
         Route::post('products/addoptions', [Admin\ProductController::class, 'addoptions']);
         Route::get('products/options/{id}/{prodid}/editoptions', [Admin\ProductController::class, 'editproductoptions']);
         Route::post('products/updateoptions', [Admin\ProductController::class, 'updateoptions']);
         Route::post('products/options/{id}/{status}/updateoptionstatus', [Admin\ProductController::class, 'updateoptionstatus']);
+        Route::post('products/options/{id}/destroyoption', [Admin\ProductController::class, 'destroyoption']);
         Route::post('products/options/bulkoptionupdate', [Admin\ProductController::class, 'bulkoptionupdate']);
 
         Route::get('products/{id}/groupprice', [Admin\ProductController::class, 'groupprice']);
@@ -170,8 +172,8 @@ Route::prefix('admin')->group(function () {
         // Old address of the brand list (side menu): same screen as /admin/brands
         Route::redirect('/brand', '/admin/brands');
 
-        Route::resource('/product', Admin\ProductController::class)->only(['index', 'create', 'store', 'edit', 'update', 'destroy']);
-        Route::post('/product/{id}/destroy', [Admin\ProductController::class, 'destroy']);
+        // Old address of the product list (side menu): same screen as /admin/products
+        Route::redirect('/product', '/admin/products');
 
         Route::resource('/producttag', Admin\ProductTagController::class);
         Route::post('/producttag/{id}/destroy', [Admin\ProductTagController::class, 'destroy']);

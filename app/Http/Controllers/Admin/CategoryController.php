@@ -73,7 +73,7 @@ class CategoryController extends Controller
         );
 
         $pageIds = $categories->getCollection()->map(fn ($row) => $row['category']->TypeId)->all();
-        $productCounts = Product::whereIn('Types', $pageIds ?: [0])
+        $productCounts = Product::notDeleted()->whereIn('Types', $pageIds ?: [0])
             ->selectRaw('Types, COUNT(*) AS total, SUM(ProdStatus = 1) AS active')
             ->groupBy('Types')->get()->keyBy('Types');
         $childCounts = collect($tree)->countBy(fn ($row) => (int) $row['category']->ParentLevel);
@@ -290,7 +290,7 @@ class CategoryController extends Controller
             return "\"{$category->EnName}\" has {$children} sub-category(ies): move or delete them first.";
         }
 
-        $products = Product::where('Types', $category->TypeId)->count();
+        $products = Product::notDeleted()->where('Types', $category->TypeId)->count();
         if ($products) {
             return "\"{$category->EnName}\" has {$products} product(s): move them to another category first.";
         }

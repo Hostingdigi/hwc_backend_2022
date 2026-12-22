@@ -300,10 +300,10 @@
 								</li>
 								@endif
 								@if(in_array('22', $accessrights))
-								<li data-menu="">
+								<!-- <li data-menu="">
 								<a class="dropdown-item" href="#" data-toggle="dropdown" data-i18n="Customer">
 								<i class="feather icon-message-square"></i>Request for Quote</a>
-								</li>
+								</li> -->
 								@endif
 								@if(in_array('23', $accessrights))
 								<li data-menu="">

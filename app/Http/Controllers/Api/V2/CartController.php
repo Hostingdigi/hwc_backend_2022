@@ -41,6 +41,9 @@ class CartController extends Controller
             if (!$option) {
                 return response()->json(['message' => 'This option is not available.', 'errors' => ['option_id' => ['This option is not available.']]], 422);
             }
+        } elseif (Product::idsWithActiveOptions([$product->Id])) {
+            // A product with active options is bought with one of them.
+            return response()->json(['message' => 'Please choose an option.', 'errors' => ['option_id' => ['Please choose an option.']]], 422);
         }
 
         $this->cart->add($request->user()->cust_id, $product, $option, (int) $request->quantity);

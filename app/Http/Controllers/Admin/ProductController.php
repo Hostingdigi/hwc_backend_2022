@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Admin;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\CustomerGroup;
@@ -10,14 +11,41 @@ use App\Models\Product;
 use App\Models\ProductGallery;
 use App\Models\ProductOptions;
 use App\Models\ProductPrices;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
+/**
+ * Admin > Products (module 20): the product list, add / edit, stock, pictures, options and customer
+ * group prices. AuthorizeAdminModule checks access to the module; each action's right (Add, Edit,
+ * Delete, Status, Bulk Action, Quantity Update, Group Price, Product Options, Images, Export CSV)
+ * is checked here.
+ *
+ * Delete sets status 2 (products.ProdStatus, product_options / prod_gallery / product_prices.Status)
+ * and is logged; orders and carts keep pointing at the row. The list filters are remembered in the
+ * session, so the list comes back as it was after an edit.
+ *
+ * The "Product Manager" role (BARCODE_ONLY_ROLE) may only change barcodes: on the product and on
+ * its options.
+ */
 class ProductController extends Controller
 {
-    /** Product list filters: request field => session key it is remembered under. */
-    private const SEARCH_FILTERS = [
+    private const MODULE = 20;
+
+    private const LIST_URL = '/admin/products';
+
+    private const PER_PAGE = 100;
+
+    /** role_rights.id of "Product Manager": edits barcodes only. */
+    private const BARCODE_ONLY_ROLE = 5;
+
+    /** List filter => session key it is remembered under. */
+    private const FILTERS = [
         'status' => 'searchStatus',
         'Types' => 'searchTypes',
         'Brand' => 'searchBrand',
@@ -32,597 +60,924 @@ class ProductController extends Controller
         'sortcolumn' => 'searchSortColumn',
     ];
 
-    /** sortcolumn value => [column, direction]; anything else sorts by newest first. */
-    private const SORT_OPTIONS = [
-        1 => ['Brand', 'asc'],
-        2 => ['Types', 'asc'],
-        3 => ['EnName', 'asc'],
-        4 => ['EnName', 'desc'],
+    /** sortcolumn => [column, direction]; anything else: newest first. */
+    private const SORTS = [
+        '1' => ['Brand', 'asc'],
+        '2' => ['Types', 'asc'],
+        '3' => ['EnName', 'asc'],
+        '4' => ['EnName', 'desc'],
     ];
 
-    private const UPLOAD_DIR = 'uploads/product';
+    /** bulk action => [right, fields set on every selected product] */
+    private const BULK_SET = [
+        'status_active' => ['Status', ['ProdStatus' => Product::ACTIVE]],
+        'status_inactive' => ['Status', ['ProdStatus' => Product::INACTIVE]],
+        'assign_promo' => ['Bulk Action', ['IsPromotion' => 1]],
+        'remove_promo' => ['Bulk Action', ['IsPromotion' => 0]],
+        'assign_new' => ['Bulk Action', ['IsNewarrival' => 1]],
+        'remove_new' => ['Bulk Action', ['IsNewarrival' => 0]],
+    ];
+
+    /** bulk action => [row field prefix (+ id), column, label]: each selected row's own value */
+    private const BULK_FIELDS = [
+        'update_price' => ['Price', 'Price', 'Price'],
+        'update_weight' => ['Weight', 'Weight', 'Weight'],
+        'update_qty' => ['Qty', 'Quantity', 'Quantity'],
+        'update_boxsize' => ['ShippingBox', 'ShippingBox', 'Box size'],
+        'update_custqty' => ['cust_qty', 'cust_qty_per_day', 'Customer qty / day'],
+        'update_disporder' => ['dorder', 'DisplayOrder', 'Display order'],
+    ];
+
+    /** Same for the option list of a product. */
+    private const OPTION_BULK_FIELDS = [
+        'update_price' => ['Price', 'Price', 'Price'],
+        'update_qty' => ['Quantity', 'Quantity', 'Quantity'],
+        'update_boxsize' => ['ShippingBox', 'ShippingBox', 'Box size'],
+        'update_custqty' => ['custqty', 'cust_qty_per_day', 'Customer qty / day'],
+    ];
+
+    private const FILES = ['Image', 'LargeImage', 'MobileImage', 'MobileLargeImage', 'Tds', 'Sds'];
+
+    private const FLAGS = ['gebiz_item', 'IsFeatured', 'IsPromotion', 'IsNewarrival', 'IsOverseasShippingTrue', 'enquiryProduct', 'onlineExclusive', 'selfCollection', 'localShipping'];
+
+    // ---------------------------------------------------------------- list
 
     public function index(Request $request)
     {
-        $filters = $this->rememberSearchFilters($request);
-        [$sortby, $sortorder] = $this->productSort($filters['sortcolumn']);
+        $filters = $this->rememberFilters($request);
+        $tree = Category::tree();
+        $brands = Brand::notDeleted()->orderBy('EnName')->get(['BrandId', 'EnName', 'BrandStatus']);
 
-        $products = Product::whereRaw($this->productFilterSql($filters))->orderBy($sortby, $sortorder)->paginate(100);
-        $categories = Category::where('ParentLevel', '=', 0)->orderBy('EnName', 'asc')->get();
-        $brands = Brand::where('ParentLevel', '=', 0)->orderBy('EnName', 'asc')->get();
-        $moduleaccess = Session::get('accessrights', []);
-        $adminrole = $this->adminRole(0);
+        $products = $this->filteredProducts($filters, $tree)
+            ->paginate(self::PER_PAGE, ['Id', 'EnName', 'ProdCode', 'barcode', 'Types', 'Brand', 'IsPromotion', 'IsNewarrival', 'Price', 'Quantity', 'Weight', 'ShippingBox', 'cust_qty_per_day', 'DisplayOrder', 'ProdStatus'])
+            ->withQueryString();
 
-        return view('admin.product.index', array_merge($filters, compact('products', 'categories', 'brands', 'moduleaccess', 'adminrole')));
+        // Page URLs used by more than one product: /prod/{key} opens only one of them
+        $duplicateKeys = Product::notDeleted()->selectRaw('LOWER(UniqueKey) as k')->groupBy('k')->havingRaw('COUNT(*) > 1')->pluck('k')->all();
+
+        return view('admin.product.index', [
+            'products' => $products,
+            'filters' => $filters,
+            'tree' => $tree,
+            'brands' => $brands,
+            'brandNames' => $brands->pluck('EnName', 'BrandId'),
+            'duplicateKeys' => $duplicateKeys,
+            'rights' => $this->rights(),
+        ]);
     }
 
     public function exportproducts(Request $request)
     {
-        $filters = [];
-        foreach (array_keys(self::SEARCH_FILTERS) as $field) {
-            $filters[$field] = $request->{$field} ?? '';
-        }
-        [$sortby, $sortorder] = $this->productSort($filters['sortcolumn']);
+        $this->authorizeAction('Export CSV');
 
-        $products = Product::whereRaw($this->productFilterSql($filters))->orderBy($sortby, $sortorder)->get();
-
-        // One query per lookup table instead of three queries per product.
-        $categoryNames = Category::pluck('EnName', 'TypeId');
+        $filters = array_map(fn ($field) => trim((string) $request->query($field, '')), array_combine(array_keys(self::FILTERS), array_keys(self::FILTERS)));
+        $tree = Category::tree();
+        $query = $this->filteredProducts($filters, $tree);
         $brandNames = Brand::pluck('EnName', 'BrandId');
-        $optionTitles = collect();
-        foreach ($products->pluck('Id')->chunk(1000) as $ids) {
-            $optionTitles = $optionTitles->union(
-                ProductOptions::whereIn('Prod', $ids->all())->orderBy('Id')->get(['Prod', 'Title'])->groupBy('Prod')
-            );
-        }
 
-        $filename = 'products_' . date('YmdHis') . '.csv';
-
-        return response()->streamDownload(function () use ($products, $categoryNames, $brandNames, $optionTitles) {
+        return response()->streamDownload(function () use ($query, $tree, $brandNames) {
             $fp = fopen('php://output', 'w');
-            $uploadUrl = url('/') . '/' . self::UPLOAD_DIR . '/';
-            $fileUrl = fn ($file) => $file != '' ? $uploadUrl . $file : '';
+            $fileUrl = fn ($file) => $file != '' ? url(Product::IMAGE_FOLDER . '/' . $file) : '';
 
-            fputcsv($fp, ['Product #', 'Name', 'Code', 'Category', 'Brand', 'Size', 'Color', 'Standard Price ($)', 'Price ($)', 'Vendor', 'Supplier', 'Quantity', 'Customer Qty Per Day', 'Shipping Box', 'Weight', 'Dimension', 'MOQ', 'Gebiz Item', 'IsFeatured', 'IsPromotion', 'Image', 'TDS', 'SDS', 'Options']);
+            fputcsv($fp, ['Product #', 'Name', 'Code', 'Category', 'Brand', 'Size', 'Color', 'Standard Price ($)', 'Price ($)', 'Vendor', 'Supplier', 'Quantity', 'Customer Qty Per Day', 'Shipping Box', 'Weight', 'Dimension', 'MOQ', 'Gebiz Item', 'IsFeatured', 'IsPromotion', 'Image', 'TDS', 'SDS', 'Options', 'Status']);
 
-            foreach ($products as $product) {
-                fputcsv($fp, [
-                    $product->Id,
-                    $product->EnName,
-                    $product->Code,
-                    $categoryNames[$product->Types] ?? '',
-                    $brandNames[$product->Brand] ?? '',
-                    $product->Size,
-                    $product->Color,
-                    $product->StandardPrice,
-                    $product->Price,
-                    $product->Vendor,
-                    $product->Supplier,
-                    $product->Quantity,
-                    $product->cust_qty_per_day,
-                    $product->ShippingBox,
-                    $product->Weight,
-                    $product->Dimension,
-                    $product->MOQ,
-                    $product->gebiz_item,
-                    $product->IsFeatured == 1 ? 'Yes' : 'No',
-                    $product->IsPromotion == 1 ? 'Yes' : 'No',
-                    $fileUrl($product->Image),
-                    $fileUrl($product->Tds),
-                    $fileUrl($product->Sds),
-                    isset($optionTitles[$product->Id]) ? $optionTitles[$product->Id]->pluck('Title')->implode(',') : '',
-                ]);
-            }
+            // 1000 products at a time, with their options in one query per chunk
+            $query->chunk(1000, function ($products) use ($fp, $tree, $brandNames, $fileUrl) {
+                $options = ProductOptions::whereIn('Prod', $products->pluck('Id'))->orderBy('Id')->get(['Prod', 'Title'])->groupBy('Prod');
+
+                foreach ($products as $product) {
+                    fputcsv($fp, [
+                        $product->Id,
+                        $product->EnName,
+                        $product->ProdCode,
+                        $tree[$product->Types]['path'] ?? '',
+                        $brandNames[$product->Brand] ?? '',
+                        $product->Size,
+                        $product->Color,
+                        $product->StandardPrice,
+                        $product->Price,
+                        $product->Vendor,
+                        $product->Supplier,
+                        $product->Quantity,
+                        $product->cust_qty_per_day,
+                        $product->ShippingBox,
+                        $product->Weight,
+                        $product->Dimension,
+                        $product->MOQ,
+                        $product->gebiz_item,
+                        $product->IsFeatured == 1 ? 'Yes' : 'No',
+                        $product->IsPromotion == 1 ? 'Yes' : 'No',
+                        $fileUrl($product->Image),
+                        $fileUrl($product->Tds),
+                        $fileUrl($product->Sds),
+                        isset($options[$product->Id]) ? $options[$product->Id]->pluck('Title')->implode(',') : '',
+                        Product::STATUSES[(int) $product->ProdStatus] ?? '',
+                    ]);
+                }
+            });
 
             fclose($fp);
-        }, $filename, ['Content-Type' => 'application/csv']);
+        }, 'products_' . date('YmdHis') . '.csv', ['Content-Type' => 'text/csv']);
     }
+
+    public function clearproductsearch()
+    {
+        Session::forget(array_values(self::FILTERS));
+
+        return redirect(self::LIST_URL);
+    }
+
+    // ---------------------------------------------------------------- add / edit
 
     public function create()
     {
-        $brands = Brand::all();
-        $categories = Category::where('ParentLevel', '=', 0)->get();
-        $displayorder = (int) Product::max('Id') + 1;
+        $this->authorizeAction('Add');
 
-        return view('admin.product.create', compact('brands', 'categories', 'displayorder'));
+        $product = (new Product())->forceFill([
+            'ProdStatus' => Product::ACTIVE, 'Brand' => 0, 'Quantity' => 0, 'cust_qty_per_day' => 0, 'ShippingBox' => '0',
+            'selfCollection' => 1, 'localShipping' => 1, 'IsOverseasShippingTrue' => 0,
+        ]);
+
+        return $this->formView($product);
     }
 
     public function store(Request $request)
     {
+        $this->authorizeAction('Add');
+        abort_if($this->barcodeOnly(), 403, 'You do not have access to this action.');
+
         $product = new Product();
-        $product->EnName = $request->EnName;
-        if ($request->UniqueKey != '') {
-            $product->UniqueKey = $request->UniqueKey;
-        } else {
-            $uniqkey = str_replace([' ', '/', '&', '@', '#'], '-', $request->EnName);
-            $product->UniqueKey = str_replace(['"', '---', '--', "'", ':', ';', ',', '%'], '', $uniqkey);
-        }
-        $product->ProdCode = $request->ProdCode;
-        $product->barcode = $request->barcode;
-        $product->Types = $request->Types;
-        $product->Brand = $request->Brand;
-        $product->Price = $request->Price;
-        $product->StandardPrice = $request->StandardPrice;
-        $product->Vendor = $request->Vendor;
-        $product->Supplier = $request->Supplier;
-        $product->gebiz_item = $request->gebiz_item ?? 0;
-        $product->Color = $request->Color;
-        $product->Size = $request->Size;
-        $product->Specs = $request->Specs;
-        $product->Dimension = $request->Dimension;
-        $product->MOQ = $request->MOQ;
-        $product->unspsc = $request->unspsc;
-        $product->Quantity = $request->Quantity;
-        $product->cust_qty_per_day = $request->cust_qty_per_day;
-        $product->ShippingBox = $request->ShippingBox;
-        $product->Weight = $request->Weight;
-        $product->Video = $request->Video;
-        $product->IsFeatured = $request->IsFeatured;
-        $product->IsPromotion = $request->IsPromotion;
-        $product->IsNewarrival = (int) ($request->IsNewarrival ?? $request->isNewarrival ?? 0);
-        $product->IsOverseasShippingTrue = $request->IsOverseasShippingTrue;
-        $product->EnInfo = $request->EnInfo;
-        $product->EnShortDesc = $request->EnShortDesc;
-        $product->MetaTitle = $request->MetaTitle;
-        $product->MetaKey = $request->MetaKey;
-        $product->MetaDesc = $request->MetaDesc;
-        $product->ProdStatus = $request->ProdStatus;
-        $product->ProdTags = $request->ProdTags;
+        $product->forceFill($this->validated($request, $product))->save();
 
-        foreach (['Image', 'LargeImage', 'MobileImage', 'MobileLargeImage', 'Tds', 'Sds'] as $field) {
-            $product->{$field} = $this->uploadProductFile($request, $field);
-        }
+        Log::info('Product created', ['id' => $product->Id, 'name' => $product->EnName, 'by_admin_id' => Auth::guard('admin')->id()]);
 
-        foreach ($this->productExtraFields($request) as $column => $value) {
-            $product->{$column} = $value;
-        }
-
-        $product->DisplayOrder = $request->DisplayOrder;
-        $product->save();
-
-        return redirect('/admin/products')->with('message', 'Product added successfully');
+        return $this->backToList('Product Successfully Added!');
     }
 
     public function edit($id)
     {
-        $brands = Brand::all();
-        $categories = Category::where('ParentLevel', '=', 0)->get();
-        $product = Product::find($id);
-        $adminrole = $this->adminRole();
+        $this->authorizeAction('Edit');
 
-        return view('admin.product.edit', compact('product', 'brands', 'categories', 'adminrole'));
+        return $this->formView($this->find($id));
     }
 
-    public function update(Request $request)
+    public function update(Request $request, $id = null)
     {
-        $id = $request->id;
+        $this->authorizeAction('Edit');
 
-        if ($this->adminRole() == 5) {
-            Product::where('Id', '=', $id)->update(['barcode' => $request->barcode]);
-            return $this->redirectToProducts('Product Successfully Updated!');
+        $product = $this->find($id ?? $request->input('id'));
+
+        if ($this->barcodeOnly()) {
+            $data = $request->validate(['barcode' => ['nullable', 'string', 'max:2000']]);
+            $data = ['barcode' => trim((string) ($data['barcode'] ?? ''))];
+        } else {
+            $data = $this->validated($request, $product);
         }
 
-        $productdata = [
-            'EnName' => $request->EnName,
-            'UniqueKey' => $request->UniqueKey,
-            'ProdCode' => $request->ProdCode,
-            'barcode' => $request->barcode,
-            'Types' => $request->Types,
-            'Brand' => $request->Brand,
-            'Price' => $request->Price,
-            'StandardPrice' => $request->StandardPrice,
-            'Vendor' => $request->Vendor,
-            'Supplier' => $request->Supplier,
-            'gebiz_item' => $request->gebiz_item ?? 0,
-            'Color' => $request->Color,
-            'Size' => $request->Size,
-            'Specs' => $request->Specs,
-            'Dimension' => $request->Dimension,
-            'MOQ' => $request->MOQ,
-            'unspsc' => $request->unspsc,
-            'Quantity' => $request->Quantity,
-            'cust_qty_per_day' => $request->cust_qty_per_day,
-            'ShippingBox' => $request->ShippingBox,
-            'Weight' => $request->Weight,
-            'Video' => $request->Video,
-            'IsFeatured' => $request->IsFeatured,
-            'IsPromotion' => $request->IsPromotion,
-            'IsOverseasShippingTrue' => $request->IsOverseasShippingTrue,
-            'EnInfo' => $request->EnInfo,
-            'MetaTitle' => $request->MetaTitle,
-            'MetaKey' => $request->MetaKey,
-            'MetaDesc' => $request->MetaDesc,
-            'ProdStatus' => $request->ProdStatus,
-            'EnShortDesc' => $request->EnShortDesc,
-            'ProdTags' => $request->ProdTags,
-        ];
+        $changed = array_keys(array_diff_assoc(array_map('strval', $data), array_map('strval', $product->only(array_keys($data)))));
+        $product->forceFill($data)->save();
 
-        // A new upload replaces the file; otherwise keep the one the form posted back.
-        foreach (['Image', 'LargeImage', 'MobileImage', 'MobileLargeImage', 'Tds', 'Sds'] as $field) {
-            $productdata[$field] = $this->uploadProductFile($request, $field, $request->{'Exist' . $field});
-        }
+        Log::info('Product updated', ['id' => $product->Id, 'name' => $product->EnName, 'changed' => $changed, 'by_admin_id' => Auth::guard('admin')->id()]);
 
-        if ($request->has('IsNewarrival')) {
-            $productdata['IsNewarrival'] = (int) $request->IsNewarrival;
-        }
-
-        Product::where('Id', '=', $id)->update(array_merge($productdata, $this->productExtraFields($request)));
-
-        return $this->redirectToProducts('Product Successfully Updated!');
+        return $this->backToList('Product Successfully Updated!');
     }
 
     public function destroy($id)
     {
-        Product::where('Id', '=', $id)->delete();
+        $this->authorizeAction('Delete');
 
-        return $this->redirectToProducts('Product Successfully Deleted!');
+        $product = $this->find($id);
+        $product->forceFill(['ProdStatus' => Product::DELETED])->save();
+
+        Log::info('Product deleted', ['id' => $product->Id, 'name' => $product->EnName, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return $this->backToList('Product Successfully Deleted!');
     }
 
-    public function updatestatus($id, $status)
+    /** Flips the stored status ($status from the old links is ignored). */
+    public function updatestatus($id, $status = null)
     {
-        Product::where('Id', '=', $id)->update(['ProdStatus' => $status == 1 ? 0 : 1]);
+        $this->authorizeAction('Status');
 
-        return $this->redirectToProducts('Product Status Successfully Updated!');
+        $product = $this->find($id);
+        $product->forceFill(['ProdStatus' => (int) $product->ProdStatus === Product::ACTIVE ? Product::INACTIVE : Product::ACTIVE])->save();
+
+        return $this->backToList('Product Status Successfully Updated!');
     }
+
+    public function bulkupdate(Request $request)
+    {
+        $action = (string) $request->input('bulk_action', '');
+        $ids = Product::notDeleted()->whereIn('Id', array_map('intval', (array) $request->input('productids', [])))->pluck('Id')->all();
+
+        if (!$ids) {
+            return $this->backToList('Select the products first.', 'error');
+        }
+
+        if ($action === 'delete') {
+            $this->authorizeAction('Delete');
+            Product::whereIn('Id', $ids)->update(['ProdStatus' => Product::DELETED]);
+            Log::info('Products deleted', ['ids' => $ids, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+            return $this->backToList(count($ids) . ' product(s) deleted.');
+        }
+
+        if (isset(self::BULK_SET[$action])) {
+            [$right, $fields] = self::BULK_SET[$action];
+            $this->authorizeAction($right);
+            Product::whereIn('Id', $ids)->update($fields);
+            Log::info('Products bulk update', ['action' => $action, 'ids' => $ids, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+            return $this->backToList(count($ids) . ' product(s) updated.');
+        }
+
+        if (isset(self::BULK_FIELDS[$action])) {
+            $this->authorizeAction('Bulk Action');
+            $error = $this->bulkRowValues(Product::class, $request, $ids, self::BULK_FIELDS[$action]);
+            if ($error) {
+                return $this->backToList($error, 'error');
+            }
+            Log::info('Products bulk update', ['action' => $action, 'ids' => $ids, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+            return $this->backToList(count($ids) . ' product(s) updated.');
+        }
+
+        return $this->backToList('Choose a bulk action.', 'error');
+    }
+
+    // ---------------------------------------------------------------- stock
 
     public function quantity($id)
     {
-        $product = Product::find($id);
+        $this->authorizeAction('Quantity Update');
 
-        return view('admin.product.quantity', compact('product'));
+        return view('admin.product.quantity', ['product' => $this->find($id)]);
     }
 
     public function updatequantity(Request $request)
     {
-        Product::where('Id', '=', $request->id)->update(['Quantity' => $request->Quantity + $request->remaining_qty]);
+        $this->authorizeAction('Quantity Update');
 
-        return $this->redirectToProducts('Product Status Successfully Updated!');
+        $product = $this->find($request->input('id'));
+        $data = $request->validate(
+            ['Quantity' => ['required', 'integer', 'min:-999999', 'max:999999', 'not_in:0']],
+            ['Quantity.not_in' => 'Enter the quantity to add (or a minus number to take off).'],
+            ['Quantity' => 'quantity']
+        );
+        $add = (int) $data['Quantity'];
+
+        if ((int) $product->Quantity + $add < 0) {
+            throw ValidationException::withMessages(['Quantity' => 'The stock is ' . (int) $product->Quantity . ': you can take off at most that many.']);
+        }
+
+        // Added in the database, so a sale made while the page was open is not lost
+        Product::whereKey($product->Id)->update(['Quantity' => DB::raw('GREATEST(IFNULL(Quantity, 0) + ' . $add . ', 0)')]);
+        Log::info('Product stock changed', ['id' => $product->Id, 'added' => $add, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return $this->backToList('Product Quantity Successfully Updated!');
     }
+
+    // ---------------------------------------------------------------- pictures
 
     public function gallery($id)
     {
-        $product = Product::where('Id', '=', $id)->first();
-        $galleries = ProductGallery::where('ProdId', '=', $id)->get();
+        $this->authorizeAction('Images');
+
+        $product = $this->find($id);
+        $galleries = ProductGallery::notDeleted()->where('ProdId', $product->Id)->orderBy('DisplayOrder')->orderBy('Id')->get();
 
         return view('admin.product.gallery', compact('galleries', 'product'));
     }
 
     public function addgallery(Request $request)
     {
-        $id = $request->id;
+        $this->authorizeAction('Images');
 
-        $productgallery = new ProductGallery();
-        $productgallery->ProdId = $id;
-        $productgallery->Title = $request->Title;
-        $productgallery->Image = $this->uploadProductFile($request, 'Image');
-        $productgallery->LargeImage = $this->uploadProductFile($request, 'LargeImage');
-        $productgallery->Status = $request->Status;
-        $productgallery->save();
+        $product = $this->find($request->input('id'));
+        $data = $request->validate([
+            'Title' => ['required', 'string', 'max:255'],
+            'Image' => ['required', 'file', 'mimes:jpg,jpeg,png,gif,webp', 'max:5120'],
+            'LargeImage' => ['nullable', 'file', 'mimes:jpg,jpeg,png,gif,webp', 'max:5120'],
+            'DisplayOrder' => ['nullable', 'integer', 'min:0', 'max:99999'],
+        ], [], ['Image' => 'picture', 'LargeImage' => 'large picture', 'DisplayOrder' => 'display order']);
 
-        return redirect('/admin/products/' . $id . '/gallery')->with('success', 'Product Gallery Successfully Added!');
+        $gallery = (new ProductGallery())->forceFill([
+            'ProdId' => $product->Id,
+            'Title' => trim($data['Title']),
+            'Image' => $this->upload($request, 'Image'),
+            'LargeImage' => $this->upload($request, 'LargeImage'),
+            'Status' => ProductGallery::ACTIVE,
+            'DisplayOrder' => $data['DisplayOrder'] ?? (int) ProductGallery::notDeleted()->where('ProdId', $product->Id)->max('DisplayOrder') + 1,
+        ]);
+        $gallery->save();
+
+        Log::info('Product picture added', ['product_id' => $product->Id, 'id' => $gallery->Id, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'gallery'))->with('success', 'Product Gallery Successfully Added!');
     }
 
-    public function updategallerystatus($id, $status)
+    public function updategallerystatus($id, $status = null)
     {
-        ProductGallery::where('Id', '=', $id)->update(['Status' => $status == 1 ? 0 : 1]);
-        $productid = ProductGallery::where('Id', '=', $id)->value('ProdId') ?? 0;
+        $this->authorizeAction('Images');
 
-        return redirect('/admin/products/' . $productid . '/gallery')->with('success', 'Product Status Successfully Updated!');
+        $gallery = $this->findGallery($id);
+        $gallery->forceFill(['Status' => (int) $gallery->Status === ProductGallery::ACTIVE ? ProductGallery::INACTIVE : ProductGallery::ACTIVE])->save();
+
+        return redirect(self::LIST_URL . '/' . $gallery->ProdId . '/gallery')->with('success', 'Product Picture Status Successfully Updated!');
     }
+
+    public function destroygallery($id)
+    {
+        $this->authorizeAction('Images');
+
+        $gallery = $this->findGallery($id);
+        $gallery->forceFill(['Status' => ProductGallery::DELETED])->save();
+        Log::info('Product picture deleted', ['product_id' => $gallery->ProdId, 'id' => $gallery->Id, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect(self::LIST_URL . '/' . $gallery->ProdId . '/gallery')->with('success', 'Product Picture Successfully Deleted!');
+    }
+
+    // ---------------------------------------------------------------- options
 
     public function productoptions($id)
     {
-        $product = Product::where('Id', '=', $id)->first();
-        $prodoptions = ProductOptions::where('Prod', '=', $id)->get();
-        $editoption = [];
-        $adminrole = $this->adminRole();
+        $this->authorizeAction('Product Options');
 
-        return view('admin.product.options', compact('prodoptions', 'product', 'editoption', 'id', 'adminrole'));
-    }
-
-    public function addoptions(Request $request)
-    {
-        $id = $request->id;
-
-        $productoptions = new ProductOptions();
-        $productoptions->Prod = $id;
-        $productoptions->Title = $request->Title;
-        $productoptions->barcode = $request->barcode;
-        $productoptions->Price = $request->Price;
-        $productoptions->Quantity = $request->Quantity ?? 0;
-        $productoptions->cust_qty_per_day = $request->cust_qty_per_day ?? 0;
-        $productoptions->ShippingBox = $request->ShippingBox;
-        $productoptions->Weight = $request->Weight;
-        $productoptions->Status = $request->Status;
-        $productoptions->save();
-
-        return redirect('/admin/products/' . $id . '/productoptions')->with('success', 'Product Options Successfully Added!');
+        return $this->optionsPage($this->find($id), new ProductOptions());
     }
 
     public function editproductoptions($id, $prodid)
     {
-        $product = Product::where('Id', '=', $prodid)->first();
-        $prodoptions = ProductOptions::where('Prod', '=', $prodid)->get();
-        $editoption = ProductOptions::where('Id', '=', $id)->first();
-        $adminrole = $this->adminRole();
+        $this->authorizeAction('Product Options');
 
-        return view('admin.product.options', compact('prodoptions', 'product', 'editoption', 'adminrole'));
+        $product = $this->find($prodid);
+
+        return $this->optionsPage($product, $this->findOption($product, $id));
+    }
+
+    public function addoptions(Request $request)
+    {
+        $this->authorizeAction('Product Options');
+        abort_if($this->barcodeOnly(), 403, 'You do not have access to this action.');
+
+        $product = $this->find($request->input('id'));
+        $option = (new ProductOptions())->forceFill($this->validatedOption($request, $product, new ProductOptions()) + ['Prod' => $product->Id]);
+        $option->save();
+
+        Log::info('Product option added', ['product_id' => $product->Id, 'id' => $option->Id, 'title' => $option->Title, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'productoptions'))->with('success', 'Product Option Successfully Added!');
     }
 
     public function updateoptions(Request $request)
     {
-        $editid = $request->editid;
+        $this->authorizeAction('Product Options');
 
-        if ($this->adminRole() == 5) {
-            ProductOptions::where('Id', '=', $editid)->update(['barcode' => $request->barcode]);
+        $product = $this->find($request->input('id'));
+        $option = $this->findOption($product, $request->input('editid'));
+
+        if ($this->barcodeOnly()) {
+            $data = $request->validate(['barcode' => ['nullable', 'string', 'max:2000']]);
+            $data = ['barcode' => trim((string) ($data['barcode'] ?? ''))];
         } else {
-            ProductOptions::where('Id', '=', $editid)->update([
-                'Title' => $request->Title,
-                'barcode' => $request->barcode,
-                'Price' => $request->Price,
-                'Quantity' => $request->Quantity ?? 0,
-                'cust_qty_per_day' => $request->cust_qty_per_day ?? 0,
-                'ShippingBox' => $request->ShippingBox,
-                'Weight' => $request->Weight,
-                'Status' => $request->Status,
-            ]);
+            $data = $this->validatedOption($request, $product, $option);
         }
 
-        return redirect('/admin/products/' . $request->id . '/productoptions')->with('success', 'Product Options Successfully Added!');
+        $changed = array_keys(array_diff_assoc(array_map('strval', $data), array_map('strval', $option->only(array_keys($data)))));
+        $option->forceFill($data)->save();
+        Log::info('Product option updated', ['product_id' => $product->Id, 'id' => $option->Id, 'changed' => $changed, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'productoptions'))->with('success', 'Product Option Successfully Updated!');
     }
 
-    public function updateoptionstatus($id, $status)
+    public function updateoptionstatus($id, $status = null)
     {
-        $prodid = ProductOptions::where('Id', '=', $id)->value('Prod');
-        ProductOptions::where('Id', '=', $id)->update(['Status' => $status == 1 ? 0 : 1]);
+        $this->authorizeAction('Product Options');
+        abort_if($this->barcodeOnly(), 403, 'You do not have access to this action.');
 
-        return redirect('/admin/products/' . $prodid . '/productoptions')->with('success', 'Product Option Status Successfully Updated!');
+        $option = ProductOptions::findOrFail((int) $id);
+        $product = $this->find($option->Prod);
+        $option->forceFill(['Status' => (int) $option->Status === ProductOptions::ACTIVE ? ProductOptions::INACTIVE : ProductOptions::ACTIVE])->save();
+
+        return redirect($this->productUrl($product, 'productoptions'))->with('success', 'Product Option Status Successfully Updated!');
+    }
+
+    public function destroyoption($id)
+    {
+        $this->authorizeAction('Product Options');
+        abort_if($this->barcodeOnly(), 403, 'You do not have access to this action.');
+
+        $option = ProductOptions::findOrFail((int) $id);
+        $product = $this->find($option->Prod);
+        $option->forceFill(['Status' => ProductOptions::DELETED])->save();
+        Log::info('Product option deleted', ['product_id' => $product->Id, 'id' => $option->Id, 'title' => $option->Title, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'productoptions'))->with('success', 'Product Option Successfully Deleted!');
     }
 
     public function bulkoptionupdate(Request $request)
     {
-        $this->applyBulkAction(ProductOptions::class, $request, $request->optionids, [], [
-            // bulk_action => [request field prefix (+ option id), column]
-            'update_price' => ['Price', 'Price'],
-            'update_qty' => ['Quantity', 'Quantity'],
-            'update_boxsize' => ['ShippingBox', 'ShippingBox'],
-            'update_custqty' => ['custqty', 'cust_qty_per_day'],
-        ]);
+        $this->authorizeAction('Product Options');
+        abort_if($this->barcodeOnly(), 403, 'You do not have access to this action.');
 
-        return redirect('/admin/products/' . $request->prodid . '/productoptions')->with('success', 'Product Option Successfully Updated!');
+        $product = $this->find($request->input('prodid'));
+        $back = redirect($this->productUrl($product, 'productoptions'));
+        $action = (string) $request->input('bulk_action', '');
+        $ids = ProductOptions::where('Prod', $product->Id)->whereIn('Id', array_map('intval', (array) $request->input('optionids', [])))->pluck('Id')->all();
+
+        if (!$ids) {
+            return $back->with('error', 'Select the options first.');
+        }
+
+        if ($action === 'delete') {
+            ProductOptions::whereIn('Id', $ids)->update(['Status' => ProductOptions::DELETED]);
+        } elseif (isset(self::OPTION_BULK_FIELDS[$action])) {
+            if ($error = $this->bulkRowValues(ProductOptions::class, $request, $ids, self::OPTION_BULK_FIELDS[$action])) {
+                return $back->with('error', $error);
+            }
+        } else {
+            return $back->with('error', 'Choose a bulk action.');
+        }
+
+        Log::info('Product options bulk update', ['product_id' => $product->Id, 'action' => $action, 'ids' => $ids, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return $back->with('success', count($ids) . ' option(s) ' . ($action === 'delete' ? 'deleted.' : 'updated.'));
     }
 
-    public function bulkupdate(Request $request)
-    {
-        $this->applyBulkAction(Product::class, $request, $request->productids, [
-            // bulk_action => [column, value] set on every selected product
-            'assign_promo' => ['IsPromotion', 1],
-            'remove_promo' => ['IsPromotion', 0],
-            'assign_new' => ['IsNewarrival', 1],
-            'remove_new' => ['IsNewarrival', 0],
-            'status_active' => ['ProdStatus', 1],
-            'status_inactive' => ['ProdStatus', 0],
-        ], [
-            // bulk_action => [request field prefix (+ product id), column]
-            'update_price' => ['Price', 'Price'],
-            'update_weight' => ['Weight', 'Weight'],
-            'update_qty' => ['Qty', 'Quantity'],
-            'update_boxsize' => ['ShippingBox', 'ShippingBox'],
-            'update_custqty' => ['cust_qty', 'cust_qty_per_day'],
-            'update_disporder' => ['dorder', 'DisplayOrder'],
-        ]);
-
-        return $this->redirectToProducts('Product Successfully Updated!');
-    }
+    // ---------------------------------------------------------------- customer group prices
 
     public function groupprice($id)
     {
-        $product = Product::where('Id', '=', $id)->first();
-        $groupprices = ProductPrices::where('Prod', '=', $id)->whereNotIn('GroupId', CustomerGroup::deletedIds())->get();
-        $groups = CustomerGroup::where('Status', '=', '1')->get();
-        $editprice = [];
+        $this->authorizeAction('Group Price');
 
-        return view('admin.product.groupprice', compact('groupprices', 'product', 'editprice', 'groups'));
-    }
-
-    public function addgroupprice(Request $request)
-    {
-        $productprice = new ProductPrices;
-        $productprice->GroupId = $request->GroupId;
-        $productprice->Prod = $request->productid;
-        $productprice->Price = $request->Price;
-        $productprice->Status = $request->Status;
-        $productprice->save();
-
-        return redirect('/admin/products/' . $request->productid . '/groupprice')->with('success', 'Group Price Successfully Added!');
+        return $this->groupPricePage($this->find($id), new ProductPrices());
     }
 
     public function editgroupprice($id, $productid)
     {
-        $product = Product::where('Id', '=', $productid)->first();
-        $groups = CustomerGroup::where('Status', '=', '1')->get();
-        $groupprices = ProductPrices::where('Prod', '=', $productid)->whereNotIn('GroupId', CustomerGroup::deletedIds())->get();
-        $editprice = $groupprices->firstWhere('Id', $id);
+        $this->authorizeAction('Group Price');
 
-        return view('admin.product.groupprice', compact('product', 'groups', 'groupprices', 'editprice'));
+        $product = $this->find($productid);
+
+        return $this->groupPricePage($product, $this->findPrice($product, $id));
+    }
+
+    public function addgroupprice(Request $request)
+    {
+        $this->authorizeAction('Group Price');
+
+        $product = $this->find($request->input('productid'));
+        $price = (new ProductPrices())->forceFill($this->validatedPrice($request, $product, new ProductPrices()) + ['Prod' => $product->Id]);
+        $price->save();
+
+        Log::info('Product group price added', ['product_id' => $product->Id, 'id' => $price->Id, 'group_id' => $price->GroupId, 'price' => $price->Price, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'groupprice'))->with('success', 'Group Price Successfully Added!');
     }
 
     public function updategroupprice(Request $request)
     {
-        ProductPrices::where('Id', '=', $request->editid)->update([
-            'GroupId' => $request->GroupId,
-            'Prod' => $request->productid,
-            'Price' => $request->Price,
-            'Status' => $request->Status,
-        ]);
+        $this->authorizeAction('Group Price');
 
-        return redirect('admin/products/' . $request->productid . '/groupprice')->with('success', 'Group Price Successfully Updated');
+        $product = $this->find($request->input('productid'));
+        $price = $this->findPrice($product, $request->input('editid'));
+        $data = $this->validatedPrice($request, $product, $price);
+        $changed = array_keys(array_diff_assoc(array_map('strval', $data), array_map('strval', $price->only(array_keys($data)))));
+        $price->forceFill($data)->save();
+
+        Log::info('Product group price updated', ['product_id' => $product->Id, 'id' => $price->Id, 'changed' => $changed, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'groupprice'))->with('success', 'Group Price Successfully Updated!');
     }
 
     public function destroygroupprice($id, $productid)
     {
-        ProductPrices::where('Id', '=', $id)->delete();
+        $this->authorizeAction('Group Price');
 
-        return redirect('admin/products/' . $productid . '/groupprice')->with('success', 'Group Price Successfully Deleted');
+        $product = $this->find($productid);
+        $price = $this->findPrice($product, $id);
+        $price->forceFill(['Status' => ProductPrices::DELETED])->save();
+
+        Log::info('Product group price deleted', ['product_id' => $product->Id, 'id' => $price->Id, 'group_id' => $price->GroupId, 'by_admin_id' => Auth::guard('admin')->id()]);
+
+        return redirect($this->productUrl($product, 'groupprice'))->with('success', 'Group Price Successfully Deleted!');
     }
 
-    public function clearproductsearch()
-    {
-        Session::forget(array_values(self::SEARCH_FILTERS));
+    // ---------------------------------------------------------------- helpers: list
 
-        return redirect('admin/products');
-    }
-
-    /**
-     * The list filters: a value in the request is used and remembered in the
-     * session; a filter the request leaves out falls back to the remembered one.
-     */
-    private function rememberSearchFilters(Request $request)
+    /** A value in the request is used and remembered; a filter the request leaves out uses the remembered one. */
+    private function rememberFilters(Request $request): array
     {
         $filters = [];
-        foreach (self::SEARCH_FILTERS as $field => $sessionKey) {
-            if (isset($request->{$field})) {
-                Session::put($sessionKey, $request->{$field});
+        foreach (self::FILTERS as $field => $sessionKey) {
+            if ($request->query->has($field)) {
+                Session::put($sessionKey, trim((string) $request->query($field, '')));
             }
-            $filters[$field] = Session::get($sessionKey, '');
+            $filters[$field] = (string) Session::get($sessionKey, '');
         }
 
         return $filters;
     }
 
-    /**
-     * Raw WHERE clause for the product list and export. Numbers are cast and
-     * text is quoted, so no request value reaches the SQL as written.
-     */
-    private function productFilterSql(array $f)
+    /** The list / export query for the filters: all values bound or cast. */
+    private function filteredProducts(array $f, array $tree): Builder
     {
-        $where = ['Id > 0'];
+        $like = fn (string $value) => '%' . addcslashes($value, '%_\\') . '%';
+        $flag = fn (string $value) => in_array($value, ['0', '1'], true);
 
-        if ($f['status'] != '') {
-            $where[] = 'ProdStatus = ' . (int) $f['status'];
-        }
-        if ($f['Types'] != '' && $f['Types'] > 0) {
-            $where[] = 'Types = ' . (int) $f['Types'];
-        }
-        if ($f['Brand'] != '' && $f['Brand'] > 0) {
-            $where[] = 'Brand = ' . (int) $f['Brand'];
-        }
-        if ($f['EnName'] != '') {
-            $where[] = $f['Nametype'] == 1
-                ? 'EnName = ' . $this->sqlQuote($f['EnName'])
-                : 'EnName LIKE ' . $this->sqlLike($f['EnName']);
-        }
-        if ($f['Qty'] != '' && $f['Qty'] > 0) {
-            $where[] = 'Quantity ' . ($f['Qtytype'] == 1 ? '=' : '<=') . ' ' . (int) $f['Qty'];
-        }
-        if ($f['productcode'] != '') {
-            $where[] = 'Code = ' . $this->sqlQuote($f['productcode']);
-        }
-        if ($f['barcode'] != '') {
-            // Match the product's own barcode or the barcode of any of its options.
-            $optionProductIds = ProductOptions::where('barcode', 'LIKE', '%' . $f['barcode'] . '%')->pluck('Prod')->all();
-            $where[] = '(barcode LIKE ' . $this->sqlLike($f['barcode']) . ' OR Id in(' . $this->sqlIdList($optionProductIds) . '))';
-        }
-        if ($f['IsPromotion'] != '') {
-            $where[] = 'IsPromotion = ' . (int) $f['IsPromotion'];
-        }
-        if ($f['IsNewarrival'] != '') {
-            $where[] = 'IsNewarrival = ' . (int) $f['IsNewarrival'];
-        }
-
-        return implode(' AND ', $where);
-    }
-
-    /** [column, direction] for a sortcolumn value. */
-    private function productSort($sortcolumn)
-    {
-        return self::SORT_OPTIONS[(int) $sortcolumn] ?? ['Id', 'DESC'];
-    }
-
-    /** Back to the product list with the remembered filters in the URL. */
-    private function redirectToProducts($message)
-    {
-        $query = [];
-        foreach (self::SEARCH_FILTERS as $field => $sessionKey) {
-            if (Session::has($sessionKey)) {
-                $query[$field] = Session::get($sessionKey);
+        // A category includes its sub-categories
+        $categoryIds = [];
+        if (ctype_digit($f['Types']) && isset($tree[(int) $f['Types']])) {
+            $path = $tree[(int) $f['Types']]['path'];
+            foreach ($tree as $id => $row) {
+                if ($row['path'] === $path || str_starts_with($row['path'], $path . ' > ')) {
+                    $categoryIds[] = $id;
+                }
             }
         }
 
-        $url = '/admin/products' . ($query ? '?' . http_build_query($query) : '');
+        [$sortby, $direction] = self::SORTS[$f['sortcolumn']] ?? ['Id', 'desc'];
 
-        return redirect($url)->with('success', $message);
+        return Product::notDeleted()
+            ->when($flag($f['status']), fn ($q) => $q->where('ProdStatus', (int) $f['status']))
+            ->when($categoryIds, fn ($q) => $q->whereIn('Types', $categoryIds))
+            ->when(ctype_digit($f['Types']) && !$categoryIds && $f['Types'] !== '0', fn ($q) => $q->where('Types', (int) $f['Types']))
+            ->when(ctype_digit($f['Brand']) && $f['Brand'] !== '0', fn ($q) => $q->where('Brand', (int) $f['Brand']))
+            ->when($f['EnName'] !== '', fn ($q) => $f['Nametype'] === '1'
+                ? $q->where('EnName', $f['EnName'])
+                : $q->where('EnName', 'like', $like($f['EnName'])))
+            ->when(ctype_digit($f['Qty']), fn ($q) => $q->where('Quantity', $f['Qtytype'] === '1' ? '=' : '<=', (int) $f['Qty']))
+            ->when($f['productcode'] !== '', fn ($q) => $q->where('ProdCode', 'like', $like($f['productcode'])))
+            // The product's own barcode or the barcode of one of its options
+            ->when($f['barcode'] !== '', fn ($q) => $q->where(fn ($w) => $w->where('barcode', 'like', $like($f['barcode']))
+                ->orWhereIn('Id', ProductOptions::select('Prod')->where('barcode', 'like', $like($f['barcode'])))))
+            ->when($flag($f['IsPromotion']), fn ($q) => $q->where('IsPromotion', (int) $f['IsPromotion']))
+            ->when($flag($f['IsNewarrival']), fn ($q) => $q->where('IsNewarrival', (int) $f['IsNewarrival']))
+            ->orderBy($sortby, $direction)
+            ->orderByDesc('Id');
+    }
+
+    private function backToList(string $message, string $type = 'success')
+    {
+        return redirect(self::LIST_URL)->with($type, $message);
     }
 
     /**
-     * Store an uploaded product file and return its name, or $fallback when
-     * the field has no upload.
+     * Bulk "update <field>" from the list: each selected row posts its own value as <prefix><id>.
+     * All values are checked first; nothing is saved if one is wrong. Returns the error, or null.
      */
-    private function uploadProductFile(Request $request, $field, $fallback = '')
+    private function bulkRowValues(string $model, Request $request, array $ids, array $spec): ?string
+    {
+        [$prefix, $column, $label] = $spec;
+        $current = $model::whereIn('Id', $ids)->pluck($column, 'Id');
+        $values = [];
+
+        foreach ($ids as $id) {
+            $value = trim((string) $request->input($prefix . $id, ''));
+            $valid = match ($column) {
+                'Price' => is_numeric($value) && $value >= 0 && $value <= 9999999,
+                'Weight' => is_numeric($value) && $value >= 0 && $value <= 99999,
+                'Quantity', 'cust_qty_per_day', 'DisplayOrder' => preg_match('/^\d{1,6}$/', $value) === 1,
+                'ShippingBox' => $value === '0' || isset(Product::SHIPPING_BOXES[strtoupper($value)]) || $value === (string) $current[$id],
+                default => false,
+            };
+            if (!$valid) {
+                return $label . ' "' . $value . '" (id ' . $id . ') is not valid' . match ($column) {
+                    'Price', 'Weight' => ': enter a number, 0 or more.',
+                    'ShippingBox' => ': use ' . implode(', ', array_keys(Product::SHIPPING_BOXES)) . ' or 0.',
+                    default => ': enter a whole number, 0 or more.',
+                } . ' Nothing was saved.';
+            }
+            $values[$id] = $column === 'ShippingBox' && isset(Product::SHIPPING_BOXES[strtoupper($value)]) ? strtoupper($value) : $value;
+        }
+
+        DB::transaction(function () use ($model, $values, $column) {
+            foreach ($values as $id => $value) {
+                $model::whereKey($id)->update([$column => $value]);
+            }
+        });
+
+        return null;
+    }
+
+    // ---------------------------------------------------------------- helpers: form
+
+    private function formView(Product $product)
+    {
+        $tree = Category::tree();
+        $brands = Brand::notDeleted()->orderBy('EnName')->get(['BrandId', 'EnName', 'BrandStatus']);
+
+        return view('admin.product.form', [
+            'product' => $product,
+            'tree' => $tree,
+            'brands' => $brands,
+            'barcodeOnly' => $this->barcodeOnly(),
+        ]);
+    }
+
+    /** The product form's fields, checked. Files: a new upload replaces the old one. */
+    private function validated(Request $request, Product $product): array
+    {
+        foreach (['EnName', 'UniqueKey', 'ProdCode'] as $field) {
+            $request->merge([$field => trim((string) $request->input($field))]);
+        }
+        if (!$product->exists && $request->input('UniqueKey') === '') {
+            $request->merge(['UniqueKey' => $this->keyFromName($request->input('EnName'))]);
+        }
+
+        // The saved values (read as attributes: $product->Brand would be the brand() relation on a new product)
+        $was = $product->getAttributes() + ['UniqueKey' => null, 'Types' => null, 'Brand' => null, 'ShippingBox' => null];
+        $keyChanged = !$product->exists || strcasecmp((string) $was['UniqueKey'], $request->input('UniqueKey')) !== 0;
+        $categoryIds = array_keys(Category::tree());
+        $text = ['nullable', 'string', 'max:65000'];
+        $money = ['required', 'numeric', 'min:0', 'max:9999999'];
+        $count = ['required', 'integer', 'min:0', 'max:999999'];
+        $image = ['nullable', 'file', 'mimes:jpg,jpeg,png,gif,webp', 'max:5120'];
+        $pdf = ['nullable', 'file', 'mimes:pdf', 'max:5120'];
+
+        $data = $request->validate([
+            'EnName' => ['required', 'string', 'max:500'],
+            'UniqueKey' => array_merge(
+                ['required', 'string', 'max:255'],
+                // Old URLs stay as they are; new or changed ones must be URL-safe and not used by another product
+                $keyChanged ? ['regex:/^[A-Za-z0-9][A-Za-z0-9_-]*$/', function ($attribute, $value, $fail) use ($product) {
+                    $taken = Product::notDeleted()->whereRaw('LOWER(UniqueKey) = ?', [mb_strtolower($value)])
+                        ->when($product->exists, fn ($q) => $q->where('Id', '!=', $product->Id))->exists();
+                    if ($taken) {
+                        $fail('Another product already uses this page URL.');
+                    }
+                }] : []
+            ),
+            'ProdCode' => ['required', 'string', 'max:255'],
+            'barcode' => ['nullable', 'string', 'max:2000'],
+            // An existing product may keep a category or brand that was deleted since
+            'Types' => ['required', 'integer', function ($attribute, $value, $fail) use ($categoryIds, $was) {
+                if (!in_array((int) $value, $categoryIds, true) && (string) $value !== (string) $was['Types']) {
+                    $fail('Choose a category from the list.');
+                }
+            }],
+            'Brand' => ['nullable', 'integer', function ($attribute, $value, $fail) use ($was) {
+                if ((int) $value !== 0 && (int) $value !== (int) $was['Brand'] && !Brand::notDeleted()->whereKey((int) $value)->exists()) {
+                    $fail('Choose a brand from the list.');
+                }
+            }],
+            'Price' => $money,
+            'StandardPrice' => $money,
+            'Vendor' => $text,
+            'Supplier' => $text,
+            'Color' => $text,
+            'Size' => $text,
+            'Specs' => $text,
+            'Dimension' => $text,
+            'MOQ' => ['nullable', 'string', 'max:100'],
+            'unspsc' => ['nullable', 'string', 'max:100'],
+            'Quantity' => $count,
+            'cust_qty_per_day' => $count,
+            'ShippingBox' => ['nullable', 'string', function ($attribute, $value, $fail) use ($was) {
+                if ($value !== '0' && !isset(Product::SHIPPING_BOXES[$value]) && $value !== (string) $was['ShippingBox']) {
+                    $fail('Choose a shipping box size from the list.');
+                }
+            }],
+            'Weight' => ['nullable', 'numeric', 'min:0', 'max:99999'],
+            'ProdTags' => ['nullable', 'string', 'max:255'],
+            'Video' => $text,
+            'enquiryNotes' => $text,
+            'warningMessage' => $text,
+            'onlineExclusiveNotes' => $text,
+            'EnShortDesc' => $text,
+            'EnInfo' => ['nullable', 'string', 'max:4000000'],
+            'MetaTitle' => ['nullable', 'string', 'max:255'],
+            'MetaKey' => $text,
+            'MetaDesc' => $text,
+            'DisplayOrder' => ['nullable', 'integer', 'min:0', 'max:999999'],
+            'ProdStatus' => ['required', Rule::in(array_keys(Product::STATUSES))],
+            'Image' => $image,
+            'LargeImage' => $image,
+            'MobileImage' => $image,
+            'MobileLargeImage' => $image,
+            'Tds' => $pdf,
+            'Sds' => $pdf,
+        ] + array_fill_keys(self::FLAGS, ['nullable', 'boolean']), [
+            'UniqueKey.regex' => 'The page URL may only contain letters, numbers, - and _ (e.g. bosch-drill-gsb-550).',
+        ], [
+            'EnName' => 'name', 'UniqueKey' => 'page URL', 'ProdCode' => 'code', 'Types' => 'category', 'Price' => 'standard price',
+            'StandardPrice' => 'cost price', 'cust_qty_per_day' => 'customer daily purchase limit', 'ShippingBox' => 'shipping box size',
+            'ProdStatus' => 'status', 'Tds' => 'TDS', 'Sds' => 'SDS', 'MobileImage' => 'mobile picture', 'LargeImage' => 'large picture',
+            'MobileLargeImage' => 'mobile large picture', 'Image' => 'picture', 'DisplayOrder' => 'display order',
+        ]);
+
+        $fields = [
+            'EnName' => $data['EnName'],
+            'UniqueKey' => $data['UniqueKey'],
+            'ProdCode' => $data['ProdCode'],
+            'barcode' => trim((string) ($data['barcode'] ?? '')),
+            'Types' => (string) (int) $data['Types'],
+            'Brand' => (int) ($data['Brand'] ?? 0),
+            'Price' => $data['Price'],
+            'StandardPrice' => $data['StandardPrice'],
+            'Quantity' => (int) $data['Quantity'],
+            'cust_qty_per_day' => (int) $data['cust_qty_per_day'],
+            'ShippingBox' => (string) ($data['ShippingBox'] ?? '0'),
+            'Weight' => $data['Weight'] ?? 0,
+            'ProdStatus' => (int) $data['ProdStatus'],
+        ];
+        foreach (['Vendor', 'Supplier', 'Color', 'Size', 'Specs', 'Dimension', 'MOQ', 'unspsc', 'ProdTags', 'Video', 'enquiryNotes', 'warningMessage', 'onlineExclusiveNotes', 'EnShortDesc', 'EnInfo', 'MetaTitle', 'MetaKey', 'MetaDesc'] as $field) {
+            $fields[$field] = (string) ($data[$field] ?? '');
+        }
+        foreach (self::FLAGS as $field) {
+            $fields[$field] = !empty($data[$field]) ? 1 : 0;
+        }
+        foreach (self::FILES as $field) {
+            if ($request->hasFile($field)) {
+                $fields[$field] = $this->upload($request, $field);
+            } elseif (!$product->exists) {
+                $fields[$field] = '';
+            }
+        }
+
+        if (isset($data['DisplayOrder'])) {
+            $fields['DisplayOrder'] = (int) $data['DisplayOrder'];
+        } elseif (!$product->exists) {
+            $fields['DisplayOrder'] = (int) Product::max('Id') + 1;
+        }
+
+        return $fields;
+    }
+
+    /** "Bosch Drill GSB 550 / 13mm" => "bosch-drill-gsb-550-13mm" */
+    private function keyFromName(string $name): string
+    {
+        return trim(preg_replace('/-+/', '-', preg_replace('/[^a-z0-9]+/', '-', strtolower($name))), '-');
+    }
+
+    private function upload(Request $request, string $field): string
     {
         if (!$request->hasFile($field)) {
-            return $fallback;
+            return '';
         }
 
         $file = $request->file($field);
-        $filename = $this->safeUploadName($file);
-        $this->storeUpload($file, public_path(self::UPLOAD_DIR), $filename);
+        $name = $this->safeUploadName($file);
+        $this->storeUpload($file, public_path(Product::IMAGE_FOLDER), $name);
 
-        return $filename;
+        return $name;
     }
 
-    /**
-     * Runs a bulk action from the list pages on the selected ids: 'delete',
-     * one of $setActions (same value on every row) or one of $fieldActions
-     * (each row's value posted as <prefix><id>).
-     */
-    private function applyBulkAction($model, Request $request, $ids, array $setActions, array $fieldActions)
+    // ---------------------------------------------------------------- helpers: options and prices
+
+    private function optionsPage(Product $product, ProductOptions $editoption)
     {
-        if (!is_array($ids) || empty($ids)) {
-            return;
-        }
+        return view('admin.product.options', [
+            'product' => $product,
+            'prodoptions' => ProductOptions::where('Prod', $product->Id)->orderBy('Id')->get(),
+            'editoption' => $editoption,
+            'barcodeOnly' => $this->barcodeOnly(),
+        ]);
+    }
 
-        $action = $request->bulk_action;
+    private function validatedOption(Request $request, Product $product, ProductOptions $option): array
+    {
+        $request->merge(['Title' => trim((string) $request->input('Title'))]);
 
-        if ($action == 'delete') {
-            $model::whereIn('Id', $ids)->delete();
-        } elseif (isset($setActions[$action])) {
-            [$column, $value] = $setActions[$action];
-            $model::whereIn('Id', $ids)->update([$column => $value]);
-        } elseif (isset($fieldActions[$action])) {
-            [$prefix, $column] = $fieldActions[$action];
-            DB::transaction(function () use ($model, $request, $ids, $prefix, $column) {
-                foreach ($ids as $id) {
-                    $model::where('Id', '=', $id)->update([$column => $request->{$prefix . $id}]);
+        $data = $request->validate([
+            'Title' => ['required', 'string', 'max:255', function ($attribute, $value, $fail) use ($product, $option) {
+                $taken = ProductOptions::where('Prod', $product->Id)->where('Title', $value)
+                    ->when($option->exists, fn ($q) => $q->where('Id', '!=', $option->Id))->exists();
+                if ($taken) {
+                    $fail('This product already has an option with this title.');
                 }
-            });
-        }
-    }
-
-    private function adminRole($default = '')
-    {
-        return Session::get('priority', $default);
-    }
-
-    /**
-     * Fields added on live (online exclusive / enquiry / delivery options).
-     * Only returned when the product form actually has them, so an older form
-     * can't reset selfCollection/localShipping (DB default 1) to 0.
-     */
-    private function productExtraFields(Request $request)
-    {
-        // if (!$request->has('enquiryNotes') && !$request->has('onlineExclusiveNotes') && !$request->has('warningMessage')) {
-        //     return [];
-        // }
+            }],
+            'barcode' => ['nullable', 'string', 'max:2000'],
+            'Price' => ['required', 'numeric', 'min:0', 'max:9999999'],
+            'Quantity' => ['nullable', 'integer', 'min:0', 'max:999999'],
+            'cust_qty_per_day' => ['nullable', 'integer', 'min:0', 'max:999999'],
+            'ShippingBox' => ['nullable', 'string', function ($attribute, $value, $fail) use ($option) {
+                if ($value !== '0' && !isset(Product::SHIPPING_BOXES[$value]) && $value !== (string) $option->ShippingBox) {
+                    $fail('Choose a shipping box size from the list.');
+                }
+            }],
+            'Weight' => ['nullable', 'numeric', 'min:0', 'max:99999'],
+            'Status' => ['required', Rule::in(array_keys(ProductOptions::STATUSES))],
+        ], [], ['Title' => 'option title', 'cust_qty_per_day' => 'customer daily purchase limit', 'ShippingBox' => 'shipping box size']);
 
         return [
-            'onlineExclusive' => (int) ($request->onlineExclusive ?? 0),
-            'onlineExclusiveNotes' => $request->onlineExclusiveNotes,
-            'enquiryProduct' => (int) ($request->enquiryProduct ?? 0),
-            'enquiryNotes' => $request->enquiryNotes,
-            'warningMessage' => $request->warningMessage,
-            'selfCollection' => (int) ($request->selfCollection ?? 0),
-            'localShipping' => (int) ($request->localShipping ?? 0),
+            'Title' => $data['Title'],
+            'barcode' => trim((string) ($data['barcode'] ?? '')),
+            'Price' => $data['Price'],
+            'Quantity' => (int) ($data['Quantity'] ?? 0),
+            'cust_qty_per_day' => (int) ($data['cust_qty_per_day'] ?? 0),
+            'ShippingBox' => (string) ($data['ShippingBox'] ?? '0'),
+            'Weight' => $data['Weight'] ?? 0,
+            'Status' => (int) $data['Status'],
         ];
+    }
+
+    private function groupPricePage(Product $product, ProductPrices $editprice)
+    {
+        $groups = CustomerGroup::where('Status', 1)->orderBy('GroupTitle')->get(['Id', 'GroupTitle']);
+        $groupprices = ProductPrices::notDeleted()->where('Prod', $product->Id)->whereNotIn('GroupId', CustomerGroup::deletedIds())->orderBy('Id')->get();
+        $groupNames = CustomerGroup::whereIn('Id', $groupprices->pluck('GroupId')->push(0))->pluck('GroupTitle', 'Id');
+
+        return view('admin.product.groupprice', compact('product', 'groups', 'groupprices', 'groupNames', 'editprice'));
+    }
+
+    private function validatedPrice(Request $request, Product $product, ProductPrices $price): array
+    {
+        $data = $request->validate([
+            'GroupId' => ['required', 'integer', function ($attribute, $value, $fail) use ($price) {
+                $active = CustomerGroup::where('Status', 1)->whereKey((int) $value)->exists();
+                if (!$active && !($price->exists && (int) $value === (int) $price->GroupId)) {
+                    $fail('Choose an active customer group.');
+                }
+            }],
+            'Price' => ['required', 'numeric', 'min:0', 'max:9999999'],
+            'Status' => ['required', Rule::in(array_keys(ProductPrices::STATUSES))],
+        ], [], ['GroupId' => 'group']);
+
+        // Price uses one active price per group: a second one would be ignored
+        if ((int) $data['Status'] === ProductPrices::ACTIVE) {
+            $other = ProductPrices::where('Prod', $product->Id)->where('GroupId', (int) $data['GroupId'])->where('Status', ProductPrices::ACTIVE)
+                ->when($price->exists, fn ($q) => $q->where('Id', '!=', $price->Id))->exists();
+            if ($other) {
+                throw ValidationException::withMessages(['GroupId' => 'This group already has an active price for this product: edit that one instead.']);
+            }
+        }
+
+        return ['GroupId' => (int) $data['GroupId'], 'Price' => $data['Price'], 'Status' => (int) $data['Status']];
+    }
+
+    // ---------------------------------------------------------------- helpers: lookups and rights
+
+    private function productUrl(Product $product, string $page): string
+    {
+        return self::LIST_URL . '/' . $product->Id . '/' . $page;
+    }
+
+    private function find($id): Product
+    {
+        return Product::notDeleted()->findOrFail((int) $id);
+    }
+
+    private function findOption(Product $product, $id): ProductOptions
+    {
+        return ProductOptions::where('Prod', $product->Id)->findOrFail((int) $id);
+    }
+
+    private function findGallery($id): ProductGallery
+    {
+        $gallery = ProductGallery::notDeleted()->findOrFail((int) $id);
+        $this->find($gallery->ProdId);
+
+        return $gallery;
+    }
+
+    private function findPrice(Product $product, $id): ProductPrices
+    {
+        return ProductPrices::notDeleted()->where('Prod', $product->Id)->findOrFail((int) $id);
+    }
+
+    private function barcodeOnly(): bool
+    {
+        $admin = $this->currentAdmin();
+
+        return $admin && (int) $admin->priority === self::BARCODE_ONLY_ROLE;
+    }
+
+    /** @return array<string, bool> */
+    private function rights(): array
+    {
+        $admin = $this->currentAdmin();
+        $can = fn (string $action) => !$admin || $admin->isSuperAdmin() || in_array(self::MODULE . '_' . $action, $admin->moduleRights(), true);
+        $barcodeOnly = $this->barcodeOnly();
+
+        return [
+            'add' => $can('Add') && !$barcodeOnly,
+            'edit' => $can('Edit'),
+            'delete' => $can('Delete'),
+            'status' => $can('Status'),
+            'bulk' => $can('Bulk Action'),
+            'quantity' => $can('Quantity Update'),
+            'groupprice' => $can('Group Price'),
+            'options' => $can('Product Options'),
+            'images' => $can('Images'),
+            'export' => $can('Export CSV'),
+        ];
+    }
+
+    private function currentAdmin(): ?Admin
+    {
+        /** @var Admin|null $admin */
+        $admin = Auth::guard('admin')->user();
+
+        return $admin;
+    }
+
+    private function authorizeAction(string $action): void
+    {
+        $admin = $this->currentAdmin();
+
+        if ($admin && !$admin->isSuperAdmin() && !in_array(self::MODULE . '_' . $action, $admin->moduleRights(), true)) {
+            abort(403, 'You do not have access to this action.');
+        }
     }
 }

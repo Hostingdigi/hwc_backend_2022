@@ -20,8 +20,12 @@ class CartStore
     {
         $price = new Price();
 
-        return DB::table('cart_details')->where('user_id', $customerId)->orderBy('detail_id')->get()
-            ->map(function ($row) use ($price) {
+        $rows = DB::table('cart_details')->where('user_id', $customerId)->orderBy('detail_id')->get();
+        // Products with an Active option: a line without an option can't be ordered (Product::idsWithActiveOptions).
+        $withOptions = Product::idsWithActiveOptions($rows->pluck('prod_id')->all());
+
+        return $rows
+            ->map(function ($row) use ($price, $withOptions) {
                 $product = Product::where('Id', $row->prod_id)->first();
                 if (!$product) {
                     return null;
@@ -38,8 +42,8 @@ class CartStore
                     'quantity' => (int) $row->prod_quantity,
                     'unit_price' => round((float) $unit, 2),
                     'line_total' => round((float) $unit * (int) $row->prod_quantity, 2),
-                    // isSellable: product Active and its brand not inactive (OrderPlacement refuses such lines)
-                    'in_stock' => $product->isSellable() && (int) ($option ? $option->Quantity : $product->Quantity) > 0,
+                    // isSellable: product Active and its brand not inactive; a chosen option must still exist and be Active (OrderPlacement refuses such lines)
+                    'in_stock' => $product->isSellable() && ($row->prod_option_id > 0 ? $option && (int) $option->Status === 1 : !isset($withOptions[(int) $row->prod_id])) && (int) ($option ? $option->Quantity : $product->Quantity) > 0,
                 ];
             })
             ->filter()

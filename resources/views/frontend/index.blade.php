@@ -94,7 +94,7 @@
 							<div class="text-center mt-3">
 							@if($promoitem->Quantity > 0 && $promoitem->enquiryProduct ==0 && $promoitem->onlineExclusive ==0)
 								@php																	
-									$options = \App\Models\ProductOptions::where('Prod', '=', $promoitem->Id)->count();
+									$options = \App\Models\ProductOptions::where('Prod', '=', $promoitem->Id)->where('Status', 1)->count();
 								@endphp
 									
 								@if($options > 0 || $promoitem->Price ==0)

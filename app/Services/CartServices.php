@@ -144,6 +144,10 @@ class CartServices
             $cartItems = $cartData['cartItems'] = session()->get('cartdata',[]);
         }
 
+        // Products with an Active option: a line without an option (added while every option
+        // was switched off) is taken out of the cart, the customer picks an option instead.
+        $withOptions = Product::idsWithActiveOptions(array_column($cartItems, 'productId'));
+
         // update cart items with latest product details and price
         foreach($cartItems as $ik => $item)
         {
@@ -164,9 +168,17 @@ class CartServices
             $optionId = $item['option_id'];
             $optionPrice = 0;
 
+            if(empty($optionId) && isset($withOptions[(int) $productId]))
+            {
+                unset($cartItems[$ik]);
+                if($authUser) CartDetail::where('detail_id', $item['row_key'])->delete();
+                continue;
+            }
+
             if(!empty($optionId))
             {
-                $options = $product->variants()->where('Id', $optionId)->first();
+                // An option switched off (Status 0) or deleted is taken out of the cart, like an inactive product.
+                $options = $product->variants()->where('Id', $optionId)->where('Status', 1)->first();
                 if(!$options)
                 {
                     unset($cartItems[$ik]);

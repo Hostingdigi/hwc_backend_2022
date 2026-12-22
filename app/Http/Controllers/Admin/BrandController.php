@@ -72,7 +72,7 @@ class BrandController extends Controller
 
         // One query each for the page: product counts and the General Members price
         $pageIds = $brands->getCollection()->pluck('BrandId')->all();
-        $productCounts = $pageIds ? Product::whereIn('Brand', $pageIds)->groupBy('Brand')->pluck(DB::raw('COUNT(*)'), 'Brand') : collect();
+        $productCounts = $pageIds ? Product::notDeleted()->whereIn('Brand', $pageIds)->groupBy('Brand')->pluck(DB::raw('COUNT(*)'), 'Brand') : collect();
         $generalPrices = $pageIds ? BrandPrice::whereIn('Brand', $pageIds)->where('GroupId', BrandPrice::GENERAL_GROUP)
             ->where('Status', BrandPrice::ACTIVE)->orderBy('Id')->get(['Brand', 'type', 'Price'])->unique('Brand')->keyBy('Brand') : collect();
 
@@ -131,7 +131,7 @@ class BrandController extends Controller
         $this->authorizeAction('Delete');
 
         $brand = $this->find($id);
-        if ($count = Product::where('Brand', $brand->BrandId)->count()) {
+        if ($count = Product::notDeleted()->where('Brand', $brand->BrandId)->count()) {
             return redirect(self::LIST_URL)->with('error', '"' . $brand->EnName . '" has ' . $count . ' product(s): move them to another brand first, or make the brand In-Active.');
         }
 
@@ -174,7 +174,7 @@ class BrandController extends Controller
 
         if ($action === 'delete') {
             $this->authorizeAction('Delete');
-            $withProducts = Product::whereIn('Brand', $ids)->distinct()->pluck('Brand')->map(fn ($id) => (int) $id)->all();
+            $withProducts = Product::notDeleted()->whereIn('Brand', $ids)->distinct()->pluck('Brand')->map(fn ($id) => (int) $id)->all();
             $deletable = array_values(array_diff($ids, $withProducts));
             if ($deletable) {
                 Brand::whereIn('BrandId', $deletable)->update(['BrandStatus' => Brand::DELETED]);

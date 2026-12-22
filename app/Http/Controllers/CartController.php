@@ -105,11 +105,21 @@ class CartController extends Controller
 
 		if(!empty($optionid))
 		{
-			$options = ProductOptions::where(['Id' => $optionid, 'Status' => 1])->first();
+			// The option must be Active and belong to this product.
+			$options = ProductOptions::where(['Id' => $optionid, 'Prod' => $product->Id, 'Status' => 1])->first();
 
 			if(!$options) return [
 				'status' => false, 
 				'message' => 'Product variant is not available.',
+				'data' => null
+			];
+		}
+		elseif(Product::idsWithActiveOptions([$product->Id]))
+		{
+			// A product with active options is bought with one of them (no second, option-less line).
+			return [
+				'status' => false,
+				'message' => 'Please choose an option.',
 				'data' => null
 			];
 		}

@@ -30,7 +30,8 @@ it('quotes text filters in the order list', function () {
 it('casts numeric product filters to integers', function () {
     $sql = filterQueries(fn () => $this->get('/admin/products?status=' . urlencode('1 OR 1=1') . '&Types=' . urlencode('5) OR (1=1')));
 
-    expect($sql)->toContain('ProdStatus = 1')
+    // Values that are not a plain status / category id are ignored
+    expect($sql)->not->toContain('`ProdStatus` = ?')
         ->and($sql)->not->toContain('OR 1=1')
         ->and($sql)->not->toContain('(1=1');
 });
@@ -48,5 +49,5 @@ it('binds the customer search and filters instead of putting them in the SQL', f
 it('searches products by a barcode with no matching options without an SQL error', function () {
     $sql = filterQueries(fn () => $this->get('/admin/products?barcode=NOPE'));
 
-    expect($sql)->toContain('Id in(0)');
+    expect($sql)->toContain('`barcode` like ?')->and($sql)->not->toContain('NOPE');
 });

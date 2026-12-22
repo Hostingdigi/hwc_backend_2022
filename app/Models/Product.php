@@ -6,9 +6,42 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
+/**
+ * A product (table products). Orders, carts and reviews point at it by id, so a product is never
+ * removed: admin delete sets ProdStatus 2. The shop shows only ProdStatus 1 (see ofActiveBrand too).
+ */
 class Product extends Model
 {
-    use HasFactory;	
+    use HasFactory;
+
+	protected $primaryKey = 'Id';
+
+	public const INACTIVE = 0;
+
+	public const ACTIVE = 1;
+
+	public const DELETED = 2;
+
+	public const STATUSES = [self::ACTIVE => 'Active', self::INACTIVE => 'In-Active'];
+
+	public const IMAGE_FOLDER = 'uploads/product';
+
+	/** Shipping box sizes (products.ShippingBox, product_options.ShippingBox); '0' = not set. */
+	public const SHIPPING_BOXES = [
+		'XXS' => 'XXS (L33.7cm X W18.2cm X H10cm)',
+		'XS' => 'XS (L33.6cm X W32cm X H5.2cm)',
+		'S' => 'S (L33.7cm X W32.2cm X H18cm)',
+		'M' => 'M (L33.7cm X W32.2cm X H34.5cm)',
+		'L' => 'L (L41.7cm X W35.9cm X H36.9cm)',
+		'XL' => 'XL (L48.1cm X W40.4cm X H38.9cm)',
+		'XXL' => 'XXL (L54.1cm X W44.4cm X H40.9cm)',
+		'P' => 'P (Pallet Size)',
+	];
+
+	public function scopeNotDeleted(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+	{
+		return $query->where($query->qualifyColumn('ProdStatus'), '!=', self::DELETED);
+	}
 
 	/**
 	 * SQL condition a product must meet to be visible to the current punchout client:
@@ -66,6 +99,22 @@ class Product extends Model
 		$brand = (int) $this->Brand;
 
 		return (int) $this->ProdStatus === 1 && ($brand === 0 || isset(self::activeBrandIds()[$brand]));
+	}
+
+	/**
+	 * Of the given product ids, the ones that have an Active option (as id => true). Such a
+	 * product must be bought with one of its options: a cart line without an option (added
+	 * while every option was switched off) can't be ordered.
+	 */
+	public static function idsWithActiveOptions(array $productIds): array
+	{
+		$productIds = array_values(array_unique(array_filter(array_map('intval', $productIds))));
+		if (!$productIds) {
+			return [];
+		}
+
+		return array_fill_keys(ProductOptions::whereIn('Prod', $productIds)->where('Status', ProductOptions::ACTIVE)
+			->distinct()->pluck('Prod')->map(fn ($id) => (int) $id)->all(), true);
 	}
 
 	/** Leave out products hidden from the current punchout client (see punchoutVisibleSql). */

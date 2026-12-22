@@ -1820,22 +1820,41 @@ class CartMobileController extends Controller
     }
 
     /**
+     * Names of the order's products that can't be sold now: the product (Product::isSellable)
+     * or its chosen option is not Active (an option switched off or deleted after it was added),
+     * or no option was chosen for a product that has active options.
+     */
+    private function unsellableNames($customerId, $guestCheckout, array $orderinfo): array
+    {
+        $lines = collect($orderinfo['products'] ?? [])->map(fn ($p) => [(int) ($p['id'] ?? 0), (int) ($p['option_id'] ?? 0)]);
+        if (!$guestCheckout) {
+            $lines = $lines->merge(DB::table('cart_details')->where('user_id', $customerId)->get(['prod_id', 'prod_option_id'])
+                ->map(fn ($row) => [(int) $row->prod_id, (int) $row->prod_option_id]));
+        }
+
+        $products = Product::whereIn('Id', $lines->pluck(0)->unique()->all())->get(['Id', 'EnName', 'ProdStatus', 'Brand'])->keyBy('Id');
+        $optionIds = $lines->pluck(1)->filter()->unique()->all();
+        // option Id => its product Id, Active options only
+        $activeOptions = $optionIds
+            ? ProductOptions::whereIn('Id', $optionIds)->where('Status', ProductOptions::ACTIVE)->pluck('Prod', 'Id')->all()
+            : [];
+        // a product with an Active option must be ordered with one (a line added while they were all off)
+        $withOptions = Product::idsWithActiveOptions($products->keys()->all());
+
+        return $lines->filter(function ($line) use ($products, $activeOptions, $withOptions) {
+            [$productId, $optionId] = $line;
+            $product = $products->get($productId);
+
+            return $product && (!$product->isSellable()
+                || ($optionId > 0 ? (int) ($activeOptions[$optionId] ?? 0) !== $productId : isset($withOptions[$productId])));
+        })->map(fn ($line) => $products->get($line[0])->EnName)->unique()->values()->all();
+    }
+
+    /**
      * Server-side quote for a mobile order: the customer's server cart (cart_details)
      * when they have one, otherwise the products in the request priced from the
      * database (guest checkout).
      */
-    /** Names of the order's products that can't be sold now (Product::isSellable). */
-    private function unsellableNames($customerId, $guestCheckout, array $orderinfo): array
-    {
-        $ids = collect($orderinfo['products'] ?? [])->pluck('id');
-        if (!$guestCheckout) {
-            $ids = $ids->merge(DB::table('cart_details')->where('user_id', $customerId)->pluck('prod_id'));
-        }
-
-        return Product::whereIn('Id', $ids->map(fn ($id) => (int) $id)->unique()->all())->get(['Id', 'EnName', 'ProdStatus', 'Brand'])
-            ->reject(fn (Product $product) => $product->isSellable())
-            ->pluck('EnName')->all();
-    }
 
     private function serverQuoteFor($customerId, $guestCheckout, array $orderinfo, $shipCountry): array
     {
