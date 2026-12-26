@@ -45,7 +45,7 @@ class PageContent extends Model
      */
     public const SYSTEM_KEYS = [
         'page-not-found', 'home', 'about-hardwarecity', 'terms-and-conditions', 'privacy-policy', 'faq',
-        'contact-us', 'feedback', 'types', 'brands', 'promotions', 'new-arrival', 'login', 'invoice',
+        'contact-us', 'feedback', 'types', 'brands', 'promotions', 'new-arrival', 'login', 'invoice', 'site-map',
     ];
 
     public function scopeNotDeleted(Builder $query): Builder

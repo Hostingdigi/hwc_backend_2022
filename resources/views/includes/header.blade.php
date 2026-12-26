@@ -20,7 +20,7 @@
 			@if($topBar['settings'])
 			<div class="col-md-4 col-sm-12 no-pm pad-35" >
 				<div class="texttop hidemob">
-					<a href="javascript::(0);" style="color:#000;"><i class="fa fa-phone-square" aria-hidden="true" style="color:#999;"></i>&nbsp; {{ $topBar['settings']['company_phone'] }}</a> &nbsp; |  &nbsp; <a href="mailto:{{ $topBar['settings']['admin_email'] }}" style="color:#000;"> <i class="fa fa-envelope" aria-hidden="true" style="color:#999;"></i>&nbsp {{ $topBar['settings']['admin_email'] }}</a>
+					<a href="{{ $topBar['settings']['phone_link'] }}" style="color:#000;"><i class="fa fa-phone-square" aria-hidden="true" style="color:#999;"></i>&nbsp; {{ $topBar['settings']['company_phone'] }}</a> &nbsp; |  &nbsp; <a href="mailto:{{ $topBar['settings']['admin_email'] }}" style="color:#000;"> <i class="fa fa-envelope" aria-hidden="true" style="color:#999;"></i>&nbsp {{ $topBar['settings']['admin_email'] }}</a>
 				</div>
 			</div>
 			@endif

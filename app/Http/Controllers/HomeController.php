@@ -12,6 +12,7 @@ use App\Models\ProductOptions;
 use App\Models\Settings;
 use App\Models\Subscriber;
 use App\Models as HWCModel;
+use App\Services\SiteLayout;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -83,6 +84,8 @@ class HomeController extends Controller
 				$bannerads = Bannerads::onPage('feedback')->get();
 				$bladeFile = 'frontend.feedback';
 				$compactData = compact('bannerads');
+			} elseif(strtolower($urlkey) == 'site-map') {
+				return $this->sitemap($staticpage);
 			} else {
 				$bannerads = Bannerads::onPage($urlkey)->get();
 				$bladeFile = 'frontend.staticpages';
@@ -99,6 +102,29 @@ class HomeController extends Controller
 		$bannerads = Bannerads::onPage('page-not-found')->get();
 		return view('frontend.staticpages', compact('staticpage', 'bannerads'));
 	}
+
+    /** The Site Map page (/site-map): links to every page in a menu, category and brand. */
+    private function sitemap(PageContent $staticpage)
+    {
+        // The footer menus are the groups; menu pages that are in none of them go under "More"
+        $groups = SiteLayout::footerMenus()
+            ->map(fn ($menu) => ['title' => $menu['title'], 'pages' => array_column($menu['sub_menus'], 'title', 'url')])
+            ->filter(fn ($group) => $group['pages']);
+
+        $listed = $groups->flatMap(fn ($group) => array_keys($group['pages']))->push($staticpage->UniqueKey)->all();
+        $more = SiteLayout::header()['main_menus']->concat(SiteLayout::bottomMenus())
+            ->pluck('EnTitle', 'UniqueKey')->except($listed)->all();
+
+        return view('frontend.sitemap', [
+            'staticpage' => $staticpage,
+            'pageGroups' => $more ? $groups->push(['title' => 'MORE', 'pages' => $more]) : $groups,
+            'categories' => SiteLayout::categories(),
+            // A category with sub categories opens their list, any other its products
+            'categoryUrl' => fn ($category) => url((collect($category['subcategories'] ?? [])->isNotEmpty() ? 'categories/' : 'category/') . rawurlencode($category['unique_key'])),
+            'brands' => HWCModel\Brand::select('EnName', 'UniqueKey')->where('BrandStatus', HWCModel\Brand::ACTIVE)
+                ->where('UniqueKey', '!=', '')->visibleToPunchout()->orderBy('EnName')->get(),
+        ]);
+    }
 
     public function newslettersubscribe(Request $request)
     {

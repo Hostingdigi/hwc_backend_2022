@@ -29,3 +29,11 @@ it('reads the footer menus from the cache after the first page', function () {
 
     expect($footerQueries->pluck('query')->all())->toBe([]);
 });
+
+it('links the phone number in the header and footer', function () {
+    DB::table('settings')->delete();
+    Fixtures::insert('settings', ['id' => 1, 'company_phone' => '+65 6266 0802', 'admin_email' => 'sales@example.com']);
+
+    // header, mobile header, footer
+    expect(substr_count($this->get('/login')->assertOk()->getContent(), 'href="tel:+6562660802"'))->toBe(3);
+});

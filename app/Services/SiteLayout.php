@@ -97,6 +97,9 @@ class SiteLayout
             $brands = array_values(array_filter($brands, fn ($row) => !in_array($row['UniqueKey'] ?? null, $hiddenKeys, true)));
         }
 
+        // For tel: links: the phone number without spaces, e.g. +6562660802
+        $header['settings']['phone_link'] = 'tel:' . preg_replace('/[^+\d]/', '', $header['settings']['company_phone']);
+
         return array_merge($header, [
             'main_menus' => $objects($header['main_menus']),
             'brands' => $objects($brands),

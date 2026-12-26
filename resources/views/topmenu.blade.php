@@ -62,7 +62,7 @@
 						</div>
 						@if($topBar['settings'])
 						<div class="topicons hidedesk">								
-							<a href="tel:{{ $topBar['settings']['company_phone'] }}" class="text-sm text-gray-700 underline">
+							<a href="{{ $topBar['settings']['phone_link'] }}" class="text-sm text-gray-700 underline">
 							<i class="fa fa-phone-square userIcontop" aria-hidden="true"></i></a>
 						</div>
 						<div class="topicons hidedesk">								

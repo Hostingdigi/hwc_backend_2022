@@ -5,6 +5,13 @@
 
     RewriteEngine On
 
+    # STAGING (new.*) - remove at go-live: keep the test site out of search engines.
+    # Applies only to hostnames starting with "new.", never to the live domain.
+    RewriteCond %{HTTP_HOST} ^new\. [NC]
+    RewriteRule ^ - [E=STAGING_NOINDEX:1]
+    RewriteCond %{HTTP_HOST} ^new\. [NC]
+    RewriteRule ^robots\.txt$ robots-staging.txt [L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
@@ -18,4 +25,11 @@
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
+</IfModule>
+
+# STAGING (new.*) - remove at go-live. The REDIRECT_ name is what the variable is called
+# after the request has been passed on to index.php.
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow" env=STAGING_NOINDEX
+    Header always set X-Robots-Tag "noindex, nofollow" env=REDIRECT_STAGING_NOINDEX
 </IfModule>

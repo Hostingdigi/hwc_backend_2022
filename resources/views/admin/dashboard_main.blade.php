@@ -6,57 +6,7 @@
 <!-- BEGIN: Body-->
 @include('admin.includes.mainmenu')
 
-@php
-	$overalltotal = $overallpaid = $overallpending = 0;
-	$overallsales = \App\Models\OrderMaster::where('order_type', '=', '1')->get();
-	if($overallsales) {
-		foreach($overallsales as $overallsale) {
-			$overalltotal = $overalltotal + $overallsale->payable_amount;
-			if($overallsale->order_status == 0) {
-				$overallpending = $overallpending + $overallsale->payable_amount;
-			} else {
-				$overallpaid = $overallpaid + $overallsale->payable_amount;
-			}
-		}
-	}
-
-	$salestotal = $paid = $pending = 0;
-	$currentmonthstart = date('Y-m-01');
-	$currentmonthend = date('Y-m-t');
-	$thismonthsales = \App\Models\OrderMaster::whereBetween('date_entered', [$currentmonthstart, $currentmonthend])->where('order_type', '=', '1')->get();
-	if($thismonthsales) {
-		foreach($thismonthsales as $thismonthsale) {
-			$salestotal = $salestotal + $thismonthsale->payable_amount;
-			if($thismonthsale->order_status == 0) {
-				$pending = $pending + $thismonthsale->payable_amount;
-			} else {
-				$paid = $paid + $thismonthsale->payable_amount;
-			}
-		}
-	}
-	
-	$lastsalestotal = $lastpaid = $lastpending = 0;
-	$lastmonthstart = date('Y-m-01', strtotime('last month'));
-	$lastmonthend = date('Y-m-t', strtotime('last month'));
-	$lastmonthsales = \App\Models\OrderMaster::whereBetween('date_entered', [$lastmonthstart, $lastmonthend])->where('order_type', '=', '1')->get();
-	if($lastmonthsales) {
-		foreach($lastmonthsales as $lastmonthsale) {
-			$lastsalestotal = $lastsalestotal + $lastmonthsale->payable_amount;
-			if($lastmonthsale->order_status == 0) {
-				$lastpending = $lastpending + $lastmonthsale->payable_amount;
-			} else {
-				$lastpaid = $lastpaid + $lastmonthsale->payable_amount;
-			}
-		}
-	}
-	$paidpercentage = $pendingpercentage = 0;
-	$recentorders = \App\Models\OrderMaster::orderBy('order_id', 'desc')->skip(0)->take(10)->get();
-	if($overalltotal > 0) {
-		$paidpercentage = number_format((($overallpaid / $overalltotal) * 100), 2);
-		$pendingpercentage = number_format((($overallpending / $overalltotal) * 100), 2);
-	}
-@endphp
-@if(in_array('21_View', $moduleaccess) || $adminrole == 0)
+@if($canViewOrders)
     <!-- BEGIN: Header-->
 <div class="app-content content">
         <div class="content-overlay"></div>
@@ -71,9 +21,10 @@
                     <div class="row">
                         <div class="col-lg-8 col-md-6 col-12">
 						
+							@foreach(['overall' => 'Overall', 'this_month' => 'This Month ('.now()->format('M Y').')', 'last_month' => 'Last Month ('.now()->startOfMonth()->subMonth()->format('M Y').')'] as $period => $title)
 							<div class="card">
                                 <div class="card-header d-flex justify-content-between align-items-end">
-                                    <h4 class="card-title">Overall Sales</h4>
+                                    <h4 class="card-title">{{ $title }} Sales</h4>
                                     
                                 </div>
                                 <div class="card-content">
@@ -82,19 +33,19 @@
 											<div class="col-md-4">
 												<p class="mb-50 text-bold-600">Sales</p>
                                                 <h2 class="text-bold-400">
-                                                    <span class="text-success">S${{ number_format($overalltotal, 2) }}</span>
+                                                    <span class="text-success">S${{ number_format($sales[$period]['total'], 2) }}</span>
                                                 </h2>
 											</div>
 											<div class="col-md-4">
 												<p class="mb-50 text-bold-600">Paid</p>
                                                 <h2 class="text-bold-400">
-                                                    <span>S${{ number_format($overallpaid, 2) }}</span>
+                                                    <span>S${{ number_format($sales[$period]['paid'], 2) }}</span>
                                                 </h2>
 											</div>
 											<div class="col-md-4">
 												<p class="mb-50 text-bold-600">Pending</p>
                                                 <h2 class="text-bold-400">                                                    
-                                                    <span>S${{ number_format($overallpending, 2) }}</span>
+                                                    <span>S${{ number_format($sales[$period]['pending'], 2) }}</span>
                                                 </h2>
 											</div>
 										</div>
@@ -103,72 +54,7 @@
                                     </div>
                                 </div>
                             </div>
-						
-                            <div class="card">
-                                <div class="card-header d-flex justify-content-between align-items-end">
-                                    <h4 class="card-title">This Month ({{ date('M Y') }}) Sales</h4>
-                                    
-                                </div>
-                                <div class="card-content">
-                                    <div class="card-body pb-0">
-										<div class="row">
-											<div class="col-md-4">
-												<p class="mb-50 text-bold-600">Sales</p>
-                                                <h2 class="text-bold-400">
-                                                    <span class="text-success">S${{ number_format($salestotal, 2) }}</span>
-                                                </h2>
-											</div>
-											<div class="col-md-4">
-												<p class="mb-50 text-bold-600">Paid</p>
-                                                <h2 class="text-bold-400">
-                                                    <span>S${{ number_format($paid, 2) }}</span>
-                                                </h2>
-											</div>
-											<div class="col-md-4">
-												<p class="mb-50 text-bold-600">Pending</p>
-                                                <h2 class="text-bold-400">                                                    
-                                                    <span>S${{ number_format($pending, 2) }}</span>
-                                                </h2>
-											</div>
-										</div>
-                                        
-                                        
-                                    </div>
-                                </div>
-                            </div>
-							
-							<div class="card">
-                                <div class="card-header d-flex justify-content-between align-items-end">
-                                    <h4 class="card-title">Last Month ({{ date('M Y', strtotime('last month')) }}) Sales</h4>
-                                    
-                                </div>
-                                <div class="card-content">
-                                    <div class="card-body pb-0">
-										<div class="row">
-											<div class="col-md-4">
-												<p class="mb-50 text-bold-600">Sales</p>
-                                                <h2 class="text-bold-400">
-                                                    <span class="text-success">S${{ number_format($lastsalestotal, 2) }}</span>
-                                                </h2>
-											</div>
-											<div class="col-md-4">
-												<p class="mb-50 text-bold-600">Paid</p>
-                                                <h2 class="text-bold-400">
-                                                    <span>S${{ number_format($lastpaid, 2) }}</span>
-                                                </h2>
-											</div>
-											<div class="col-md-4">
-												<p class="mb-50 text-bold-600">Pending</p>
-                                                <h2 class="text-bold-400">                                                    
-                                                    <span>S${{ number_format($lastpending, 2) }}</span>
-                                                </h2>
-											</div>
-										</div>
-                                        
-                                        
-                                    </div>
-                                </div>
-                            </div>
+							@endforeach
                         </div>
                         <div class="col-lg-4 col-md-6 col-12">
                             <div class="card">
@@ -181,12 +67,12 @@
                                         <div id="goal-overview-chart" class="mt-75"></div>
                                         <div class="row text-center mx-0">
                                             <div class="col-6 border-top border-right d-flex align-items-between flex-column py-1">
-                                                <p class="mb-50">Paid ({{ $paidpercentage }}%)</p>
-                                                <p class="font-large-1 text-bold-700">{{ number_format($overallpaid, 2) }}</p>
+                                                <p class="mb-50">Paid ({{ $paidPercentage }}%)</p>
+                                                <p class="font-large-1 text-bold-700">{{ number_format($sales['overall']['paid'], 2) }}</p>
                                             </div>
                                             <div class="col-6 border-top d-flex align-items-between flex-column py-1">
-                                                <p class="mb-50">Pending ({{ $pendingpercentage }}%)</p>
-                                                <p class="font-large-1 text-bold-700">{{ number_format($overallpending, 2) }}</p>
+                                                <p class="mb-50">Pending ({{ $pendingPercentage }}%)</p>
+                                                <p class="font-large-1 text-bold-700">{{ number_format($sales['overall']['pending'], 2) }}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -218,39 +104,10 @@
 											</tr>
 										</thead>
 										<tbody>
-										@if(count($recentorders) > 0)
-											@foreach($recentorders as $order)
+										@forelse($recentOrders as $order)
 												<tr>
 														
 														<td>
-														@php
-															$orderid = $order->order_id;
-															if(strlen($orderid) == 3) {
-																$orderid = date('Ymd', strtotime($order->date_entered)).'0'.$orderid;
-															} elseif(strlen($orderid) == 2) {
-																$orderid = date('Ymd', strtotime($order->date_entered)).'00'.$orderid;
-															} elseif(strlen($orderid) == 1) {
-																$orderid = date('Ymd', strtotime($order->date_entered)).'000'.$orderid;
-															} else {
-																$orderid = date('Ymd', strtotime($order->date_entered)).$orderid;
-															}
-															
-															$deliveryin = $collectstatus = '';
-															$delivery = \App\Models\ShippingMethods::where('Id', '=', $order->ship_method)->select('EnName')->first();
-															if($delivery) {
-																if(strpos($delivery->EnName, 'Self Collection') !== false) {
-																	$deliveryin = 'Self Collection';
-																}
-															}
-																												
-															$selfcollection = \App\Models\SelfCollectionInfo::where('order_id', '=', $order->order_id)->select('collection_status')->first();
-															
-															if($selfcollection) {
-																$collectstatus = $selfcollection->collection_status;
-															}
-															
-														@endphp
-														
 														{{ $order->order_id }}
 														</td>
 														<td>{{ date('d M Y', strtotime($order->date_entered)) }}</td>
@@ -263,16 +120,15 @@
 																Quotation
 															@endif
 														</td>
-														<td>@if($deliveryin != '') {{ $deliveryin }} @elseif($order->delivery_times == 1) Single Delivery @else Multiple Delivery @endif</td>
-														<td>@if($order->order_status == 0) Payment Pending @elseif($order->order_status == 1) Paid, Shipping Pending @elseif($order->order_status == 2) Shipped @elseif($order->order_status == 3) Shipped @elseif($order->order_status == 4) Delivered @elseif($order->order_status == 5) On the Way To You @elseif($order->order_status == 6) Partially Delivered @elseif($order->order_status == 7) Partially Refund @elseif($order->order_status == 8) Fully Refund @elseif($order->order_status == 9) Ready For Collection @endif</td>
+														<td>@if(str_contains($shippingNames[$order->ship_method] ?? '', 'Self Collection')) Self Collection @elseif($order->delivery_times == 1) Single Delivery @else Multiple Delivery @endif</td>
+														<td>{{ \App\Models\OrderMaster::STATUSES[(int) $order->order_status] ?? '' }}</td>
 														<td align="center">											
 														<a href="{{ url('/admin/orders/'.$order->order_id) }}"><i class="fa fa-search" aria-hidden="true"></i></a>
 														</td>
 												</tr>
-											@endforeach
-										@else
-											<tr><td colspan="9" align="center">No Records Found</td></tr>
-										@endif
+										@empty
+											<tr><td colspan="8" align="center">No Records Found</td></tr>
+										@endforelse
 										</tbody>
 										</table>
 									</div>                        
@@ -292,6 +148,7 @@
     <div class="drag-target"></div>
 @include('admin.includes.footer')
 
+@if($canViewOrders)
 <script type="text/javascript">
 $(window).on("load", function () {
 	var $primary = '#7367F0';
@@ -361,7 +218,7 @@ $(window).on("load", function () {
 		stops: [0, 100]
 	  },
 	},
-	series: [{{ $paidpercentage }}],
+	series: [{{ $paidPercentage }}],
 	stroke: {
 	  lineCap: 'round'
 	},
@@ -377,3 +234,4 @@ $(window).on("load", function () {
 });	
 
 </script>
+@endif

@@ -234,4 +234,7 @@ Route::get('/mobileversions', [CommonMobileController::class, 'mobileversions'])
 // Admin routes (must be registered before the /{urlkey} catch-all)
 require __DIR__ . '/admin.php';
 
+// For search engines; no session or cookies needed
+Route::get('/sitemap.xml', HWCController\SitemapController::class)->withoutMiddleware('web');
+
 Route::get('/{urlkey}', [HWCController\HomeController::class, 'staticpages']);

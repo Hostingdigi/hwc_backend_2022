@@ -82,17 +82,18 @@ Pick a quiet hour, and keep the old app's folder untouched for rollback.
 3. **Maintenance on.** Run `php artisan down` in the **old** app folder.
 4. **Migrate.** Run `php artisan migrate --force` in the new folder. The changes only add tables and columns, so the old app still runs on this database if you roll back.
 5. **Switch.** In cPanel, set the domain's PHP version to 8.3 and its document root to `~/hwc_l13/public`. If the domain is the account's main domain, `public_html` can't be re-pointed: rename it, then symlink `public_html` to `~/hwc_l13/public`.
-6. **Finish:**
+6. **Remove the staging search block:** delete the two `STAGING (new.*)` blocks in `public/.htaccess` and the file `public/robots-staging.txt`. They only match hostnames starting with `new.`, so the live domain is not blocked if this is missed. Check that `https://<domain>/robots.txt` does not say `Disallow: /`.
+7. **Finish:**
    ```
    php artisan storage:link
    php artisan optimize
    php artisan app:preflight
    ```
    Preflight must show no FAIL rows. Gateways must be **live**, and `STRIPE_WEBHOOK_SECRET` must be set.
-7. **Stripe live webhook.** Add `https://<domain>/api/webhooks/stripe` (`payment_intent.succeeded`) in live mode, put its secret in `.env`, then run `php artisan config:cache`.
-8. **Cron.** Change the existing cron line to the new folder and PHP 8.3, as in A7.
-9. **Smoke test.** Open the home page, a product, the cart, and an admin sign-in. Then place one real order with a small card payment and refund it from the Stripe dashboard.
-10. **Watch for the first day.** Check `storage/logs` (especially `PAYMENT VERIFICATION FAILED`), `php artisan queue:failed`, and new orders in the admin.
+8. **Stripe live webhook.** Add `https://<domain>/api/webhooks/stripe` (`payment_intent.succeeded`) in live mode, put its secret in `.env`, then run `php artisan config:cache`.
+9. **Cron.** Change the existing cron line to the new folder and PHP 8.3, as in A7.
+10. **Smoke test.** Open the home page, a product, the cart, and an admin sign-in. Then place one real order with a small card payment and refund it from the Stripe dashboard.
+11. **Watch for the first day.** Check `storage/logs` (especially `PAYMENT VERIFICATION FAILED`), `php artisan queue:failed`, and new orders in the admin.
 
 ### Rollback
 

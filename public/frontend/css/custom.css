@@ -51,3 +51,35 @@
 .checkout button.ord-btn.ord-btn--secondary{background:#fff;color:#343a40;border:2px solid #343a40}
 .checkout button.ord-btn.ord-btn--secondary:hover,.checkout button.ord-btn.ord-btn--secondary:focus{background:#343a40;color:#fffb00}
 .checkout button.ord-btn[disabled]{opacity:.6;cursor:wait}
+
+/* HC-018: no horizontal overflow, and the hero banner shown whole */
+/* Hero: the box has the shape of the banner images (1920x720 = 8:3) at every width, so nothing is cropped.
+   An image of another shape is shown whole on the dark background. */
+#hero{height:auto!important;aspect-ratio:8/3}
+#hero .carousel-item{background-size:contain;background-position:center}
+/* Header rows sit directly in a full width box without padding, so their -15px margins stuck out */
+@media (min-width:481px){.header-section .container-fulid>.row{margin-left:0;margin-right:0}}
+/* Product cards: .card-deck and its .row both had -15px margins */
+@media (min-width:576px){.card-deck>.row{margin-left:0;margin-right:0}}
+@media (max-width:575.98px){.card-deck .card-body>.row{margin-left:0;margin-right:0}}
+/* Six cards in a row: the buttons (min-width 167px) were wider than the card */
+@media (min-width:992px) and (max-width:1366px){.card-deck .card .site-btn{min-width:0;width:100%;padding:12px 4px;font-size:12px}}
+/* Phone / email at the top: was a fixed 310px, wider than its column */
+@media (min-width:576px) and (max-width:991.98px){.topmenuadj .texttop{width:auto;overflow-wrap:anywhere}}
+/* Header on large phones: logo, icons and menu button in one row, the search box under it. It was built from
+   negative offsets: the icons ran off the page and the menu bar covered the search box.
+   z-index stays under the category / brand panels (.sidenav, 5). */
+@media (min-width:481px) and (max-width:767.98px){
+.topmenuadj .texttop,.topmenuadj .texttop2{width:auto}
+.header-section{position:relative}
+.header-top{margin-top:0}
+.logoAdj{left:0;z-index:2}
+.usAdj-hide{position:absolute;top:13px;left:auto;right:60px;width:auto!important;max-width:none;padding:0;z-index:3}
+.usernewtext{position:static;padding:0 10px 10px;text-align:left;color:#f5fb01}
+.main-navbar .slicknav_menu{position:absolute;top:16px;left:0;right:15px;width:auto;z-index:4;background:0 0;pointer-events:none}
+.main-navbar .slicknav_btn,.main-navbar .slicknav_nav{pointer-events:auto}
+.main-navbar .slicknav_nav{background:#000;position:relative;top:12px}
+#hero{top:0;margin-top:0;z-index:1}
+}
+/* Home banner carousel arrows: were 30px outside the page on screens without side space */
+@media (max-width:1399.98px){.add-section .prevss i{left:-10px!important}.add-section .nextss i{right:-10px!important}}

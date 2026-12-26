@@ -6,7 +6,7 @@
 			<div class="emailbox"><span class="emailadj"><img src="{{ url('img/mail.png') }}" alt=""> {{ $topBar['settings']['admin_email'] }}</span><img src="{{ url('img/banner/bg-content.png') }}" alt="" class="imagehide"></div>
 			</div>
 			<div class="col-md-4" style="margin:0; padding:0;">
-				<div class="phonebox"><span class="phoneadj"><img src="{{ url('img/phone.png') }}" alt="">{{ $topBar['settings']['company_phone'] }}</span></div>
+				<div class="phonebox"><span class="phoneadj"><img src="{{ url('img/phone.png') }}" alt=""><a href="{{ $topBar['settings']['phone_link'] }}" style="color:inherit;">{{ $topBar['settings']['company_phone'] }}</a></span></div>
 			</div>
 		</div>
 	</div>
