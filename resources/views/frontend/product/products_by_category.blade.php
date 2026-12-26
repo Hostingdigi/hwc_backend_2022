@@ -45,7 +45,7 @@
 					<div class="tab-content">
 						<div class="tab-pane fade show active" id="grid" role="tabpanel">
 							<div class="row" id="productslist">	
-								@includeWhen($products->isNotEmpty(), 'includes.products', $products)
+								@include('includes.products')
 							</div>
 						</div>
 					</div>

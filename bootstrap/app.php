@@ -34,6 +34,11 @@ return Application::configure(basePath: dirname(__DIR__))
             // Atome server callback (the callbackUrl sent with each payment). No session/CSRF; the body is
             // only a trigger, the payment is re-checked with Atome. Throttled: anyone can call it.
             Route::match(['get', 'post'], 'atomecallback', AtomeCallbackController::class)->middleware('throttle:60,1');
+
+            // USE_LIVE_MEDIA (staging / local): an upload missing on this server comes from the live site.
+            // Existing files never reach Laravel (the web server serves them), so only missing ones get here;
+            // with USE_LIVE_MEDIA off they get a 404 as before.
+            Route::get('uploads/{path}', \App\Http\Controllers\LiveMediaController::class)->where('path', '.*');
         },
     )
     // Sanctum registers its prune command only when running in console; the admin "Run now"

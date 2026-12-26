@@ -75,81 +75,11 @@
 					<div class="tab-content">
 						<div class="tab-pane fade show active" id="grid" role="tabpanel">
 							<div class="row" id="typeslist">	
-							@foreach($types as $type)
-								@php
-									$productscount = 0;
-									$productscount += $type->products_count;
-								@endphp
-								@foreach($type->children as $subtype)
-									@php
-										$productscount += $subtype->products()->where('ProdStatus' , 1)->ofActiveBrand()
-											->count();
-									@endphp																				
-								@endforeach
-								<div class="col-lg-3 col-md-6">
-									<div class="tab-item">
-										<div class="tab-img">
-											<a href="{{ url((count($type->children) > 0 ? 'categories/' : 'category/').$type->UniqueKey) }}">
-											@if(trim($type->Image) != '' && file_exists(public_path('/uploads/category/'.$type->Image)))
-												<img class="main-img img-fluid" src="{{ url('/uploads/category/'.$type->Image) }}" alt="{{ $type->EnName }}" title="{{ $type->EnName }}">
-												<img class="sec-img img-fluid" src="{{ url('/uploads/category/'.$type->Image) }}" alt="{{ $type->EnName }}" title="{{ $type->EnName }}">
-											@else
-												<img class="main-img img-fluid" src="{{ url('/images/noimage.png') }}" alt="{{ $type->EnName }}" title="{{ $type->EnName }}">																
-											@endif
-											</a>
-										</div>
-										<div class="caption">
-											<a href="{{ url((count($type->children) > 0 ? 'categories/' : 'category/').$type->UniqueKey) }}">
-												<h4 class="pt-3 pb-1">{{ $type->EnName }}</h4>
-												<p>{{ $productscount }} Products</p>
-											</a>
-										</div>	
-									</div>
-								</div>
-							@endforeach
+							@include('frontend.product.partials.type-cards')
 							</div>
 						</div>
 					</div>
 					<div class="pagination-box" style="float:right;">
-						@if ($types->hasPages() && 1==2)
-							<ul class="list-unstyled list-inline text-center">
-								{{-- Previous Page Link --}}
-								@if ($types->onFirstPage())
-									<li class="disabled list-inline-item"><span><<</span></li>
-								@else
-									<li class="list-inline-item"><a href="{{ $types->appends($_GET)->previousPageUrl() }}" rel="prev"><<</a></li>
-								@endif
-
-								@if($types->currentPage() > 3)
-									<li class="hidden-xs list-inline-item"><a href="{{ $types->appends($_GET)->url(1) }}">1</a></li>
-								@endif
-								@if($types->currentPage() > 4)
-									<li class="list-inline-item"><span>...</span></li>
-								@endif
-								@foreach(range(1, $types->lastPage()) as $i)
-									@if($i >= $types->currentPage() - 2 && $i <= $types->currentPage() + 2)
-										@if ($i == $types->currentPage())
-											<li class="active list-inline-item"><a href="">{{ $i }}</a></li>
-										@else
-											<li class="list-inline-item"><a href="{{ $types->appends($_GET)->url($i) }}">{{ $i }}</a></li>
-										@endif
-									@endif
-								@endforeach
-								@if($types->currentPage() < $types->lastPage() - 3)
-									<li class="list-inline-item"><span>...</span></li>
-								@endif
-								@if($types->currentPage() < $types->lastPage() - 2)
-									<li class="hidden-xs list-inline-item"><a href="{{ $types->appends($_GET)->url($types->lastPage()) }}">{{ $types->lastPage() }}</a></li>
-								@endif
-
-								{{-- Next Page Link --}}
-								@if ($types->hasMorePages())
-									<li class="list-inline-item"><a href="{{ $types->appends($_GET)->nextPageUrl() }}" rel="next">>></a></li>
-								@else
-									<li class="disabled  list-inline-item"><span>>></span></li>
-								@endif
-							</ul>
-						@endif
 						
 						@if($types->total() > 20)
 							<a href="javascript:void(0);" id="loadmore" class="loadmorebtn mx-auto">Load More</a>
@@ -177,7 +107,7 @@ $(document).ready(function() {
 		$.ajax({
 			type: "POST",
 			url: '{{ url("/") }}/gettypeslist',				
-			data: {'page': pagenum, 'sortby': sortby, 'show': showrecord},
+			data: {'page': pagenum, 'sortby': sortby, 'show': showrecord, 'parent': '{{ $parentId }}'},
 			headers: {'X-CSRF-TOKEN': token},		
 			success: function(response) {
 				//console.log(response);

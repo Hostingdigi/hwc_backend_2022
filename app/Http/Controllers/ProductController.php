@@ -3,927 +3,574 @@
 namespace App\Http\Controllers;
 
 use App\Models as HWCModel;
+use App\Jobs\SendProductEnquiryEmail;
+use App\Mail\TemplateMail;
 use App\Models\Bannerads;
 use App\Models\Brand;
 use App\Models\BrandPrice;
 use App\Models\Category;
 use App\Models\EmailTemplate;
 use App\Models\PageContent;
+use App\Models\PaymentMethods;
 use App\Models\PaymentSettings;
+use App\Models\Price;
 use App\Models\Product;
+use App\Models\ProductEnquiry;
 use App\Models\ProductGallery;
 use App\Models\ProductOptions;
 use App\Models\ProductReviews;
 use App\Models\Settings;
-use Illuminate\Support\Facades\DB;
+use App\Services\OrderServices;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\Validator;
 
+/**
+ * Storefront product pages: category / sub category / all categories, brands, brand products,
+ * product details, promotions, new arrivals, search, and their "Load More" endpoints.
+ *
+ * Every listing shows only what a customer may buy: active products of an active (or no) brand,
+ * hidden from the current punchout client when its brand is (Product::visibleToPunchout). Sort and
+ * page size come from fixed choices, filter ids are bound as integers.
+ */
 class ProductController extends Controller
 {
-    /**
-     * Create a new controller instance.
-     *
-     * @return void
-     */
-    /*public function __construct()
-    {
-    $this->middleware('auth');
-    }*/
+    /** Product sort choices of the listings (descending, as the listing pages show them). */
+    private const PRODUCT_SORTS = ['DisplayOrder', 'EnName', 'StandardPrice', 'Price'];
+    /** Category sort choices (ascending). */
+    private const CATEGORY_SORTS = ['DisplayOrder', 'EnName'];
+    private const PAGE_SIZES = [20, 28, 36, 60];
 
-    /**
-     * Show the application dashboard.
-     *
-     * @return \Illuminate\Contracts\Support\Renderable
-     */
+    /** The columns a product card needs (includes/products). */
+    private const CARD_COLUMNS = ['Id', 'UniqueKey', 'Image', 'EnName', 'Price', 'Quantity', 'enquiryProduct', 'onlineExclusive'];
+
+    // ---------------------------------------------------------------- categories
+
+    /** The products of one category (/category/{key}), filtered by brand. */
     public function productsByCategory($category, Request $request)
     {
-        $page = $request->input('page',1);
-        $show = $request->input('show',20);
-        $sortby = $request->input('sortby','DisplayOrder');
+        [$page, $show, $sortby] = $this->listing($request);
 
-        $categoryid = $parentlevel = $parentcategoryid = $grandparentcategoryid = 0;
-        $brandids = $catids = $producttags = [];
-        $parentname = $parenturl = $categoryname = $urlkey = $grandparentname = $grandparenturl = '';
-        // Bound, not built into the SQL (the key comes from the URL); inactive and deleted categories are not shown
-        $categorydata = Category::select('TypeId','ParentLevel','EnName','UniqueKey')->active()->whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $category))])->first();
-        $bid = $join = '';
+        $categorydata = Category::select('TypeId', 'ParentLevel', 'EnName', 'UniqueKey')->active()
+            ->whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $category))])->first();
 
-        if (!$categorydata)
-        {
-            $brands = Brand::select('BrandId as id','EnName as name')->where('BrandStatus', 1)->visibleToPunchout()->orderBy('DisplayOrder')->get();
+        $categoryid = $categorydata->TypeId ?? 0;
+        $parentlevel = $categorydata->ParentLevel ?? 0;
+        $categoryname = $parentname = $categorydata->EnName ?? '';
+        $urlkey = $parenturl = $categorydata->UniqueKey ?? '';
+        $grandparentname = $grandparenturl = '';
+
+        // breadcrumb: up to the parent and grandparent
+        $ancestors = $categorydata ? $this->ancestors($categorydata) : [];
+        if (isset($ancestors[0])) {
+            [$parentname, $parenturl] = [$ancestors[0]->EnName, $ancestors[0]->UniqueKey];
+        }
+        if (isset($ancestors[1])) {
+            [$grandparentname, $grandparenturl] = [$ancestors[1]->EnName, $ancestors[1]->UniqueKey];
         }
 
-        if ($categorydata)
-        {
-            $categoryid = $categorydata->TypeId;
-            $parentlevel = $categorydata->ParentLevel;
-            $categoryname = $categorydata->EnName;
-            $urlkey = $categorydata->UniqueKey;
-            $parentname = $categorydata->EnName;
-            $parenturl = $categorydata->UniqueKey;
-            $categoryname = $categorydata->EnName;
-            $catids[] = $categoryid;
-            
-            if ($categorydata->ParentLevel > 0) 
-            {
-                $parentcategory = Category::where('TypeId', '=', $categorydata->ParentLevel)->first();
-                if ($parentcategory)
-                {
-                    $parentname = $parentcategory->EnName;
-                    $parenturl = $parentcategory->UniqueKey;
-                    $parentcategoryid = $categorydata->ParentLevel;
-                    $catids[] = $parentcategoryid;
-                    if ($parentcategory->ParentLevel > 0) {
-                        $grandparentcategory = Category::select('EnName','UniqueKey')->where('TypeId', $parentcategory->ParentLevel)->first();
-                        if ($grandparentcategory) {
-                            $grandparentname = $grandparentcategory->EnName;
-                            $grandparenturl = $grandparentcategory->UniqueKey;
-                            $grandparentcategoryid = $parentcategory->ParentLevel;
-                            $catids[] = $grandparentcategoryid;
-                        }
-                    }
-                }
-            }
+        $brandIds = $this->ids($request->input('bid'));
+        $bid = implode(',', $brandIds);
 
-            if ($request->filled('bid'))
-            {
-                $bid = $this->sqlIdList($request->bid);
-                $join .= $join != '' ? ' AND Brand IN (' . $bid . ')' : 'Brand IN (' . $bid . ')';
-            }
-            
-            $brandids = Product::whereIn('Types', $catids)->where('ProdStatus', 1)->visibleToPunchout()->ofActiveBrand()
-                ->distinct()->pluck('Brand')->toArray();
-            $brands = Brand::select('BrandId as id','EnName as name')->where('BrandStatus',1)
-                ->visibleToPunchout()
-                ->when($brandids, fn($q) => $q->whereIn('BrandId', $brandids))
-                ->orderBy('DisplayOrder')->get();
-        }
+        // the brand filter: brands of this category and its parents
+        $catIds = array_merge([$categoryid], array_map(fn ($c) => (int) $c->TypeId, $ancestors));
+        $brands = Brand::select('BrandId as id', 'EnName as name')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
+            ->when($categorydata, fn ($q) => $q->whereIn('BrandId', $this->shownProducts()->whereIn('Types', $catIds)->select('Brand')))
+            ->orderBy('DisplayOrder')->get();
 
-        $producttags = Product::where(['Types' => $categoryid, 'ProdStatus' => 1])
-            ->visibleToPunchout()->ofActiveBrand()
-            ->whereNotNull('ProdTags')
-            ->where('ProdTags', '<>', '')
-            ->when($join, fn($q) => $q->whereRaw($join))
-            ->distinct()
-            ->orderBy('ProdTags')
-            ->pluck('ProdTags');
+        $inCategory = fn () => $this->shownProducts()->where('Types', $categoryid)->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $producttags = $this->productTags($inCategory());
+        $products = $inCategory()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
-        $products = Product::where(['Types' => $categoryid, 'ProdStatus' => 1])
-            ->visibleToPunchout()->ofActiveBrand()
-            ->when($join, fn($q) => $q->whereRaw($join))
-            ->orderByDesc($sortby)->paginate($show);
-
-        $favproducts = getFavProductsIds();
-        $adbanners = getBanners('types');
-
-        return view('frontend.product.products_by_category', compact('products', 'parentname', 'parenturl', 'parentlevel', 'categoryname', 'grandparenturl', 'grandparentname', 'page', 'show', 'sortby', 'urlkey', 'brands', 'bid', 'favproducts', 'producttags', 'adbanners', 'categoryid'));
+        return view('frontend.product.products_by_category', $this->withCards($products, compact('products', 'parentname', 'parenturl', 'parentlevel', 'categoryname',
+            'grandparenturl', 'grandparentname', 'page', 'show', 'sortby', 'urlkey', 'brands', 'bid', 'producttags', 'categoryid') + [
+            'adbanners' => getBanners('types'),
+        ]));
     }
 
+    /** The sub categories of a category (/categories/{key}); without any, its products. */
     public function listSubCategories($category, Request $request)
     {
-        $page = $request->input('page',1);
-        $show = $request->input('show',20);
-        $sortby = $request->input('sortby','DisplayOrder');
-        // $sortby.='d';
-        $parentlevel = 0;
-        $products = $types = $subcategories = $subsubcategories = $categories = [];
-        $categoryids = [0];
-        $parentname = $parenturl = $categoryname = '';
+        [$page, $show, $sortby] = $this->listing($request, self::CATEGORY_SORTS);
+
         $categorydata = Category::findActiveByKey((string) $category);
-        
-        if(!$categorydata) return redirect()->back();
-
-        $parentlevel = $categorydata->ParentLevel;
-        $categoryname = $categorydata->EnName;
-        $urlkey = $category;
-
-        $parentcategory = Category::where('TypeId', '=', $parentlevel)->where('TypeStatus', '=', '1')->first();
-        if ($parentcategory) {
-            $parentname = $parentcategory->EnName;
-            $parenturl = $parentcategory->UniqueKey;
+        if (!$categorydata) {
+            return redirect()->back();
         }
 
-        $types = $categorydata->children()->selectRaw('TypeId, LOWER(UniqueKey) as UniqueKey,Image,EnName')
-            ->where('TypeStatus', 1)
-            ->with('children', fn($q) => $q->where('TypeStatus', 1))
-            ->withCount(['products' => fn($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])
-            ->orderBy($sortby)->paginate($show);
+        $types = $this->subCategories((int) $categorydata->TypeId, $sortby, $show);
+        if ($types->isEmpty()) {
+            return redirect('category/' . $category);
+        }
 
-        if($types->isEmpty()) return redirect('category/' . $category);
-        
-        $categories = Category::selectRaw('TypeId, LOWER(UniqueKey) as UniqueKey,Image,EnName')
-            ->where(['ParentLevel' => $categorydata->TypeId, 'TypeStatus' => 1])
-            ->with('children', fn($q) => $q->selectRaw('TypeId,ParentLevel,LOWER(UniqueKey) as UniqueKey,EnName')
-                ->where('TypeStatus', 1)->orderBy('DisplayOrder'))
+        $parent = Category::active()->where('TypeId', $categorydata->ParentLevel)->first(['EnName', 'UniqueKey']);
+
+        // the side menu: the sub categories and theirs
+        $categories = Category::selectRaw('TypeId, LOWER(UniqueKey) as UniqueKey, Image, EnName')->active()->where('ParentLevel', $categorydata->TypeId)
+            ->with('children', fn ($q) => $q->selectRaw('TypeId, ParentLevel, LOWER(UniqueKey) as UniqueKey, EnName')->active()->orderBy('DisplayOrder'))
             ->orderByDesc('DisplayOrder')->get();
 
-        $categoryids[] = $categorydata->TypeId;
-        $subcategories = Category::where('ParentLevel', '=', $categorydata->TypeId)->where('TypeStatus', '=', '1')->get();
-        foreach ($subcategories as $subcategory)
-        {
-            $categoryids[] = $subcategory->TypeId;
-            $subsubcategories = Category::where(['ParentLevel' => $subcategory->TypeId, 'TypeStatus' => 1])
-                ->pluck('TypeId')->toArray();
-            $categoryids = array_merge($categoryids,$subsubcategories);
-        }
-
-        $adbanners = Bannerads::onPage('types')->get();
-        return view('frontend.product.types', compact('types', 'categoryname', 'page', 'show', 'sortby', 'urlkey', 'parentlevel', 'products', 'categories', 'parenturl', 'parentname', 'adbanners'));
+        return view('frontend.product.types', $this->categoryCards($types) + [
+            'types' => $types,
+            'categoryname' => $categorydata->EnName,
+            'page' => $page, 'show' => $show, 'sortby' => $sortby,
+            'urlkey' => $category,
+            'parentlevel' => $categorydata->ParentLevel,
+            'parentId' => (int) $categorydata->TypeId,
+            'products' => [],
+            'categories' => $categories,
+            'parenturl' => $parent->UniqueKey ?? '',
+            'parentname' => $parent->EnName ?? '',
+            'adbanners' => Bannerads::onPage('types')->get(),
+        ]);
     }
 
+    /** All top categories (/types). */
     public function alltypes(Request $request)
     {
-        $show = 20;
-        $page = 1;
-        $sortby = 'DisplayOrder';
-        if (isset($request->page)) {
-            $page = $request->page;
-        }
-        if (isset($request->show)) {
-            $show = $request->show;
-        }
-        if (isset($request->sortby)) {
-            $sortby = $request->sortby;
-        }
-        $categoryid = $parentlevel = 0;
+        [$page, $show, $sortby] = $this->listing($request, self::CATEGORY_SORTS);
+        $types = $this->subCategories(0, $sortby, $show);
 
-        $types = Category::where('TypeStatus', '=', '1')->where('ParentLevel', '=', '0')->orderBy($sortby, 'asc')->paginate($show);
-
-        return view('frontend.product.alltypes', compact('types', 'page', 'show', 'sortby'));
-
+        return view('frontend.product.alltypes', $this->categoryCards($types) + compact('types', 'page', 'show', 'sortby'));
     }
 
+    /** "Load More" of /types and /categories/{key} (parent: the category, 0 = top categories). */
     public function gettypeslist(Request $request)
     {
-        $show = 20;
-        $page = 1;
-        $sortby = 'DisplayOrder';
-        if (isset($request->page)) {
-            $page = $request->page;
-        }
-        if (isset($request->show)) {
-            $show = $request->show;
-        }
-        if (isset($request->sortby)) {
-            $sortby = $request->sortby;
-        }
-        $categoryid = $parentlevel = 0;
+        [, $show, $sortby] = $this->listing($request, self::CATEGORY_SORTS);
+        $types = $this->subCategories(max(0, (int) $request->input('parent', 0)), $sortby, $show);
 
-        $content = '';
-
-        $types = Category::where('TypeStatus', '=', '1')->where('ParentLevel', '=', '0')->orderBy($sortby, 'asc')->paginate($show);
-
-        if ($types) {
-            foreach ($types as $type) {
-                $productscount = 0;
-                $catproducts = Product::where('Types', '=', $type->TypeId)->where('ProdStatus', '=', '1')->ofActiveBrand()->count();
-                $productscount = $productscount + $catproducts;
-                $subtypes = Category::where('ParentLevel', '=', $type->TypeId)->where('TypeStatus', '=', '1')->get();
-                if (count($subtypes) > 0) {
-                    foreach ($subtypes as $subtype) {
-                        $subcatproducts = Product::where('Types', '=', $subtype->TypeId)->where('ProdStatus', '=', '1')->ofActiveBrand()->count();
-                        $productscount = $productscount + $subcatproducts;
-                        $subsubcats = [];
-                        $subsubcats = Category::where('ParentLevel', '=', $subtype->TypeId)->where('TypeStatus', '=', '1')->orderBy('EnName', 'ASC')->get();
-                        if (count($subsubcats) > 0) {
-                            foreach ($subsubcats as $subsubcat) {
-                                $subsubcatproducts = Product::where('Types', '=', $subsubcat->TypeId)->where('ProdStatus', '=', '1')->ofActiveBrand()->count();
-                                $productscount = $productscount + $subsubcatproducts;
-                            }
-                        }
-                    }
-                }
-                $content .= '<div class="col-lg-3 col-md-6"><div class="tab-item"><div class="tab-img">';
-
-                $typeurl = url('categories/' . $type->UniqueKey);
-                $categoryurl = url('category/' . $type->UniqueKey);
-
-                if (count($subtypes) > 0) {
-                    $content .= '<a href="' . $typeurl . '">';
-                } else {
-                    $content .= '<a href="' . $categoryurl . '">';
-                }
-
-                $typeimage = url('/uploads/category/' . $type->Image);
-                $noimage = url('/images/noimage.png');
-                if ($type->Image != '' && file_exists(public_path('/uploads/category/' . $type->Image))) {
-                    $content .= '<img class="main-img img-fluid" src="' . $typeimage . '"  alt="' . $type->EnName . '">';
-                    $content .= '<img class="sec-img img-fluid" src="' . $typeimage . '"  alt="' . $type->EnName . '">';
-                } else {
-                    $content .= '<img class="main-img img-fluid" src="' . $noimage . '" alt="' . $type->EnName . '" >';
-                }
-                $content .= '</a></div><div class="caption">';
-
-                if (count($subtypes) > 0) {
-                    $content .= '<a href="' . $typeurl . '">';
-                } else {
-                    $content .= '<a href="' . $categoryurl . '">';
-                }
-
-                $content .= '<h4 class="pt-3 pb-1">' . $type->EnName . '</h4></a><p>' . $productscount . ' Products</p>';
-
-                $content .= '</div></div></div>';
-
-            }
-        }
-        echo $content;
+        return response(view('frontend.product.partials.type-cards', $this->categoryCards($types) + ['types' => $types])->render());
     }
 
+    // ---------------------------------------------------------------- brands
+
+    /** All brands A-Z (/brands), searched by name, or one letter. */
     public function brands(Request $request)
     {
-        $filter = $brandname = '';
-        if (isset($request->filter)) {
-            $filter = $request->filter;
-        }
-        if (isset($request->brandname)) {
-            $brandname = $request->brandname;
-        }
-        return view('frontend.product.brands', compact('filter', 'brandname'));
+        $filter = (string) $request->input('filter', '');
+        $brandname = mb_substr(trim((string) $request->input('brandname', '')), 0, 100);
+
+        $brandGroups = Brand::select('BrandId', 'EnName', 'UniqueKey')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
+            ->when($brandname !== '', fn ($q) => $q->where('EnName', 'like', '%' . addcslashes($brandname, '%_\\') . '%'))
+            ->orderBy('EnName')->get()
+            ->groupBy(function ($brand) {
+                $first = strtoupper(mb_substr(ltrim((string) $brand->EnName), 0, 1));
+
+                return ctype_digit($first) ? '0-9' : $first;
+            });
+
+        return view('frontend.product.brands', compact('filter', 'brandname', 'brandGroups'));
     }
 
+    /** The products of one brand (/brand/{key}), filtered by category. */
     public function branditems($brand, Request $request)
     {
-        $page = $request->input('page',1);
-        $show = $request->input('show',20);
-        $sortby = $request->input('sortby','DisplayOrder');
-        
-        $join = $parentlevel = $catid = $bid = '';
-        $producttags = $parentcats = $subcats = [];
-        $categories = collect();
+        [$page, $show, $sortby] = $this->listing($request);
 
-        if (isset($request->cid)) {
-            $catid = $this->sqlIdList($request->cid);
-            if ($catid > 0) {
-                if ($join != '') {
-                    $join .= ' AND Types IN (' . $catid . ')';
-                } else {
-                    $join .= 'Types IN (' . $catid . ')';
-                }
-            }
-        }
-
-        // A brand hidden from the current punchout client shows only the products allowed
-        // for that client (products.show_for_puchout_clients); with none, it is not found.
-        $branddata = Brand::whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $brand))])->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()->first();
-
-        // Unknown, inactive or deleted brand: the not-found page (the view needs a brand).
+        // A brand hidden from the current punchout client is not found; unknown, inactive and deleted brands neither.
+        $branddata = Brand::whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $brand))])
+            ->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()->first();
         if (!$branddata) {
-            $staticpage = PageContent::where('UniqueKey', 'page-not-found')->first();
-            $bannerads = Bannerads::onPage('page-not-found')->get();
-            return view('frontend.staticpages', compact('staticpage', 'bannerads'));
+            return $this->notFound();
         }
 
-        if ($branddata) {
-            $bid = $branddata->BrandId;
-            $categoryids = Product::where('Brand', $bid)->visibleToPunchout()->select('Types')->pluck('Types');
+        $bid = $branddata->BrandId;
+        $catIds = $this->ids($request->input('cid'));
+        $catid = implode(',', $catIds);
 
-            if (!empty($categoryids)) $categories = Category::select('TypeId as id','EnName as name')->whereIn('TypeId', $categoryids)->where('TypeStatus', '=', '1')->get();
-        }
+        $categories = Category::select('TypeId as id', 'EnName as name')->active()
+            ->whereIn('TypeId', $this->shownProducts()->where('Brand', $bid)->select('Types'))->get();
 
-        $producttags = Product::when($branddata, fn($q) => $q->where(['Brand' => $bid, 'ProdStatus' => 1]),
-                fn($q) => $q->whereRaw('1=2'))
-            ->visibleToPunchout()->ofActiveBrand()
-            ->whereNotNull('ProdTags')
-            ->where('ProdTags', '<>', '')
-            ->when($join, fn($q) => $q->whereRaw($join))
-            ->distinct()
-            ->orderBy('ProdTags')
-            ->pluck('ProdTags');
+        $ofBrand = fn () => $this->shownProducts()->where('Brand', $bid)->when($catIds, fn ($q) => $q->whereIn('Types', $catIds));
+        $producttags = $this->productTags($ofBrand());
+        $products = $ofBrand()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
-        $products = Product::select('Id','UniqueKey','Image','EnName','Price','Quantity')
-            ->when($branddata, fn($q) => $q->where(['Brand' => $bid, 'ProdStatus' => 1]),
-                fn($q) => $q->whereRaw('1=2'))
-            ->visibleToPunchout()->ofActiveBrand()
-            ->when($join, fn($q) => $q->whereRaw($join))
-            ->orderByDesc($sortby)->paginate($show);
-
-        $favproducts = getFavProductsIds();
-        $adbanners = Bannerads::onPage('brands')->get();
-
-        return view('frontend.product.branditems', compact('products', 'branddata', 'categories', 'brand', 'sortby', 'show', 'page', 'catid', 'bid', 'favproducts', 'adbanners', 'producttags'));
+        return view('frontend.product.branditems', $this->withCards($products, compact('products', 'branddata', 'categories', 'brand', 'sortby', 'show', 'page',
+            'catid', 'bid', 'producttags') + ['adbanners' => Bannerads::onPage('brands')->get()]));
     }
+
+    // ---------------------------------------------------------------- one product
 
     public function productDetails(Request $request, $productKey)
     {
+        $productdetail = Product::where(['UniqueKey' => (string) $productKey, 'ProdStatus' => 1])->ofActiveBrand()->first();
+        if (!$productdetail || $productdetail->isHiddenForPunchout()) {
+            return $this->notFound();
+        }
 
-        $productdetail = HWCModel\Product::where(['UniqueKey' => $productKey, 'ProdStatus' => 1])->ofActiveBrand()->first();
+        // breadcrumb: the top category first, then the sub categories down to the product's own
+        $own = Category::select('TypeId', 'ParentLevel', 'EnName', 'UniqueKey')->where('TypeId', $productdetail->Types)->first();
+        $trail = $own ? array_reverse(array_merge([$own], $this->ancestors($own))) : [];
+        [$category, $categoryurl] = isset($trail[0]) ? [$trail[0]->EnName, $trail[0]->UniqueKey] : ['', ''];
+        [$subcategory, $subcategoryurl] = isset($trail[1]) ? [$trail[1]->EnName, $trail[1]->UniqueKey] : ['', ''];
+        [$childcategory, $childcategoryurl] = isset($trail[2]) ? [$trail[2]->EnName, $trail[2]->UniqueKey] : ['', ''];
 
-		if(empty($productKey) || !$productdetail || $productdetail->isHiddenForPunchout()){
-			$staticpage = HWCModel\PageContent::where('UniqueKey', 'page-not-found')->first();
-			$bannerads = HWCModel\Bannerads::onPage('page-not-found')->get();
-			return view('frontend.staticpages', compact('staticpage', 'bannerads'));
-		}
-    
-        $category = $categoryurl = $subcategory = $subcategoryurl = $childcategory = $childcategoryurl = '';
-		$types = $subtypes = $childtypes = $relatedproducts = [];
-		$typeid = $productdetail->Types;
-		$types = HWCModel\Category::select('EnName','UniqueKey')->where('TypeId', $typeid)->first();
-        if ($types)
-        {
-            $category = $types->EnName;
-            $categoryurl = $types->UniqueKey;
-            if ($types->ParentLevel > 0)
-            {
-                $subtypes = HWCModel\Category::select('EnName','UniqueKey')->where('TypeId', $types->ParentLevel)->first();
-                if ($subtypes)
-                {
-                    $category = $subtypes->EnName;
-                    $categoryurl = $subtypes->UniqueKey;
-                    $subcategory = $types->EnName;
-                    $subcategoryurl = $types->UniqueKey;
-                    if ($subtypes->ParentLevel > 0)
-                    {
-                        $childtypes = HWCModel\Category::select('EnName','UniqueKey')->where('TypeId', $subtypes->ParentLevel)->first();
-                        if ($childtypes)
-                        {
-                            $category = $childtypes->EnName;
-                            $categoryurl = $childtypes->UniqueKey;
-                            $subcategory = $subtypes->EnName;
-                            $subcategoryurl = $subtypes->UniqueKey;
-                            $childcategory = $types->EnName;
-                            $childcategoryurl = $types->UniqueKey;
-                        }
-                    }
-                }
+        $relatedproducts = $this->shownProducts()->select(['Id', 'EnName', 'UniqueKey', 'Image', 'Quantity', 'Price'])
+            ->where('Types', $productdetail->Types)->where('Id', '!=', $productdetail->Id)
+            ->inRandomOrder()->take(6)->get();
+
+        // favourite ids for the product's button and the related product hearts (empty for guests)
+        $favproducts = getFavProductsIds();
+
+        return view('frontend.product.productdetails', [
+            'productdetail' => $productdetail,
+            'category' => $category, 'categoryurl' => $categoryurl,
+            'subcategory' => $subcategory, 'subcategoryurl' => $subcategoryurl,
+            'childcategory' => $childcategory, 'childcategoryurl' => $childcategoryurl,
+            'relatedproducts' => $relatedproducts,
+            'variants' => $productdetail->variants()->select(['Id', 'Title'])->where('Status', ProductOptions::ACTIVE)->get(),
+            'galleries' => ProductGallery::where(['ProdId' => $productdetail->Id, 'Status' => 1])->orderBy('DisplayOrder')->get(),
+            'paymentmethods' => PaymentMethods::select(['id', 'payment_logo'])->where(['type' => 1, 'status' => 1])->get(),
+            'brandObj' => Brand::select('youtube_available')->where('BrandId', $productdetail->Brand)->first(),
+            'isFavourite' => in_array($productdetail->Id, $favproducts),
+            'favproducts' => $favproducts,
+        ]);
+    }
+
+    /**
+     * Price of a product with an option, for the product page and the admin order page.
+     * Reply (unchanged): "price#price with GST#discounted (1/0)#price before discount#with GST".
+     */
+    public function setOptionPrice(Request $request)
+    {
+        $productid = (int) $request->input('prodid');
+        $optionid = (int) $request->input('optionid');
+        $displayprice = (float) $request->input('displayprice');
+
+        $price = new Price();
+        $gstprice = $price->getGSTPrice($displayprice, 'SG');
+        $oldprice = $oldgstprice = 0;
+        $isdiscount = 0;
+
+        $product = Product::select('Id', 'StandardPrice', 'IsPromotion', 'Types', 'Brand', 'Price')->find($productid);
+        $option = $product ? ProductOptions::select('Id', 'Price')->where('Id', $optionid)->where('Prod', $productid)->first() : null;
+
+        if ($option) {
+            $displayprice += $price->getOptionPrice($productid, $optionid);
+            $gstprice = $price->getGSTPrice($displayprice, 'SG');
+
+            $settings = PaymentSettings::current();
+            $globaldiscount = (float) ($settings->discount_percentage ?? 0);
+            $promodiscount = (float) ($settings->promo_discount_percentage ?? 0);
+
+            $brand = $product->Brand > 0 ? Brand::select('exclude_global_dis', 'dis_type')->where('BrandId', $product->Brand)->first() : null;
+            $generalDiscountAllowed = !$brand || (int) $brand->exclude_global_dis !== 1;
+            $groupPriceAllowed = !$brand || (int) $brand->dis_type !== 0;
+            $hasGroupPrice = BrandPrice::where(['Brand' => $product->Brand, 'GroupId' => 1, 'Status' => 1])->exists();
+
+            if (($hasGroupPrice && $groupPriceAllowed) || ($globaldiscount > 0 && $generalDiscountAllowed)
+                || ($promodiscount > 0 && $generalDiscountAllowed && (int) $product->IsPromotion === 1)) {
+                $isdiscount = 1;
+                $oldprice = $product->Price + $option->Price;
+                $oldgstprice = $price->getGSTPrice($oldprice, 'SG');
             }
         }
 
-		$variants = $productdetail->variants()->select(['Id','Title'])->where('Status',1)->get();
-        $galleries = HWCModel\ProductGallery::where(['ProdId' => $productdetail->Id, 'Status' => 1])
-			->orderBy('DisplayOrder')->get();
-		
-		$reviews = HWCModel\ProductReviews::where('ProdId', $productdetail->Id)->oldest()->get();
-		$totalreviews = $rating = 0;
-		foreach($reviews as $review) $totalreviews += (int)$review->rating;
-		if($totalreviews > 0) $rating = round(($totalreviews * 5) / 100);
-
-        $paymentmethods = HWCModel\PaymentMethods::select(['id','payment_logo'])->where(['type' => 1, 'status' => 1])->get();
-		$brandObj = HWCModel\Brand::select('youtube_available')->where('BrandId', $productdetail->Brand)->first();
-		$relatedproducts = Product::select(['Id','EnName','UniqueKey','Image','Quantity','Price'])->where([['Types', '=', $typeid],['UniqueKey', '!=', $productKey],['ProdStatus', '=', 1]])
-			->visibleToPunchout()->ofActiveBrand()
-			->orderByRaw('RAND()')->take(6)->get();
-
-		// Favourite ids for the main product's button and the related product hearts (empty for guests).
-		$favproducts = getFavProductsIds();
-		$isFavourite = in_array($productdetail->Id, $favproducts);
-
-		return view('frontend.product.productdetails', compact('productdetail', 'category', 'categoryurl', 'subcategory',
-			'subcategoryurl', 'childcategory', 'childcategoryurl', 'relatedproducts',
-			'variants', 'galleries', 'reviews', 'rating','paymentmethods','brandObj','isFavourite','favproducts'));
+        return response(number_format($displayprice, 2) . '#' . number_format($gstprice, 2) . '#' . $isdiscount . '#' . number_format($oldprice, 2) . '#' . number_format($oldgstprice, 2));
     }
+
+    /** A logged-in customer's rating (0-5) and comment on a product; one per customer and product. */
+    public function productrating(Request $request)
+    {
+        $customerId = (int) Auth::id();
+        $data = Validator::make($request->all(), [
+            'prodid' => ['required', 'integer', 'exists:products,Id'],
+            'rating' => ['required', 'numeric', 'min:0', 'max:5'],
+            'comments' => ['nullable', 'string', 'max:2000'],
+        ]);
+        if ($customerId <= 0 || $data->fails()) {
+            return response('Failed', 422);
+        }
+
+        $values = $data->validated();
+        $key = ['ProdId' => (int) $values['prodid'], 'CustomerId' => $customerId];
+        (ProductReviews::where($key)->first() ?? new ProductReviews())
+            ->forceFill($key + ['rating' => $values['rating'], 'comments' => (string) ($values['comments'] ?? ''), 'status' => 1])
+            ->save();
+
+        return response('Success');
+    }
+
+    /** "Email us" on the product page: emails the enquiry to the shop (email template 7). */
+    public function enquiryemailus(Request $request)
+    {
+        $data = Validator::make($request->all(), [
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255'],
+            'phone' => ['required', 'string', 'max:50'],
+            'message' => ['required', 'string', 'max:5000'],
+            'productname' => ['nullable', 'string', 'max:255'],
+        ]);
+        if ($data->fails()) {
+            return response('Failed', 422);
+        }
+        $values = $data->validated();
+
+        $settings = Settings::where('id', 1)->first();
+        $template = EmailTemplate::where(['template_type' => 7, 'status' => 1])->first();
+        if (!$settings || !$template) {
+            return response('Success');
+        }
+
+        // what the customer typed goes into an HTML email: escaped
+        $replace = [
+            '{companyname}' => e($settings->company_name),
+            '{logo}' => '<img src="' . url('/img/logo.png') . '">',
+            '{name}' => e($values['name']),
+            '{email}' => e($values['email']),
+            '{phone}' => e($values['phone']),
+            '{message}' => nl2br(e($values['message'])),
+            '{productdetails}' => e($values['productname'] ?? ''),
+        ];
+
+        try {
+            Mail::to($settings->admin_email)->cc(array_filter([$settings->cc_email]))
+                ->send(new TemplateMail(strtr((string) $template->subject, ['{companyname}' => $settings->company_name]), strtr((string) $template->content, $replace)));
+        } catch (\Throwable $e) {
+            Log::error('Product enquiry email failed', ['error' => $e->getMessage()]);
+        }
+
+        return response('Success');
+    }
+
+    /** A question about a product: kept first, then emailed by the queue. */
+    public function submitqa(Request $request)
+    {
+        $data = Validator::make($request->all(), [
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255'],
+            'question' => ['required', 'string', 'max:5000'],
+            'productid' => ['nullable', 'integer'],
+            'productcode' => ['nullable', 'string', 'max:255'],
+            'productname' => ['nullable', 'string', 'max:255'],
+        ]);
+        if ($data->fails()) {
+            return response()->json(['status' => false, 'message' => $data->errors()->first(), 'data' => null]);
+        }
+        $values = $data->validated();
+
+        $enquiry = ProductEnquiry::create([
+            'product_id' => Product::where('Id', (int) ($values['productid'] ?? 0))->value('Id'), // null if the id isn't a real product
+            'user_id' => Auth::id(),
+            'name' => $values['name'],
+            'email' => $values['email'],
+            'notes' => $values['question'],
+            'status' => ProductEnquiry::STATUS_NEW,
+        ]);
+
+        SendProductEnquiryEmail::dispatch($enquiry, (string) ($values['productname'] ?? ''), (string) ($values['productcode'] ?? ''));
+
+        return response()->json(['status' => true, 'message' => null, 'data' => null]);
+    }
+
+    // ---------------------------------------------------------------- promotions, new arrivals, search
 
     public function promotions(Request $request)
     {
-        $page = $request->input('page',1);
-        $show = $request->input('show',20);
-        $sortby = $request->input('sortby','DisplayOrder');
+        [$page, $show, $sortby] = $this->listing($request);
+        $catIds = $this->ids($request->input('cid'));
+        $brandIds = $this->ids($request->input('bid'));
+        [$catid, $bid] = [implode(',', $catIds), implode(',', $brandIds)];
 
-        $categories = $brands = $adbanners = [];
-        $catid = $bid = '';
-        $parentid = 0;
+        $promoted = fn () => $this->shownProducts()->where('isPromotion', 1);
 
-        $typeproducts = DB::table('products')->select('Types')->where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->whereRaw(Product::activeBrandSql())->groupBy('Types');
+        // the filters: categories and brands that have promotions
+        $categories = Category::select('TypeId as id', 'EnName as name')->active()->whereIn('TypeId', $promoted()->select('Types'))->orderBy('DisplayOrder')->get();
+        $brands = Brand::select('BrandId as id', 'EnName as name')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
+            ->whereIn('BrandId', $promoted()->select('Brand'))->orderBy('EnName')->get();
 
-        $typecategories = DB::table('types')
-            ->joinSub($typeproducts, 'products', function ($join) {
-                $join->on('types.TypeId', '=', 'products.Types');
-            })->select('types.TypeId', 'types.ParentLevel')->get();
+        $filtered = fn () => $promoted()->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $producttags = $this->productTags($filtered());
+        $products = $filtered()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
-        $catids = [];
-        foreach ($typecategories as $typecategory) $catids[] = $typecategory->TypeId;
-
-        $categories = Category::select('TypeId as id','EnName as name')->where('TypeStatus', 1)
-            ->when($catids, fn($q) => $q->whereIn('TypeId', $catids))
-            ->orderBy('DisplayOrder')->get();
-
-        $brands = HWCModel\Brand::select('BrandId as id','EnName as name')
-            ->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
-            ->whereHas('products', fn ($q) => $q->where(['isPromotion' => 1, 'ProdStatus' => 1])->visibleToPunchout()->ofActiveBrand()
-                ->when($catids, fn($q1) => $q1->whereIn('Types', $catids)))
-            ->orderBy('EnName')
-            ->get();
-
-        $join = $parentcategory = '';
-
-        if (isset($request->cid)) {
-            $catid = $this->sqlIdList($request->cid);
-            if ($join != '') {
-                $join .= ' AND Types IN (' . $catid . ')';
-            } else {
-                $join .= 'Types IN (' . $catid . ')';
-            }
-        }
-
-        if (isset($request->bid)) {
-            $bid = $this->sqlIdList($request->bid);
-            if ($join != '') {
-                $join .= ' AND Brand IN (' . $bid . ')';
-            } else {
-                $join .= 'Brand IN (' . $bid . ')';
-            }
-        }
-
-        $producttags = HWCModel\Product::where(['isPromotion' => 1, 'ProdStatus' => 1])
-            ->visibleToPunchout()->ofActiveBrand()
-            ->whereNotNull('ProdTags')
-            ->where('ProdTags', '<>', '')
-            ->when($join, fn($q) => $q->whereRaw($join))
-            ->distinct()
-            ->orderBy('ProdTags')
-            ->pluck('ProdTags');
-
-        $products = Product::select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
-            ->where(['ProdStatus' => 1, 'isPromotion' => 1])
-            ->visibleToPunchout()->ofActiveBrand()
-            ->when($join, fn($q) => $q->whereRaw($join))
-            ->orderByDesc($sortby)->paginate($show);
-
-        $favproducts = getFavProductsIds();
-        $adbanners = Bannerads::onPage('promotions')->get();
-
-        return view('frontend.product.promotions', compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'favproducts', 'producttags', 'adbanners'));
+        return view('frontend.product.promotions', $this->withCards($products, compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'producttags') + [
+            'parentcategory' => '',
+            'adbanners' => Bannerads::onPage('promotions')->get(),
+        ]));
     }
 
+    /** The newest products. */
     public function newArrivals(Request $request)
     {
-        $page = $request->input('page',1);
-        $show = $request->input('show',(app()->environment('local') ? 20 : 60));
-        $sortby = $request->input('sortby','Id');
+        [$page, $show, $sortby] = $this->listing($request, [...self::PRODUCT_SORTS, 'Id'], 'Id', app()->environment('local') ? 20 : 60);
+        $catIds = $this->ids($request->input('cid'));
+        $brandIds = $this->ids($request->input('bid'));
+        [$catid, $bid] = [implode(',', $catIds), implode(',', $brandIds)];
 
-        $categories = $brands = $adbanners = [];
-        $catid = $bid = '';
-        $parentid = 0;
+        $filtered = fn () => $this->shownProducts()->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $producttags = $this->productTags($filtered());
+        $products = $filtered()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
-        $typeproducts = DB::table('products')->select('Types')->where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->whereRaw(Product::activeBrandSql())->groupBy('Types');
-
-        $typecategories = DB::table('types')
-            ->joinSub($typeproducts, 'products', function ($join) {
-                $join->on('types.TypeId', '=', 'products.Types');
-            })->select('types.TypeId', 'types.ParentLevel')->get();
-
-        $catids = [0];
-        foreach ($typecategories as $typecategory) $catids[] = $typecategory->TypeId;
-
-        if ($catids) {
-            $categories = Category::where('TypeStatus', '=', '1')->whereIn('TypeId', $catids)->orderBy('DisplayOrder', 'asc')->get();
-            $typebrands = DB::table('products')->select('Brand')->where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->whereIn('Types', $catids)->whereRaw(Product::activeBrandSql())->groupBy('Brand');
-        } else {
-            $typebrands = DB::table('products')->select('Brand')->where('isPromotion', '=', '1')->where('ProdStatus', '=', '1')->whereRaw(Product::activeBrandSql())->groupBy('Brand');
-        }
-
-        $hiddenBrandIds = HWCModel\Brand::listHiddenForPunchoutIds();
-        $brands = DB::table('brands')
-            ->joinSub($typebrands, 'products', function ($join) {
-                $join->on('brands.BrandId', '=', 'products.Brand');
-            })
-            ->when($hiddenBrandIds, fn($q) => $q->whereNotIn('brands.BrandId', $hiddenBrandIds))
-            ->get();
-
-        $join = $parentcategory = '';
-        $producttags = [];
-
-        if (isset($request->cid)) {
-            $catid = $this->sqlIdList($request->cid);
-            if ($join != '') {
-                $join .= ' AND Types IN (' . $catid . ')';
-            } else {
-                $join .= 'Types IN (' . $catid . ')';
-            }
-        }
-
-        if (isset($request->bid)) {
-            $bid = $this->sqlIdList($request->bid);
-            if ($join != '') {
-                $join .= ' AND Brand IN (' . $bid . ')';
-            } else {
-                $join .= 'Brand IN (' . $bid . ')';
-            }
-        }
-
-        $producttags = HWCModel\Product::where('ProdStatus', 1)
-            ->visibleToPunchout()->ofActiveBrand()
-            ->whereNotNull('ProdTags')
-            ->where('ProdTags', '<>', '')
-            ->when($join, fn($q) => $q->where('isPromotion',  1)->whereRaw($join))
-            ->distinct()
-            ->orderBy('ProdTags')
-            ->pluck('ProdTags');
-
-        $products = HWCModel\Product::select(['Id', 'UniqueKey', 'Image', 'EnName', 'Quantity', 'Price'])
-            ->where('ProdStatus', 1)
-            ->visibleToPunchout()->ofActiveBrand()
-            ->when($join, fn($q) => $q->where('isPromotion', 1)->whereRaw($join))
-            ->orderByDesc($sortby)->paginate($show);
-
-        $favproducts = getFavProductsIds();
-        $adbanners = HWCModel\Bannerads::select('Video','ban_link', 'EnBanimage', 'ban_name')->onPage('new-arrival')->get();
-        
-        return view('frontend.product.newarrivals', compact('products', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'favproducts', 'producttags', 'adbanners'));
+        // (the page has no category / brand filter)
+        return view('frontend.product.newarrivals', $this->withCards($products, compact('products', 'page', 'show', 'sortby', 'catid', 'bid', 'producttags') + [
+            'categories' => collect(), 'brands' => collect(), 'parentcategory' => '',
+            'adbanners' => Bannerads::select('Video', 'ban_link', 'EnBanimage', 'ban_name')->onPage('new-arrival')->get(),
+        ]));
     }
 
-    public function getproductslist(Request $request)
-    {
-        $join = '';
-        [$sortby, $show] = $this->listingSortAndShow($request);
-
-        $isPromotion = 0;
-        if (isset($request->IsPromotion)) {
-            $isPromotion = (int) $request->IsPromotion;
-            if ($isPromotion == 1) {
-                if ($join != '') {
-                    $join .= ' AND IsPromotion = ' . $isPromotion;
-                } else {
-                    $join .= 'IsPromotion = ' . $isPromotion;
-                }
-            }
-        }
-        if (isset($request->cid)) {
-            $catid = $this->sqlIdList($request->cid);
-            if ($join != '') {
-                $join .= ' AND Types IN (' . $catid . ')';
-            } else {
-                $join .= 'Types IN (' . $catid . ')';
-            }
-        }
-
-        $searchkey = '';
-        if (isset($request->searchkey)) {
-            $searchkey = trim((string) $request->searchkey);
-            if ($searchkey != '') {
-                // same match as search(), so "load more" continues the same result list
-                $join .= ($join != '' ? ' AND ' : '') . $this->productSearchClause($searchkey);
-            }
-        }
-
-        if (isset($request->bid)) {
-            $bid = $this->sqlIdList($request->bid);
-            if ($join != '') {
-                $join .= ' AND Brand IN (' . $bid . ')';
-            } else {
-                $join .= 'Brand IN (' . $bid . ')';
-            }
-        }
-
-        //echo $join;
-        if ($join) {
-            $products = Product::where('ProdStatus', '=', '1')->visibleToPunchout()->ofActiveBrand()->whereRaw($join)->orderBy($sortby, 'desc')->paginate($show);
-        } else {
-            $products = Product::where('ProdStatus', '=', '1')->visibleToPunchout()->ofActiveBrand()->orderBy($sortby, 'desc')->paginate($show);
-        }
-
-        $favproducts = getFavProductsIds();
-        $content = '';
-        if ($products) {
-            
-            $roundObj = new \App\Services\OrderServices(new \App\Services\CartServices());
-
-            foreach ($products as $product) {
-                $content .= '<div class="col-lg-3 col-md-6 col-6"><div class="tab-item"><div class="tab-img">';
-                if ($product->Quantity <= 0) {
-                    $content .= '<div class="box-no-product"><span class="boxAdjest">Out of Stock</span></div>';
-                }
-                $url = url('/prod/' . $product->UniqueKey);
-                $image = url('/uploads/product/' . $product->Image);
-                $noimage = url('/images/noimage.png');
-                $content .= '<a href="' . $url . '">';
-                if ($product->Image != '') {
-                    $content .= '<img class="main-img img-fluid" src="' . $image . '" alt="' . $product->EnName . '">';
-                    $content .= '<img class="sec-img img-fluid" src="' . $image . '" alt="' . $product->EnName . '">';
-                } else {
-                    $content .= '<img class="main-img img-fluid" src="' . $noimage . '" style="height:286px; width:100%;" alt="' . $product->EnName . '">';
-                }
-                $content .= '</a>';
-
-                // Same favourite heart as the server-rendered cards.
-                $content .= view('includes.fav-heart', ['productId' => $product->Id, 'favproducts' => $favproducts])->render();
-                $content .= '</div>';
-                $content .= '<div class="tab-heading">';
-                $content .= '<p><a href="' . $url . '">';
-                if (strlen($product->EnName) > 32) {
-                    $content .= substr($product->EnName, 0, 32) . '...';
-                } else {
-                    $content .= $product->EnName;
-                }
-                $content .= '</a></p>';
-                $content .= '</div>';
-
-                $content .= '<div class="img-content d-flex justify-content-between"><div class="wid_full">';
-
-                $content .= '<ul class="list-unstyled list-inline price"><li class="list-inline-item">';
-
-                $displayprice = $product->Price;
-                $price = new \App\Models\Price();
-                //$displayprice = $price->getPrice($product->Id);
-                $actualprice = $price->getGroupPrice($product->Id);
-                $displayprice = $price->getDiscountPrice($product->Id);
-                $installmentPrice = $price->getInstallmentPrice($displayprice);
-
-                $actualprice = $price->getGSTPrice($actualprice, 'SG');
-                $displayprice = $roundObj->roundDecimal($price->getGSTPrice($displayprice, 'SG'));
-                $installmentPrice = $price->getInstallmentPrice($displayprice);
-
-                $content .= 'S$' . number_format($displayprice, 2) . '</li>';
-
-                if ($displayprice < $actualprice) {
-                    $content .= '<li class="list-inline-item strikeoutprice">S$' . number_format($roundObj->roundDecimal($actualprice), 2) . '</li>';
-                }
-
-                // (The "or installments of S$x with Hoolah" line was removed with Hoolah in Phase 4)
-                $content .= '</ul>';
-                $content .= '<div class="text-center mt-3">';
-
-                if ($product->Quantity > 0) {
-                    $options = \App\Models\ProductOptions::where('Prod', '=', $product->Id)->count();
-
-                    if ($options > 0) {
-                        $content .= '<a href="' . $url . '" class="site-btn bg-dark mx-auto textyellow">More Details</a>';
-                    } else {
-                        $content .= '<a href="javascript:void(0);" onclick="addtocart(' . $product->Id . ', this);" class="site-btn bg-dark mx-auto textyellow">Add to Cart</a>';
-                    }
-                } else {
-                    $content .= '<a href="javascript:void(0);" class="site-btn bg-dark mx-auto textyellow">Out of Stock</a>';
-                }
-
-                $content .= '</div></div>';
-                $content .= '</div></div></div>';
-            }
-        }
-        echo $content;
-    }
-
-    public function setOptionPrice(Request $request)
-    {
-        $productid = $request->prodid;
-        $optionid = $request->optionid;
-        $displayprice = $request->displayprice;
-        $oprice = new \App\Models\Price();
-        $gstprice = $oprice->getGSTPrice($displayprice, 'SG');
-        $oldprice = $oldgstprice = 0;
-        $optionprice = 0;
-        $isdiscount = 0;
-        $option = ProductOptions::where('Id', '=', $optionid)->first();
-        if ($option) {
-            $optionprice = $option->Price;
-
-            $optionprice = $oprice->getOptionPrice($productid, $optionid);
-            $displayprice = $optionprice + $displayprice;
-            $gstprice = $oprice->getGSTPrice($displayprice, 'SG');
-
-            $globalsettings = PaymentSettings::current();
-            if ($globalsettings) {
-                $globaldiscount = $globalsettings->discount_percentage;
-                $promodiscount = $globalsettings->promo_discount_percentage;
-            }
-
-            $product = Product::where('Id', '=', $productid)->select('StandardPrice', 'IsPromotion', 'Types', 'Brand', 'Price')->first();
-
-            $brand_general_dis_included = 1;
-            $brand_allow_group_price = 1;
-
-            if ($product->Brand > 0) {
-                $brand = Brand::where('BrandId', '=', $product->Brand)->select('exclude_global_dis', 'dis_type')->first();
-                if ($brand) {
-                    if ($brand->exclude_global_dis == 1) {
-                        $brand_general_dis_included = 0;
-                    }
-                    if ($brand->dis_type == 0) {
-                        $brand_allow_group_price = 0;
-                    }
-                }
-            }
-
-            $brandgroup = BrandPrice::where('Brand', '=', $product->Brand)->where('GroupId', '=', '1')->where('Status', '=', '1')->first();
-
-            if ((!empty($brandgroup) && $brand_allow_group_price == 1) || ($globaldiscount > 0 && $brand_general_dis_included == 1) || ($promodiscount > 0 && $brand_general_dis_included == 1 && $product->IsPromotion == 1)) {
-                $isdiscount = 1;
-                $optionprices = ProductOptions::where('Id', '=', $optionid)->where('Prod', '=', $productid)->select('Price')->first();
-                if ($optionprices) {
-                    $oldprice = $product->Price + $optionprices->Price;
-                    $oldgstprice = $oprice->getGSTPrice($oldprice, 'SG');
-                }
-            }
-
-        }
-        echo number_format($displayprice, 2) . "#" . number_format($gstprice, 2) . "#" . $isdiscount . "#" . number_format($oldprice, 2) . "#" . number_format($oldgstprice, 2);
-    }
-
-    /**
-     * Sort column and page size for the product listings, limited to the
-     * options the listing pages offer so a bad value can't break the query.
-     */
-    private function listingSortAndShow(Request $request)
-    {
-        $sortby = $request->input('sortby');
-        if (!in_array($sortby, ['DisplayOrder', 'EnName', 'StandardPrice', 'Price'], true)) {
-            $sortby = 'DisplayOrder';
-        }
-
-        $show = (int) $request->input('show', 20);
-        if (!in_array($show, [20, 28, 36], true)) {
-            $show = 20;
-        }
-
-        return [$sortby, $show];
-    }
-
-    /**
-     * Raw where clause matching a search term against product name or code.
-     */
-    private function productSearchClause($searchkey)
-    {
-        return '(EnName LIKE ' . $this->sqlLike($searchkey) . ' OR ProdCode LIKE ' . $this->sqlLike($searchkey) . ')';
-    }
-
+    /** Products whose name or code contains the search words. */
     public function search(Request $request)
     {
-        $searchkey = trim((string) $request->input('searchkey'));
-        if ($searchkey != '')
-        {
-            $page = max(1, (int) $request->input('page', 1));
-            [$sortby, $show] = $this->listingSortAndShow($request);
-
-            $brands = $producttags = [];
-            $catid = $bid = '';
-
-            $search = $this->productSearchClause($searchkey);
-
-            // Categories only from products the current punchout client may see.
-            $punchoutVisible = Product::punchoutVisibleSql();
-            $catids = Product::getcategories($search . ($punchoutVisible ? ' AND ' . $punchoutVisible : ''), 0);
-
-            $categories = $catids ? Category::select('TypeId as id','EnName as name')->where('TypeStatus', 1)
-                ->when($catids, fn($q) => $q->whereIn('TypeId', $catids))
-                ->orderBy('DisplayOrder')->get() : collect([]);
-
-            $brands = HWCModel\Brand::select('BrandId as id','EnName as name')
-                ->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
-                ->whereHas('products', fn ($q) => $q->where('ProdStatus', 1)->visibleToPunchout()->ofActiveBrand()->whereRaw($search))
-                ->orderBy('EnName')
-                ->get();
-
-            $join = $parentcategory = '';
-
-            if ($request->filled('cid')) {
-                $catid = $this->sqlIdList($request->cid);
-                $join .= ($join != '' ? ' AND ' : '') . 'Types IN (' . $catid . ')';
-            }
-
-            if ($request->filled('bid')) {
-                $bid = $this->sqlIdList($request->bid);
-                $join .= ($join != '' ? ' AND ' : '') . 'Brand IN (' . $bid . ')';
-            }
-
-            $promoproducts = Product::whereRaw($search)->where('ProdStatus', '=', '1')
-                ->visibleToPunchout()->ofActiveBrand()
-                ->when($join, fn($q) => $q->whereRaw($join))
-                ->orderBy($sortby, 'desc')->paginate($show)->withQueryString();
-
-            $producttags = Product::whereRaw($search)->where('ProdStatus', '=', '1')
-                ->visibleToPunchout()->ofActiveBrand()
-                ->when($join, fn($q) => $q->whereRaw($join))
-                ->whereNotNull('ProdTags')->where('ProdTags', '<>', '')
-                ->select('ProdTags')->groupBy('ProdTags')->orderBy('ProdTags')->get();
-
-            $favproducts = getFavProductsIds();
-
-            return view('frontend.product.search', compact('promoproducts', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'parentcategory', 'searchkey', 'favproducts', 'producttags'));
+        $searchkey = mb_substr(trim((string) $request->input('searchkey')), 0, 200);
+        if ($searchkey === '') {
+            return redirect('/');
         }
 
-        return redirect('/');
+        [$page, $show, $sortby] = $this->listing($request);
+        $catIds = $this->ids($request->input('cid'));
+        $brandIds = $this->ids($request->input('bid'));
+        [$catid, $bid] = [implode(',', $catIds), implode(',', $brandIds)];
+
+        $found = fn () => $this->shownProducts()->where(fn ($q) => $this->matchSearch($q, $searchkey));
+
+        $categories = Category::select('TypeId as id', 'EnName as name')->active()->whereIn('TypeId', $found()->select('Types'))->orderBy('DisplayOrder')->get();
+        $brands = Brand::select('BrandId as id', 'EnName as name')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
+            ->whereIn('BrandId', $found()->select('Brand'))->orderBy('EnName')->get();
+
+        $filtered = fn () => $found()->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $promoproducts = $filtered()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show)->withQueryString();
+        // the view reads ->ProdTags of each row
+        $producttags = $filtered()->whereNotNull('ProdTags')->where('ProdTags', '<>', '')->select('ProdTags')->distinct()->orderBy('ProdTags')->get();
+
+        return view('frontend.product.search', $this->withCards($promoproducts, compact('promoproducts', 'categories', 'brands', 'page', 'show', 'sortby', 'catid', 'bid', 'searchkey', 'producttags') + [
+            'parentcategory' => '',
+        ]));
     }
 
-    public function productrating(Request $request)
+    /** "Load More" of the product listings: the next page of cards (same filters as the page). */
+    public function getproductslist(Request $request)
     {
-        $custid = $request->custid;
-        $prodid = $request->prodid;
-        $rating = $request->rating;
-        $comments = $request->comments;
-        $chkexist = ProductReviews::where('ProdId', '=', $prodid)->where('CustomerId', '=', $custid)->first();
-        if ($chkexist) {
-            ProductReviews::where('ProdId', '=', $prodid)->where('CustomerId', '=', $custid)->update(array('rating' => $rating, 'comments' => $comments));
-        } else {
-            $review = new ProductReviews;
-            $review->ProdId = $prodid;
-            $review->CustomerId = $custid;
-            $review->rating = $rating;
-            $review->comments = $comments;
-            $review->status = 1;
-            $review->save();
-        }
-        echo 'Success';
+        [, $show, $sortby] = $this->listing($request, [...self::PRODUCT_SORTS, 'Id']);
+        $catIds = $this->ids($request->input('cid'));
+        $brandIds = $this->ids($request->input('bid'));
+        $searchkey = mb_substr(trim((string) $request->input('searchkey', '')), 0, 200);
+
+        $products = $this->shownProducts()
+            ->when((int) $request->input('IsPromotion') === 1, fn ($q) => $q->where('isPromotion', 1))
+            ->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))
+            ->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds))
+            ->when($searchkey !== '', fn ($q) => $q->where(fn ($w) => $this->matchSearch($w, $searchkey)))
+            ->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
+
+        return response(view('includes.products', $this->withCards($products, ['products' => $products]))->render());
     }
 
-    public function enquiryemailus(Request $request)
+    // ---------------------------------------------------------------- helpers
+
+    /** Products a customer may see and buy here. */
+    private function shownProducts(): Builder
     {
-        $name = $request->name;
-        $email = $request->email;
-        $phone = $request->phone;
-        $message = $request->message;
-        $productname = $request->productname;
-
-        $settings = Settings::where('id', '=', '1')->first();
-        $adminemail = $settings->admin_email;
-        $companyname = $settings->company_name;
-        $ccemail = $settings->cc_email;
-
-        $logo = url('/') . '/img/logo.png';
-        $logo = '<img src="' . $logo . '">';
-
-        $emailsubject = $emailcontent = '';
-        $emailtemplate = EmailTemplate::where('template_type', '=', '7')->where('status', '=', '1')->first();
-        if ($emailtemplate) {
-            $emailsubject = $emailtemplate->subject;
-            $emailcontent = $emailtemplate->content;
-
-            $emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
-            $emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
-            $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-            $emailcontent = str_replace('{name}', $name, $emailcontent);
-            $emailcontent = str_replace('{email}', $email, $emailcontent);
-            $emailcontent = str_replace('{phone}', $phone, $emailcontent);
-            $emailcontent = str_replace('{message}', $message, $emailcontent);
-            $emailcontent = str_replace('{productdetails}', $productname, $emailcontent);
-
-            $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-            $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-            $headers .= 'X-Mailer: PHP/' . phpversion();
-            $headers .= "MIME-Version: 1.0\r\n";
-            $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-            #@mail($adminemail, $emailsubject, $emailcontent, $headers);
-            #@mail($ccemail, $emailsubject, $emailcontent, $headers);
-            Mail::to($adminemail)->cc($ccemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-        }
-        echo 'Success';
+        return Product::where('ProdStatus', 1)->visibleToPunchout()->ofActiveBrand();
     }
 
-    public function submitqa(Request $request)
-	{
-		$name = $request->name;
-		$email = $request->email;
-		$question = $request->question;
-		$productcode = $request->productcode;
-		$productname = $request->productname;
+    /** [page, page size, sort column]: only the offered choices, anything else the default. */
+    private function listing(Request $request, array $sorts = self::PRODUCT_SORTS, ?string $defaultSort = null, int $defaultShow = 20): array
+    {
+        $sort = (string) $request->input('sortby', '');
+        $show = (int) $request->input('show', $defaultShow);
 
-		// Kept in the DB first, so the question isn't lost if the email isn't delivered.
-		$enquiry = HWCModel\ProductEnquiry::create([
-			'product_id' => Product::where('Id', '=', (int) $request->productid)->value('Id'), // null if the id isn't a real product
-			'user_id' => auth()->id(), // logged-in customer from the session; null for guests
-			'name' => (string) $name,
-			'email' => (string) $email,
-			'notes' => $question,
-			'status' => HWCModel\ProductEnquiry::STATUS_NEW,
-		]);
+        return [
+            max(1, (int) $request->input('page', 1)),
+            in_array($show, self::PAGE_SIZES, true) ? $show : $defaultShow,
+            in_array($sort, $sorts, true) ? $sort : ($defaultSort ?? $sorts[0]),
+        ];
+    }
 
-		// Queued (jobs table); the scheduled worker builds and sends the admin email.
-		\App\Jobs\SendProductEnquiryEmail::dispatch($enquiry, (string) $productname, (string) $productcode);
+    /** Positive ids from "1,2,3" or an array. */
+    private function ids($value): array
+    {
+        $ids = is_array($value) ? $value : explode(',', (string) $value);
 
-		return response()->json([
-			'status' => true,
-			'message' => null,
-			'data' => null
-		]);
-	}
+        return array_values(array_unique(array_filter(array_map('intval', $ids), fn ($id) => $id > 0)));
+    }
+
+    /** Name or product code contains the words (bound, LIKE characters escaped). */
+    private function matchSearch($query, string $searchkey)
+    {
+        $like = '%' . addcslashes($searchkey, '%_\\') . '%';
+
+        return $query->where('EnName', 'like', $like)->orWhere('ProdCode', 'like', $like);
+    }
+
+    /** The distinct tags of the listed products, for the tag filter. */
+    private function productTags(Builder $products): Collection
+    {
+        return $products->whereNotNull('ProdTags')->where('ProdTags', '<>', '')->distinct()->orderBy('ProdTags')->pluck('ProdTags');
+    }
+
+    /** The view data the product cards need: favourites, and which products have active options (one query). */
+    private function withCards($products, array $data): array
+    {
+        return $data + [
+            'favproducts' => getFavProductsIds(),
+            'withOptions' => Product::idsWithActiveOptions(collect($products->items())->pluck('Id')->all()),
+            'roundObj' => app(OrderServices::class),
+        ];
+    }
+
+    /** The parent and grandparent of a category (active ones only), nearest first. */
+    private function ancestors(Category $category): array
+    {
+        $ancestors = [];
+        $parentId = (int) $category->ParentLevel;
+        while ($parentId > 0 && count($ancestors) < Category::MAX_DEPTH - 1) {
+            $parent = Category::select('TypeId', 'ParentLevel', 'EnName', 'UniqueKey')->active()->where('TypeId', $parentId)->first();
+            if (!$parent) {
+                break;
+            }
+            $ancestors[] = $parent;
+            $parentId = (int) $parent->ParentLevel;
+        }
+
+        return $ancestors;
+    }
+
+    private function subCategories(int $parentId, string $sortby, int $show)
+    {
+        return Category::selectRaw('TypeId, ParentLevel, LOWER(UniqueKey) as UniqueKey, Image, EnName')->active()
+            ->where('ParentLevel', $parentId)->orderBy($sortby)->paginate($show);
+    }
+
+    /**
+     * For category cards: typeCounts (TypeId => active products in it and its sub categories, down
+     * to Category::MAX_DEPTH) and typeParents (TypeId => true when it has sub categories).
+     * Two queries for the whole page.
+     */
+    private function categoryCards($types): array
+    {
+        $children = Category::active()->get(['TypeId', 'ParentLevel'])->groupBy('ParentLevel');
+
+        $tree = [];
+        foreach ($types as $type) {
+            $ids = [(int) $type->TypeId];
+            $level = [(int) $type->TypeId];
+            for ($depth = 1; $depth < Category::MAX_DEPTH && $level; $depth++) {
+                $level = collect($level)->flatMap(fn ($id) => ($children[$id] ?? collect())->pluck('TypeId'))->map(fn ($id) => (int) $id)->all();
+                $ids = array_merge($ids, $level);
+            }
+            $tree[(int) $type->TypeId] = $ids;
+        }
+
+        $direct = $tree ? $this->shownProducts()->whereIn('Types', array_merge(...array_values($tree)))
+            ->select('Types', DB::raw('COUNT(*) AS total'))->groupBy('Types')->pluck('total', 'Types') : collect();
+
+        return [
+            'typeCounts' => array_map(fn ($ids) => (int) collect($ids)->sum(fn ($id) => $direct[$id] ?? 0), $tree),
+            'typeParents' => collect(array_keys($tree))->filter(fn ($id) => isset($children[$id]))->mapWithKeys(fn ($id) => [$id => true])->all(),
+        ];
+    }
+
+    private function notFound()
+    {
+        return view('frontend.staticpages', [
+            'staticpage' => PageContent::where('UniqueKey', 'page-not-found')->first(),
+            'bannerads' => Bannerads::onPage('page-not-found')->get(),
+        ]);
+    }
 }

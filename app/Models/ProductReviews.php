@@ -9,6 +9,7 @@ class ProductReviews extends Model
 {
     use HasFactory;
 	protected $table = 'product_reviews';
+	protected $primaryKey = 'Id';
 	
 	public function productRating($productid = 0) {
 		$ratinghtml = '<ul class="list-unstyled list-inline fav">';

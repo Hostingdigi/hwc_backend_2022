@@ -65,6 +65,15 @@ return [
         'shared_secret' => env('PUNCHOUT_SHARED_SECRET'),
     ],
 
+    // Staging / local with a database copied from live: an uploaded file (product, brand, category
+    // images ...) that is not on this server is fetched from the live site instead (redirect to
+    // LIVE_MEDIA_URL/uploads/...). Files on this server, such as new uploads, are still served here.
+    // Leave USE_LIVE_MEDIA off on the live site itself.
+    'live_media' => [
+        'enabled' => (bool) env('USE_LIVE_MEDIA', false),
+        'url' => rtrim((string) env('LIVE_MEDIA_URL', ''), '/'),
+    ],
+
     // Payment gateways (Stripe, GrabPay, PayPal, Atome) are managed in admin > Payment Methods:
     // each row's Payment Mode picks test or live, and the row holds the keys for both modes.
     // PAYMENT_MODE=test|live here forces every gateway into that mode (STRIPE_MODE: Stripe only).

@@ -254,8 +254,8 @@
 										<li class="nav-item">
 											<a class="nav-link" data-toggle="tab" href="#tabs-2" role="tab">Specification</a>
 										</li>
-										@if((trim($productdetail->Tds) != '' && file_exists(public_path('/uploads/product/'.$productdetail->Tds))) || 
-											(trim($productdetail->Sds) != '' && file_exists(public_path('/uploads/product/'.$productdetail->Sds))))
+										@php $tdsUrl = \App\Support\Media::url('product', $productdetail->Tds); $sdsUrl = \App\Support\Media::url('product', $productdetail->Sds); @endphp
+										@if($tdsUrl || $sdsUrl)
 										<li class="nav-item">
 											<a class="nav-link" data-toggle="tab" href="#tabs-3" role="tab">Download</a>
 										</li>
@@ -285,11 +285,11 @@
 											@if($productdetail->Specs) {!! $productdetail->Specs !!} @else N/A @endif
 										</div>
 										<div class="tab-pane" id="tabs-3" role="tabpanel">
-											@if($productdetail->Tds != '' && file_exists(public_path('/uploads/product/'.$productdetail->Tds)))
-												<img src="{{ url('frontend/images/icon-pdf.jpg') }}"> TDS : <a href="{{ url('uploads/product/'.$productdetail->Tds) }}" download>{{ $productdetail->EnName }}</a><br><br>
+											@if($tdsUrl)
+												<img src="{{ url('frontend/images/icon-pdf.jpg') }}"> TDS : <a href="{{ $tdsUrl }}" download>{{ $productdetail->EnName }}</a><br><br>
 											@endif
-											@if($productdetail->Sds != '' && file_exists(public_path('/uploads/product/'.$productdetail->Sds)))
-												<img src="{{ url('frontend/images/icon-pdf.jpg') }}"> SDS : <a href="{{ urldecode(url('uploads/product/'.$productdetail->Sds)) }}" download>{{ $productdetail->EnName }}</a>
+											@if($sdsUrl)
+												<img src="{{ url('frontend/images/icon-pdf.jpg') }}"> SDS : <a href="{{ $sdsUrl }}" download>{{ $productdetail->EnName }}</a>
 											@endif	
 										</div>
 										<div class="tab-pane" id="tabs-4" role="tabpanel">

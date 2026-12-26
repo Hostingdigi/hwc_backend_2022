@@ -1,0 +1,78 @@
+DATABASE CHANGES - Order archive (2026-12-22)
+=============================================
+
+Two new migrations. No other database changes in this work (cart fixes, order list,
+warnings, Back button: code only). Both migrations have been run on local hwc_new;
+live still needs them.
+
+
+1. 2026_12_22_000001_create_order_backup_tables
+-----------------------------------------------
+Creates the archive tables as copies of the order tables (does nothing if they exist,
+which is probably the case on live).
+
+    CREATE TABLE IF NOT EXISTS `order_master_backup`  LIKE `order_master`;
+    CREATE TABLE IF NOT EXISTS `order_details_backup` LIKE `order_details`;
+
+
+2. 2026_12_22_000002_add_archive_columns_to_order_backup_tables
+---------------------------------------------------------------
+a) New columns: when and by whom an order was deleted
+
+    ALTER TABLE `order_master_backup` ADD COLUMN `archived_at` DATETIME NULL;
+    ALTER TABLE `order_master_backup` MODIFY `archived_at` DATETIME NULL DEFAULT CURRENT_TIMESTAMP;
+    ALTER TABLE `order_master_backup` ADD COLUMN `archived_by` INT NULL;
+
+   The column is added first with no default, so orders deleted earlier keep NULL
+   (instead of getting today's date). The default is set afterwards.
+
+b) Columns the live backup tables may be missing
+   The migration adds any column that order_master / order_details have and the backup
+   tables don't. The list depends on the live tables, so run this first to see which
+   ones are missing:
+
+    SELECT c.TABLE_NAME, c.COLUMN_NAME, c.COLUMN_TYPE
+    FROM information_schema.COLUMNS c
+    WHERE c.TABLE_SCHEMA = DATABASE()
+      AND c.TABLE_NAME IN ('order_master', 'order_details')
+      AND NOT EXISTS (
+          SELECT 1 FROM information_schema.COLUMNS b
+          WHERE b.TABLE_SCHEMA = c.TABLE_SCHEMA
+            AND b.TABLE_NAME = CONCAT(c.TABLE_NAME, '_backup')
+            AND b.COLUMN_NAME = c.COLUMN_NAME)
+    ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION;
+
+   For each row it returns, add the column as nullable with the same type, e.g. if it
+   returns sub_total / decimal(20,2):
+
+    ALTER TABLE `order_master_backup` ADD COLUMN `sub_total` DECIMAL(20,2) NULL;
+
+c) Register the migrations
+   Only if the SQL is run by hand (phpMyAdmin) instead of `php artisan migrate`, so
+   Laravel doesn't treat them as pending:
+
+    SET @b = (SELECT IFNULL(MAX(batch), 0) + 1 FROM migrations);
+    INSERT INTO migrations (migration, batch) VALUES
+     ('2026_12_22_000001_create_order_backup_tables', @b),
+     ('2026_12_22_000002_add_archive_columns_to_order_backup_tables', @b);
+
+   Both migrations check before changing anything, so running `php artisan migrate`
+   after the manual SQL is also safe.
+
+
+NOT DONE YET - suggested indexes
+--------------------------------
+Locally, order_details has no index on order_id; every order page, delivery page and
+delete looks lines up by it. The backup copy has none either (the Archives warning
+reads it). Check live first:
+
+    SHOW INDEX FROM order_details        WHERE Column_name = 'order_id';
+    SHOW INDEX FROM order_details_backup WHERE Column_name = 'order_id';
+
+If either returns nothing:
+
+    ALTER TABLE `order_details`        ADD INDEX `order_details_order_id_index` (`order_id`);
+    ALTER TABLE `order_details_backup` ADD INDEX `order_details_backup_order_id_index` (`order_id`);
+
+MySQL 8 adds these without locking the table, but it is still best done at a quiet
+time if order_details is large.

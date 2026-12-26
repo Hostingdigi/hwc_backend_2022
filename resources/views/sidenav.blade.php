@@ -6,14 +6,15 @@
 				<ul class="sub-menu" >
 				@foreach($topBar['categories'] as $category)
 					@if($category['subcategories']->isNotEmpty())
-						<li><a href="{{ url($category['unique_key']) }}">{{ $category['name'] }}<i class="fa fa-caret-right" aria-hidden="true" style="color:#ffff00"></i></a>
+						<li><a href="javascript:(0);">{{ $category['name'] }}<i class="fa fa-caret-right" aria-hidden="true" style="color:#ffff00"></i></a>
 							<ul>
 								@foreach($category['subcategories'] as $subcategory)
 									@if($subcategory['subcategories']->isNotEmpty())
-										<li><a href="{{ url($subcategory['unique_key']) }}">{{ $subcategory['name'] }}<i class="fa fa-caret-right" aria-hidden="true" style="color:#ffff00"></i></a>
+										<li><a href="javascript:(0);">{{ $subcategory['name'] }}<i class="fa fa-caret-right" aria-hidden="true" style="color:#ffff00"></i></a>
 											<ul>
 											@foreach($subcategory['subcategories'] as $subsubcategory)
-												<li><a href="{{ url('category/'.$subsubcategory['unique_key']) }}">{{ $subsubcategory['name'] }}</a></li>@endforeach
+												<li><a href="{{ url('category/'.$subsubcategory['unique_key']) }}">{{ $subsubcategory['name'] }}</a></li>
+											@endforeach
 											</ul>
 										</li>
 									@else
@@ -36,17 +37,10 @@
 						<div class="row"><div class="col-md-12"><h1>Featured Brands</h1></div></div>
 						<div class="row">
 						@foreach($topBar['brands'] as $brand)
-							@if(file_exists(public_path('/uploads/brands/'.$brand->Image)))
-								<div class="col-md-4">
-									<a href="{{ url('brand/'.$brand->UniqueKey) }}">
-									<img src="{{ url('/uploads/brands/'.$brand->Image) }}" class="img-fluid" alt="{{ $brand->EnName }}"></a>
-								</div>
-							@else
-								<div class="col-md-4">
-									<a href="{{ url('brand/'.$brand->UniqueKey) }}">
-									<img src="{{ url('/images/noimage.png') }}" class="img-fluid" alt="{{ $brand->EnName }}"></a>
-								</div>
-							@endif
+							<div class="col-md-4">
+								<a href="{{ url('brand/'.$brand->UniqueKey) }}">
+								<img src="{{ \App\Support\Media::url('brands', $brand->Image, \App\Support\Media::noImage()) }}" class="img-fluid" alt="{{ $brand->EnName }}"></a>
+							</div>
 						@endforeach
 						</div>
 						<div class="row"><div class="col-md-12"><a href="{{ url('brands') }}" class="site-btn2 btn-lg bg-dark mx-auto textyellow largebutton">VIEW ALL BRANDS</a></div></div>
