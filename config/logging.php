@@ -73,6 +73,14 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // Calls to the old (v1) app's customer and order addresses (GuardMobileAppApi). Always on, whatever LOG_LEVEL is
+        'mobile_api' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/mobile-api.log'),
+            'level' => 'info',
+            'max_files' => env('LOG_MOBILE_API_DAYS', 30),
+        ],
+
         'monthly' => [
             'driver' => 'monthly',
             'path' => storage_path('logs/laravel.log'),

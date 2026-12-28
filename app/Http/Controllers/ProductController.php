@@ -10,7 +10,6 @@ use App\Models\Brand;
 use App\Models\BrandPrice;
 use App\Models\Category;
 use App\Models\EmailTemplate;
-use App\Models\PageContent;
 use App\Models\PaymentMethods;
 use App\Models\PaymentSettings;
 use App\Models\Price;
@@ -58,6 +57,9 @@ class ProductController extends Controller
 
         $categorydata = Category::select('TypeId', 'ParentLevel', 'EnName', 'UniqueKey')->active()
             ->whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $category))])->first();
+        if (!$categorydata) {
+            return $this->pageNotFound();
+        }
 
         $categoryid = $categorydata->TypeId ?? 0;
         $parentlevel = $categorydata->ParentLevel ?? 0;
@@ -100,7 +102,7 @@ class ProductController extends Controller
 
         $categorydata = Category::findActiveByKey((string) $category);
         if (!$categorydata) {
-            return redirect()->back();
+            return $this->pageNotFound();
         }
 
         $types = $this->subCategories((int) $categorydata->TypeId, $sortby, $show);
@@ -177,7 +179,7 @@ class ProductController extends Controller
         $branddata = Brand::whereRaw('LOWER(UniqueKey) = ?', [strtolower(trim((string) $brand))])
             ->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()->first();
         if (!$branddata) {
-            return $this->notFound();
+            return $this->pageNotFound();
         }
 
         $bid = $branddata->BrandId;
@@ -201,7 +203,7 @@ class ProductController extends Controller
     {
         $productdetail = Product::where(['UniqueKey' => (string) $productKey, 'ProdStatus' => 1])->ofActiveBrand()->first();
         if (!$productdetail || $productdetail->isHiddenForPunchout()) {
-            return $this->notFound();
+            return $this->pageNotFound();
         }
 
         // breadcrumb: the top category first, then the sub categories down to the product's own
@@ -564,13 +566,5 @@ class ProductController extends Controller
             'typeCounts' => array_map(fn ($ids) => (int) collect($ids)->sum(fn ($id) => $direct[$id] ?? 0), $tree),
             'typeParents' => collect(array_keys($tree))->filter(fn ($id) => isset($children[$id]))->mapWithKeys(fn ($id) => [$id => true])->all(),
         ];
-    }
-
-    private function notFound()
-    {
-        return view('frontend.staticpages', [
-            'staticpage' => PageContent::where('UniqueKey', 'page-not-found')->first(),
-            'bannerads' => Bannerads::onPage('page-not-found')->get(),
-        ]);
     }
 }

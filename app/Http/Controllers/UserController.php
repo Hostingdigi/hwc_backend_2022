@@ -227,7 +227,7 @@ class UserController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'old_password' => ['required', 'string', 'current_password:web'],
-            'new_password' => ['required', 'string', 'min:6', 'different:old_password'],
+            'new_password' => ['required', 'string', new \App\Rules\StrongPassword, 'different:old_password'],
             'confirm_password' => ['required', 'same:new_password'],
         ], [
             'old_password.current_password' => 'Invalid Old Password!',

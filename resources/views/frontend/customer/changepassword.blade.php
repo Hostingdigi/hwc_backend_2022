@@ -36,7 +36,8 @@
                     <label for="cust_lastname">
                       New Password <sup class="font-weight-bold" style="color: red;">*</sup>
                     </label>
-                    <input class="form-control form-control-sm mb-0" name="new_password" id="new_password" type="password" placeholder="New Password" value="{{ old('new_password') }}" required minlength="6">
+                    <input class="form-control form-control-sm mb-0" name="new_password" id="new_password" type="password" placeholder="New Password" value="{{ old('new_password') }}" required pattern="{{ \App\Rules\StrongPassword::HTML_PATTERN }}" title="{{ \App\Rules\StrongPassword::MESSAGE }}">
+                    <small class="form-text text-muted">{{ \App\Rules\StrongPassword::MESSAGE }}</small>
                   </div>
                 </div>
               </div>
@@ -109,9 +110,19 @@ function validateform() {
 	}
 	$('#passerror').hide();
 	// Prevent double submit and show saving state
-	$('#changePasswordBtn').prop('disabled', true).text('Saving...');
+	setSaving(true);
 	return true;
 }
+
+function setSaving(saving) {
+	$('#changePasswordBtn').prop('disabled', saving).text(saving ? 'Saving...' : 'Submit')
+		.css({opacity: saving ? 0.6 : '', cursor: saving ? 'not-allowed' : ''});
+}
+
+// Back button: the browser can restore the page with the button still disabled
+window.addEventListener('pageshow', function () {
+	setSaving(false);
+});
 @if(session('success'))
   setTimeout(function () {
     window.location.href = "{{ url('logout') }}";

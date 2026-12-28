@@ -3,11 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendForgotPasswordEmail;
 use App\Models as HWCModel;
 use App\Models\Bannerads;
 use App\Models\Country;
 use App\Models\Customer;
-use App\Models\EmailTemplate;
 use App\Models\FavouriteProducts;
 use App\Models\Order;
 use App\Models\OrderDeliveryDetails;
@@ -15,8 +15,9 @@ use App\Models\OrderDeliveryInfo;
 use App\Models\OrderDetails;
 use App\Models\OrderMaster;
 use App\Models\Product;
-use App\Models\Settings;
 use App\Models\UserLoggedDevices;
+use App\Rules\StrongPassword;
+use App\Services\PasswordResets;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
@@ -25,6 +26,8 @@ use Illuminate\Support\Facades\Auth;
 
 class CustomerController extends Controller
 {
+    private const RESET_LINK_INVALID = 'This password reset link has expired or was already used. Please enter your username or email to get a new link.';
+
     public function index()
     {
         $countries = Country::active()->orderBy('countryname')->get();
@@ -33,6 +36,8 @@ class CustomerController extends Controller
     
     public function store(Request $request)
     {
+        $request->validate(['cust_password' => ['required', 'string', new StrongPassword]]);
+
         $customer = new Customer;
         $customer->cust_firstname = $request->cust_firstname;
         $customer->cust_lastname = $request->cust_lastname;
@@ -113,30 +118,6 @@ class CustomerController extends Controller
         return redirect('/customer/dashboard')->with('success', 'Account Successfully Created!');
 
     }
-    /**
-     * Update the specified resource in storage.
-     *
-     * @param  \Illuminate\Http\Request  $request
-     * @param  int  $id
-     * @return \Illuminate\Http\Response
-     */
-    public function update(Request $request)
-    {
-        $id = $request->id;
-
-        $phone = $request->cust_countrycode . $request->cust_phone;
-
-        Customer::where('cust_id', '=', $id)->update(array('cust_firstname' => $request->cust_firstname, 'cust_lastname' => $request->cust_lastname, 'cust_email' => $request->cust_email, 'cust_username' => $request->cust_username, 'cust_password' => Hash::make($request->cust_password), 'cust_address1' => $request->cust_address1, 'cust_zip' => $request->cust_zip, 'cust_phone' => $phone, 'cust_newsletter' => $request->cust_newsletter, 'cust_status' => $request->cust_status, 'cust_countrycode' => $request->cust_countrycode));
-
-        return redirect('/customer')->with('success', 'Customer Successfully Updated!');
-    }
-
-    public function destroy($id)
-    {
-        Customer::where('cust_id', '=', $id)->delete();
-        return redirect('/customer')->with('success', 'Customer Successfully Deleted!');
-    }
-
     public function chkcustomerexist(Request $request)
     {
         $email = $request->email;
@@ -201,72 +182,41 @@ class CustomerController extends Controller
     
     public function forgotpassword()
     {
-        return view('public/Customer.forgotpassword');
+        return view('frontend.customer.forgotpassword');
     }
 
+    /** Emails a password reset link (queued: App\Jobs\SendForgotPasswordEmail). At most 3 an hour for each customer. */
     public function sendforgotemail(Request $request)
     {
-        $adminemail = $companyname = '';
-        $email = $request->cust_email;
-        $customer = Customer::where('cust_username', '=', $email)->orWhere('cust_email', '=', $email)->first();
-        if ($customer) {
-            if ($customer->password_reset_count >= 3) {
-                return redirect('/forgotpassword')->with('message', 'You have been tried more than 3 times. Please contact our support team at it@hardwarecity.com.sg');
-            } else {
-                $password_reset_count = $customer->password_reset_count + 1;
+        // Without this an empty value would match the customers that have no username
+        $request->validate(['cust_email' => 'required|string|max:255'], ['cust_email.required' => 'Please enter your username or email address.']);
 
-                Customer::where('cust_id', '=', $customer->cust_id)->update(array('password_reset_count' => $password_reset_count));
-                $custemail = $customer->cust_email;
-                $custname = $customer->cust_firstname . ' ' . $customer->cust_lastname;
-                $settings = Settings::where('id', '=', '1')->first();
-                $adminemail = $settings->admin_email;
-                $companyname = $settings->company_name;
+        $login = $request->input('cust_email');
+        $customer = Customer::where('cust_username', $login)->orWhere('cust_email', $login)->first();
 
-                $replyto = $adminemail;
-
-                $url = \App\Services\PasswordResets::linkFor($customer);
-
-                $reseturl = '<a href="' . $url . '">Reset Password</a>';
-
-                $logo = url('/') . '/img/logo.png';
-                $logo = '<img src="' . $logo . '">';
-
-                $emailsubject = $emailcontent = '';
-                $emailtemplate = EmailTemplate::where('template_type', '=', '6')->where('status', '=', '1')->first();
-                if ($emailtemplate) {
-
-                    $emailsubject = $emailtemplate->subject;
-                    $emailcontent = $emailtemplate->content;
-
-                    $emailsubject = str_replace('{companyname}', $companyname, $emailsubject);
-                    $emailcontent = str_replace('{companyname}', $companyname, $emailcontent);
-                    $emailcontent = str_replace('{logo}', $logo, $emailcontent);
-                    $emailcontent = str_replace('{customername}', $custname, $emailcontent);
-                    $emailcontent = str_replace('{resetpasswordlink}', $reseturl, $emailcontent);
-
-                    $headers = 'From: ' . $companyname . ' ' . $adminemail . '' . "\r\n";
-                    $headers .= 'Reply-To: ' . $adminemail . "\r\n";
-                    $headers .= 'X-Mailer: PHP/' . phpversion();
-                    $headers .= "MIME-Version: 1.0\r\n";
-                    $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-
-                    #@mail($custemail, $emailsubject, $emailcontent, $headers);
-
-                    Mail::to($custemail)->send(new \App\Mail\TemplateMail($emailsubject, $emailcontent));
-                }
-
-                return redirect('/forgotpassword')->with('success', 'Password rest link successully sent to registered email!');
-            }
-        } else {
-            return redirect()->back()->withInput($request->only('cust_email'))->with('message', 'Invalid Username / Email!');
+        if (!$customer) {
+            return redirect('/forgotpassword')->withInput($request->only('cust_email'))->with('message', 'Invalid Username / Email!');
         }
+
+        if ($minutes = PasswordResets::minutesToWait($customer)) {
+            return redirect('/forgotpassword')->with('message', 'We have already sent ' . PasswordResets::MAX_PER_HOUR . ' reset links to your registered email. Please check your inbox and spam folder, or try again in '
+                . $minutes . ' ' . ($minutes === 1 ? 'minute' : 'minutes') . '. If you need help, contact our support team at it@hardwarecity.com.sg');
+        }
+
+        SendForgotPasswordEmail::dispatch($customer, url('/'));
+
+        return redirect('/forgotpassword')->with('success', 'A password reset link has been sent to your registered email!');
     }
 
     public function resetpassword(Request $request, $token)
     {
-        // The token is checked again when the form is submitted
-        $email = (string) $request->query('email', '');
-        return view('public/Customer.resetpassword', compact('token', 'email'));
+        // Expired or used links are refused here, before a new password is typed. Checked again on submit
+        $email = (string) $request->string('email');
+        if (!PasswordResets::isValid($email, (string) $token)) {
+            return redirect('/forgotpassword')->with('message', self::RESET_LINK_INVALID);
+        }
+
+        return view('frontend.customer.resetpassword', compact('token', 'email'));
     }
 
     public function updateresetpassword(Request $request)
@@ -276,11 +226,11 @@ class CustomerController extends Controller
         $request->validate([
             'token' => 'required|string',
             'email' => 'required|email',
-            'new_password' => 'required|string|min:6|same:confirm_password',
+            'new_password' => ['required', 'string', new StrongPassword, 'same:confirm_password'],
         ]);
 
-        if (!\App\Services\PasswordResets::reset($request->email, $request->token, $request->new_password)) {
-            return redirect('/forgotpassword')->with('message', 'This password reset link is invalid or has expired. Please request a new one.');
+        if (!PasswordResets::reset($request->email, $request->token, $request->new_password)) {
+            return redirect('/forgotpassword')->with('message', self::RESET_LINK_INVALID);
         }
 
         $customer = Customer::where('cust_email', $request->email)->first();
@@ -333,19 +283,4 @@ class CustomerController extends Controller
         $id = 'myorders';
         return view('public/Customer.orderdeliveryinfo', compact('orders', 'id', 'orderdetails', 'orderid', 'orderdeliverydetails', 'orderdate'));
     }
-
-    public function encryptpassword()
-    {
-        //$customers = Customer::where('cust_id', '>', '19099')->get();
-        $customers = Customer::where('cust_id', '=', '25096')->get();
-        if ($customers) {
-            foreach ($customers as $customer) {
-                $encpassword = Hash::make($customer->cust_password);
-                Customer::where('cust_id', '=', $customer->cust_id)->update(array('cust_password' => $encpassword));
-                echo $customer->cust_id . '=' . $customer->cust_email;
-                echo '<br>';
-            }
-        }
-    }
-
 }

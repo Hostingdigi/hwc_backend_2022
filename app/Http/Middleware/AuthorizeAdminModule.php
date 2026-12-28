@@ -60,6 +60,7 @@ class AuthorizeAdminModule
         'roleandrights' => 32,
         'manageadmin' => 33,
         'scheduled-tasks' => 33, // no module of its own: whoever may manage admins
+        'clear' => 33, // cache clearing (ClearCacheController): same
         'passwordchange' => 34,
     ];
 

@@ -58,10 +58,7 @@
                             </div>
 							
 							<div class="pagination-box" style="float:right;">
-								@if($types->total() > 20)
-									<a href="javascript:void(0);" id="loadmore" class="loadmorebtn mx-auto">Load More</a>
-								@endif
-								<input type="hidden" id="pagenum" value="1">
+								@include('includes.loadmore', ['paginator' => $types, 'list' => '#typeslist', 'endpoint' => 'gettypeslist', 'filters' => ['sortby' => $sortby]])
 							</div>
                             
                         </div>
@@ -71,36 +68,3 @@
         </section>
         <!-- End Category Area -->
 @endsection
-@push('child-scripts')
-<script type="text/javascript">
-$(document).ready(function() {
-	
-	$('#loadmore').click(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		
-		var pagenum = $('#pagenum').val();
-		pagenum = parseInt(pagenum) + 1;
-		$('#pagenum').val(pagenum);
-		var token = "{!! csrf_token() !!}";
-		$.ajax({
-			type: "POST",
-			url: '{{ url("/") }}/gettypeslist',				
-			data: {'page': pagenum, 'sortby': sortby, 'show': showrecord},
-			headers: {'X-CSRF-TOKEN': token},		
-			success: function(response) {
-				//console.log(response);
-				if(response != '') {
-					$('#typeslist').append(response);
-				} else {
-					$('#loadmore').hide();
-				}
-			},error: function(ts) {				
-				console.log("Error:"+ts.responseText);  
-			}
-		});
-	});
-});
-
-</script>
-@endpush

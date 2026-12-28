@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
+use App\Rules\StrongPassword;
 use Illuminate\Foundation\Auth\RegistersUsers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -56,7 +57,7 @@ class RegisterController extends Controller
             'cust_zip'          => ['required', 'regex:/^[0-9]{3,10}$/'],
             'howyouknow'        => ['required', 'in:'.implode(',',listHowDoYouKnows())],
             'cust_email'        => ['required', 'email', 'max:100', 'unique:customer_master,cust_email'],
-            'cust_password'     => ['required', 'string', 'min:6', 'max:50'],
+            'cust_password'     => ['required', 'string', new StrongPassword],
             'cust_cpassword'    => ['required', 'same:cust_password'],
             'cust_terms_agreed' => ['accepted'],
             'cust_newsletter'   => ['nullable', 'in:1'],

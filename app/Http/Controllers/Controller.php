@@ -85,4 +85,16 @@ class Controller extends BaseController
     {
         return DB::connection()->getPdo()->quote($prefix . $value . $suffix);
     }
+
+    /**
+     * The site's "page not found" page (static page page-not-found) with HTTP status 404, so search
+     * engines drop the address and dead links are reported.
+     */
+    protected function pageNotFound(): \Illuminate\Http\Response
+    {
+        return response()->view('frontend.staticpages', [
+            'staticpage' => \App\Models\PageContent::where('UniqueKey', 'page-not-found')->first(),
+            'bannerads' => \App\Models\Bannerads::onPage('page-not-found')->get(),
+        ], 404);
+    }
 }

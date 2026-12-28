@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Bannerads;
 use App\Models\Country;
 use App\Models\EmailTemplate;
-use App\Models\Menu;
 use App\Models\PageContent;
 use App\Models\Product;
 use App\Models\ProductOptions;
@@ -73,7 +72,7 @@ class HomeController extends Controller
 	{
 		$staticpage = PageContent::where('UniqueKey', $urlkey)->where('display_status', PageContent::ACTIVE)->first(); // an in-active or deleted page shows "page not found"
 
-		if($staticpage)
+		if($staticpage && strtolower($staticpage->UniqueKey) !== 'page-not-found')
 		{
 			if(in_array($urlkey,['contact-us', 'contact']))
 			{
@@ -95,12 +94,7 @@ class HomeController extends Controller
 			return view($bladeFile, $compactData);
 		}
 
-		$chkmenu = Menu::where('menu_url', $urlkey)->first();
-		if($chkmenu) return view('frontend.emptypage');
-		
-		$staticpage = PageContent::where('UniqueKey', 'page-not-found')->first();
-		$bannerads = Bannerads::onPage('page-not-found')->get();
-		return view('frontend.staticpages', compact('staticpage', 'bannerads'));
+		return $this->pageNotFound();
 	}
 
     /** The Site Map page (/site-map): links to every page in a menu, category and brand. */

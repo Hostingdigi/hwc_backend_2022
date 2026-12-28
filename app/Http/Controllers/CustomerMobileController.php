@@ -20,11 +20,20 @@ use App\Services\Quotations;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Mail;
 use Session;
 
 class CustomerMobileController extends Controller
 {
+
+    /** Wrong logins / old passwords / OTPs per customer before a wait. Per customer, not per IP: changing IP doesn't help */
+    private const MAX_WRONG_TRIES = 5;
+    private const WRONG_TRIES_WAIT = 900;
+
+    /** Deactivation OTP: how long it works, and how many can be emailed in that time */
+    private const OTP_MINUTES = 10;
+    private const MAX_OTP_EMAILS = 3;
 
     /* for Mobile App */
 
@@ -144,6 +153,12 @@ class CustomerMobileController extends Controller
 
         if ($user) {
 
+            $emailsKey = 'app-otp-email:' . $user->cust_id;
+            if (RateLimiter::tooManyAttempts($emailsKey, self::MAX_OTP_EMAILS)) {
+                return response()->json(['response' => 'failed', 'message' => 'Too many requests. Please try again later.']);
+            }
+            RateLimiter::hit($emailsKey, self::OTP_MINUTES * 60);
+
             AccountDeactiveRequest::where([['user_id', '=', $request->customerid], ['status', '=', '1']])->update(['status' => '0']);
 
             $otp = random_int(100000, 999999);
@@ -151,12 +166,13 @@ class CustomerMobileController extends Controller
                 'user_id' => $request->customerid,
                 'date_time' => date('Y-m-d H:i:s'),
                 'otp_number' => $otp,
+                'status' => 1, // waiting for the OTP; the column's default is 0, which verifyAccountDeactivate() never matches
                 'description' => $request->has('description') ? trim($request->description) : '',
             ]);
 
             $uemail = $user->cust_email;
             $html = '<p>Hi ' . trim($user->cust_firstname . ' ' . $user->cust_lastname) . ',</p>';
-            $html .= '<p>OTP is <b>' . $otp . '</b>.</p>';
+            $html .= '<p>OTP is <b>' . $otp . '</b>. It expires in ' . self::OTP_MINUTES . ' minutes.</p>';
 
             Mail::to($uemail)->send(new \App\Mail\TemplateMail('OTP for account deactivation', $html));
 
@@ -179,9 +195,16 @@ class CustomerMobileController extends Controller
 
         if ($user) {
 
-            $otpVerify = AccountDeactiveRequest::where([['user_id', '=', $request->customerid], ['otp_number', '=', $request->otp], ['status', '=', '1']])->first();
+            $triesKey = 'app-otp-wrong:' . $user->cust_id;
+            if (RateLimiter::tooManyAttempts($triesKey, self::MAX_WRONG_TRIES)) {
+                return $this->tooManyWrongTries();
+            }
+
+            $otpVerify = AccountDeactiveRequest::where([['user_id', '=', $user->cust_id], ['otp_number', '=', (string) $request->string('otp')], ['status', '=', '1']])
+                ->where('date_time', '>=', now()->subMinutes(self::OTP_MINUTES)->format('Y-m-d H:i:s'))->first();
 
             if ($otpVerify) {
+                RateLimiter::clear($triesKey);
                 Customer::where('cust_id', $user->cust_id)->update(['cust_status' => 0]);
                 AccountDeactiveRequest::where([['user_id', '=', $user->cust_id], ['status', '=', '1']])->update(['status' => '2']);
 
@@ -192,6 +215,7 @@ class CustomerMobileController extends Controller
                 Mail::to($uemail)->send(new \App\Mail\TemplateMail('Account Deactivated', $html));
 
             } else {
+                RateLimiter::hit($triesKey, self::WRONG_TRIES_WAIT);
                 $data = [
                     'response' => 'failed', 'message' => 'Invalid OTP.',
                 ];
@@ -214,9 +238,18 @@ class CustomerMobileController extends Controller
         $username = $request->username;
         $customer = Customer::whereRaw('(cust_username = ? OR cust_email = ?)', [$username, $username])
             ->where('cust_status', 1)->first();
+
+        // Per account, whether the username or the email was typed. Unknown names count too, so the
+        // wait doesn't show which accounts exist.
+        $triesKey = 'app-login-wrong:' . ($customer ? $customer->cust_id : sha1(mb_strtolower(trim((string) $request->string('username')))));
+        if (RateLimiter::tooManyAttempts($triesKey, self::MAX_WRONG_TRIES)) {
+            return $this->tooManyWrongTries(['customerdata' => (object) []]);
+        }
+
         if ($customer) {
             $password = Hash::check($request->password, $customer->cust_password);
             if ($password) {
+                RateLimiter::clear($triesKey);
                 Auth::guard('web')->login($customer);
                 Session::put('customer_name', $customer->cust_firstname . ' ' . $customer->cust_lastname);
                 if ($customer) {
@@ -236,9 +269,11 @@ class CustomerMobileController extends Controller
                 }
                 $data = response()->json(['response' => 'success', 'message' => 'successfully login', 'customerdata' => $customerdata]);
             } else {
+                RateLimiter::hit($triesKey, self::WRONG_TRIES_WAIT);
                 $data = response()->json(['response' => 'failed', 'message' => Customer::blockedLoginMessage(is_string($username) ? $username : null, is_string($request->password) ? $request->password : null) ?? 'Invalid Login Credentials', 'customerdata' => (object) $customerdata]);
             }
         } else {
+            RateLimiter::hit($triesKey, self::WRONG_TRIES_WAIT);
             $data = response()->json(['response' => 'failed', 'message' => Customer::blockedLoginMessage(is_string($username) ? $username : null, is_string($request->password) ? $request->password : null) ?? 'Invalid Login Credentials', 'customerdata' => (object) $customerdata]);
         }
         return $data;
@@ -816,6 +851,10 @@ class CustomerMobileController extends Controller
 
         $data = [];
         $email = $request->email;
+        // Blank: would match a customer without a username (cust_username IS NULL) and email them a link
+        if (!is_string($email) || trim($email) === '') {
+            return response()->json(['response' => 'failed', 'message' => 'Invalid Email']);
+        }
         $customer = Customer::where('cust_username', '=', $email)->orWhere('cust_email', '=', $email)->first();
         if ($customer) {
             $custemail = $customer->cust_email;
@@ -826,9 +865,7 @@ class CustomerMobileController extends Controller
 
             $replyto = $adminemail;
 
-            $url = \App\Services\PasswordResets::linkFor($customer);
-
-            $reseturl = '<a href="' . $url . '">Reset Password</a>';
+            $reseturl = \App\Services\PasswordResets::linkHtml($customer);
 
             $logo = url('/') . '/img/logo.png';
             $logo = '<img src="' . $logo . '">';
@@ -861,35 +898,34 @@ class CustomerMobileController extends Controller
         return $data;
     }
 
-    public function updatecustomerpassword(Request $request)
-    {
-        $customerid = $request->id;
-        $customer = Customer::where('cust_id', '=', $customerid)->first();
-        if ($customer) {
-            Customer::where('cust_id', '=', $customerid)->update(array('cust_password' => Hash::make($request->new_password)));
-            $data = response()->json(['response' => 'success', 'message' => 'Password updated']);
-        } else {
-            $data = response()->json(['response' => 'failed', 'message' => '']);
-        }
-        return $data;
-    }
-
     public function changecustomerpassword(Request $request)
     {
         $customerid = $request->customerid;
         $customer = Customer::where('cust_id', '=', $customerid)->first();
         if ($customer) {
+            $triesKey = 'app-password-wrong:' . $customer->cust_id;
+            if (RateLimiter::tooManyAttempts($triesKey, self::MAX_WRONG_TRIES)) {
+                return $this->tooManyWrongTries();
+            }
             $password = Hash::check($request->old_password, $customer->cust_password);
             if ($password) {
+                RateLimiter::clear($triesKey);
                 Customer::where('cust_id', '=', $customerid)->update(array('cust_password' => Hash::make($request->new_password)));
                 $data = response()->json(['response' => 'success', 'message' => 'Password Changed']);
             } else {
+                RateLimiter::hit($triesKey, self::WRONG_TRIES_WAIT);
                 $data = response()->json(['response' => 'failed', 'message' => 'Invalid Old Password']);
             }
         } else {
             $data = response()->json(['response' => 'failed', 'message' => 'Invalid']);
         }
         return $data;
+    }
+
+    /** Same format as the other v1 failures, so the live app shows the message. */
+    private function tooManyWrongTries(array $extra = [])
+    {
+        return response()->json(['response' => 'failed', 'message' => 'Too many wrong attempts. Please try again after 15 minutes.'] + $extra);
     }
 
     public function quotationlist(Request $request)

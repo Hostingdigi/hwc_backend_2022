@@ -59,8 +59,19 @@ it('shows a brand, its products filtered by category, and not an inactive brand'
 
     $this->get('/brand/bosch')->assertOk()->assertSee('Bosch Drill')->assertSee('Bosch Paint');
     $this->get('/brand/bosch?cid=20')->assertOk()->assertSee('Bosch Paint')->assertDontSee('Bosch Drill');
-    $this->get('/brand/asian-paints')->assertOk()->assertSee('Sorry');
+    $this->get('/brand/asian-paints')->assertNotFound()->assertSee('Sorry');
 });
+
+it('answers 404 with the "page not found" page for addresses that do not exist', function ($uri) {
+    ppgProduct(['UniqueKey' => 'hidden-drill', 'ProdStatus' => 0]);
+    DB::table('frontendmenu')->insert(Fixtures::fill('frontendmenu', ['menu_url' => 'collection-centre', 'status' => 1])); // a menu row without a page
+
+    $this->from('/types')->get($uri)->assertNotFound()->assertSee('Sorry');
+})->with([
+    '/thispagedoesnotexist123', '/page-not-found', '/collection-centre',
+    '/category/nope', '/category/old-stuff', '/categories/nope', '/categories/old-stuff',
+    '/brand/nope', '/prod/nope', '/prod/hidden-drill',
+]);
 
 it('lists promotions with their own category and brand filters', function () {
     ppgProduct(['EnName' => 'Promo Roller', 'Types' => 20, 'Brand' => 8, 'isPromotion' => 1]);
@@ -95,6 +106,23 @@ it('loads more product cards for the same filters, with the same card as the pag
     expect(substr_count($search, 'class="tab-item"'))->toBe(1);
 });
 
+it('pages the new arrivals with "Load More", newest first, without repeating a product', function () {
+    foreach (range(1, 25) as $i) {
+        ppgProduct(['EnName' => sprintf('Arrival %02d', $i)]);
+    }
+
+    $page = $this->get('/new-arrival?show=20')->assertOk()->assertSee('id="loadmore"', false)
+        ->assertDontSee('new-arrival?show=20&amp;page=2', false)->getContent();
+    $more = $this->post('/getproductslist', ['page' => 2, 'IsPromotion' => '0', 'cid' => '', 'bid' => '', 'sortby' => 'Id', 'show' => '20', 'searchkey' => ''])->assertOk()->getContent();
+    foreach (range(1, 25) as $i) {
+        $name = sprintf('Arrival %02d', $i);
+        expect(str_contains($page, $name))->toBe($i > 5)->and(str_contains($more, $name))->toBe($i <= 5);
+    }
+
+    // everything fits on one page: no button
+    $this->get('/new-arrival?show=60')->assertOk()->assertDontSee('id="loadmore"', false);
+});
+
 // ---------------------------------------------------------------- categories and brands
 
 it('shows the category cards with product counts of their sub categories, in a fixed number of queries', function () {
@@ -117,7 +145,30 @@ it('loads more sub categories of the page category, not the top categories', fun
     $html = $this->post('/gettypeslist', ['page' => 1, 'parent' => 10])->assertOk()->getContent();
     expect($html)->toContain('Power Tools')->not->toContain('Paint');
 
-    $this->get('/categories/tools')->assertOk()->assertSee('Power Tools')->assertSee("'parent': '10'", false);
+    // one page of sub categories: no button; more: a button that asks for this category's
+    $this->get('/categories/tools')->assertOk()->assertSee('Power Tools')->assertDontSee('id="loadmore"', false);
+    foreach (range(1, 20) as $i) {
+        Fixtures::insert('types', ['TypeId' => 100 + $i, 'EnName' => "Tool Group {$i}", 'UniqueKey' => "tool-group-{$i}", 'ParentLevel' => 10, 'TypeStatus' => 1, 'DisplayOrder' => 5]);
+    }
+    $this->get('/categories/tools')->assertOk()->assertSee('id="loadmore"', false)->assertSee('"parent":10', false);
+});
+
+it('gives "Load More" the filters of the page, and shows it only when there are more products', function () {
+    foreach (range(1, 21) as $i) {
+        ppgProduct(['EnName' => sprintf("Drill's Bit %02d", $i), 'Brand' => 8, 'isPromotion' => 1]);
+    }
+    $filters = function (string $uri): array {
+        preg_match('/var filters = (\{.*\});/', $this->get($uri)->assertOk()->assertSee('id="loadmore"', false)->getContent(), $m);
+
+        return json_decode($m[1], true);
+    };
+
+    expect($filters('/promotions?bid=8&sortby=EnName'))->toMatchArray(['IsPromotion' => 1, 'bid' => '8', 'sortby' => 'EnName', 'show' => 20])
+        ->and($filters('/brand/makita?cid=11'))->toMatchArray(['IsPromotion' => 0, 'cid' => '11', 'bid' => 8])
+        ->and($filters('/category/power-tools?bid=8'))->toMatchArray(['cid' => 11, 'bid' => '8'])
+        ->and($filters('/search?searchkey=' . urlencode("Drill's")))->toMatchArray(['searchkey' => "Drill's"]);
+
+    $this->get('/brand/makita?show=28')->assertOk()->assertDontSee('id="loadmore"', false); // all 21 are shown
 });
 
 it('lists brands A-Z with one query, searched and by letter', function () {

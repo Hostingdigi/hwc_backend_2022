@@ -280,5 +280,5 @@ These predate the upgrade. Behaviour is unchanged and pinned by tests.
 - **1-cent rounding:** the quote takes GST out and adds it back, so two S$1.00 items come to S$1.99. Affects web and app.
 - **Abandoned unpaid orders keep their stock reserved.** There's no "cancelled" status to release it. A scheduled cleanup would need that status first.
 - **Mobile percentage coupons** count fuel and handling charges twice in the discount base.
-- **Old API rate limit:** the original `/api` endpoints share one 60-per-minute bucket for all clients. API v2 has per-customer limits, so this goes away when v1 is retired.
+- **Old API has no login:** the original endpoints trust the customer or order number the app sends, so anyone can read or change a customer's details by number. Calls are limited per IP (`GuardMobileAppApi`) and logged in `storage/logs/mobile-api-DATE.log`; only moving the app to API v2 closes it.
 - **SMS sending** is commented out in `App\Models\SMS`. Order status changes send email only.

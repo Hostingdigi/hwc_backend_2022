@@ -54,8 +54,8 @@ it('does not open the web product page or brand page of an inactive brand', func
     $this->get('/prod/bosch-drill')->assertOk()->assertSee('Bosch Drill');
     $this->get('/prod/plain-nails')->assertOk()->assertSee('Plain Nails');
 
-    $this->get('/prod/yale-padlock')->assertOk()->assertDontSee('Yale Padlock');
-    $this->get('/brand/yale')->assertOk()->assertDontSee('Yale Padlock');
+    $this->get('/prod/yale-padlock')->assertNotFound()->assertDontSee('Yale Padlock');
+    $this->get('/brand/yale')->assertNotFound()->assertDontSee('Yale Padlock');
 });
 
 it('leaves inactive-brand products out of web listings', function () {

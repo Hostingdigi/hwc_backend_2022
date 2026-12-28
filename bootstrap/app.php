@@ -59,6 +59,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'checkStatus' => CheckStatus::class,
             'admin.session' => EnsureAdminIsLoggedIn::class,
             'admin.module' => AuthorizeAdminModule::class,
+            'mobile.guard' => \App\Http\Middleware\GuardMobileAppApi::class,
             'integration.key' => VerifyIntegrationApiKey::class,
         ]);
 

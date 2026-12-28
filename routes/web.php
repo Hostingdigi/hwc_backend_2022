@@ -32,7 +32,7 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::match(['get', 'post'], 'contactus', [HWCController\HomeController::class, 'contactus']);
     Route::match(['get', 'post'], 'submitfeedback', [HWCController\HomeController::class, 'submitfeedback']);
     
-    Route::resource('/customer', HWCController\CustomerController::class)->except(['create', 'edit']);
+    Route::resource('/customer', HWCController\CustomerController::class)->only(['index', 'store', 'show']);
     Route::post('/chkcustomerexist', [HWCController\CustomerController::class, 'chkcustomerexist']);
     
     // Bootstrap auth screens (laravel/ui). Old screens: CustomerController@login / @register
@@ -55,7 +55,6 @@ Route::middleware([CheckStatus::class])->group(function(){
     Route::post('addtofavorite', [HWCController\UserController::class, 'addtofavorite']);
     Route::post('removefromfavorite', [HWCController\UserController::class, 'removefromfavorite']);
     
-    Route::get('/encryptpassword', [HWCController\CustomerController::class, 'encryptpassword']);
     
     Route::get('category/{category}', [HWCController\ProductController::class, 'productsByCategory']);
     Route::get('categories/{category}', [HWCController\ProductController::class, 'listSubCategories']);
@@ -158,28 +157,29 @@ Route::middleware([CheckStatus::class])->group(function(){
         Route::permanentRedirect('favouriteproducts', 'favourite-products'); // old URL (bookmarks, old menu links)
         Route::get('address', [HWCController\UserController::class, 'address']);
         Route::get('changepassword', [HWCController\UserController::class, 'changePassword']);
-        Route::resource('customer', HWCController\CustomerController::class);
+        // No update / destroy: they changed or deleted any customer by id. Customers edit their own details in UserController
+        Route::resource('customer', HWCController\CustomerController::class)->only(['index', 'store', 'show']);
     });
 
 });
 // Mobile App - Start
 Route::get('/mobileversions', [CommonMobileController::class, 'mobileversions']);
 
-    Route::post('/storecustomer', [CustomerMobileController::class, 'storecustomer']);
-    Route::match(['get', 'post'], '/chkcustomeravailable', [CustomerMobileController::class, 'chkcustomeravailable']);
-    Route::post('/customerlogin', [CustomerMobileController::class, 'customerlogin']);
-    Route::match(['get', 'post'], '/customerdata', [CustomerMobileController::class, 'customerdata']);
-    Route::match(['get', 'post'], '/changecustomerpassword', [CustomerMobileController::class, 'changecustomerpassword']);
-    Route::match(['get', 'post'], '/customerforgotpassword', [CustomerMobileController::class, 'customerforgotpassword']);
+    Route::post('/storecustomer', [CustomerMobileController::class, 'storecustomer'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/chkcustomeravailable', [CustomerMobileController::class, 'chkcustomeravailable'])->middleware('mobile.guard');
+    Route::post('/customerlogin', [CustomerMobileController::class, 'customerlogin'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/customerdata', [CustomerMobileController::class, 'customerdata'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/changecustomerpassword', [CustomerMobileController::class, 'changecustomerpassword'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/customerforgotpassword', [CustomerMobileController::class, 'customerforgotpassword'])->middleware('mobile.guard');
 
-    Route::match(['get', 'post'], '/mywishlist', [CustomerMobileController::class, 'mywishlist']);
-    Route::match(['get', 'post'], '/addwishlist', [CustomerMobileController::class, 'addwishlist']);
-    Route::match(['get', 'post'], '/removefromwishlist', [CustomerMobileController::class, 'removefromwishlist']);
+    Route::match(['get', 'post'], '/mywishlist', [CustomerMobileController::class, 'mywishlist'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/addwishlist', [CustomerMobileController::class, 'addwishlist'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/removefromwishlist', [CustomerMobileController::class, 'removefromwishlist'])->middleware('mobile.guard');
 
-    Route::match(['get', 'post'], '/orderlist', [CustomerMobileController::class, 'orderlist']);
-    Route::match(['get', 'post'], '/orderinfo', [CustomerMobileController::class, 'orderinfo']);
+    Route::match(['get', 'post'], '/orderlist', [CustomerMobileController::class, 'orderlist'])->middleware('mobile.guard');
+    Route::match(['get', 'post'], '/orderinfo', [CustomerMobileController::class, 'orderinfo'])->middleware('mobile.guard');
 
-    Route::post('/updatecustomerdata', [CustomerMobileController::class, 'updatecustomerdata']);
+    Route::post('/updatecustomerdata', [CustomerMobileController::class, 'updatecustomerdata'])->middleware('mobile.guard');
     Route::get('/allcategory', [CommonMobileController::class, 'allcategory']);
     Route::get('/allbrands', [CommonMobileController::class, 'allbrands']);
     Route::get('/allcountries', [CommonMobileController::class, 'allcountries']);
@@ -216,15 +216,15 @@ Route::get('/mobileversions', [CommonMobileController::class, 'mobileversions'])
     Route::match(['get', 'post'], '/updateshoppingcart', [CartMobileController::class, 'updateshoppingcart']);
     Route::get('/shippingmethods', [CartMobileController::class, 'shippingmethods']);
     Route::get('/paymethods', [CartMobileController::class, 'paymethods']);
-    Route::post('/createorder', [CartMobileController::class, 'createorder']);
-    Route::match(['get', 'post'], '/updateorder', [CartMobileController::class, 'updateorder']);
+    Route::post('/createorder', [CartMobileController::class, 'createorder'])->middleware('mobile.guard:log');
+    Route::match(['get', 'post'], '/updateorder', [CartMobileController::class, 'updateorder'])->middleware('mobile.guard:log');
     Route::post('/getshipandpackingprice', [CartMobileController::class, 'getshipandpackingprice']);
 
-    Route::match(['get', 'post'], '/paypalsuccess', [CartMobileController::class, 'paypalsuccess']);
+    Route::match(['get', 'post'], '/paypalsuccess', [CartMobileController::class, 'paypalsuccess'])->middleware('mobile.guard:log');
     Route::match(['get', 'post'], '/discountcoupon', [CartMobileController::class, 'discountcoupon']);
 
-    Route::match(['get', 'post'], '/successorder', [CartMobileController::class, 'successorder']);
-    Route::match(['get', 'post'], '/cancelorder', [CartMobileController::class, 'cancelorder']);
+    Route::match(['get', 'post'], '/successorder', [CartMobileController::class, 'successorder'])->middleware('mobile.guard:log');
+    Route::match(['get', 'post'], '/cancelorder', [CartMobileController::class, 'cancelorder'])->middleware('mobile.guard');
 
 // Route::get('prod_price_update', [HomeController::class, 'prodPriceUpdate']);
 // Route::get('prod_option_price_update', [HomeController::class, 'prodOptionPriceUpdate']);

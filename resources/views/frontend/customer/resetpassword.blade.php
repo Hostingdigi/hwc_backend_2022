@@ -24,7 +24,7 @@
 							<ul class="marlef50"><li>Buy online</li>
 							<li>Access your order history</li>
 							<li>Be informed on new promotions and offers</li></ul></p>
-                            <a href="#" class="redbtn">Create an Account</a>
+                            <a href="{{ url('/register') }}" class="redbtn">Create an Account</a>
                         </div>
                     </div>
                     <div class="col-md-6">
@@ -33,7 +33,8 @@
 							
                             <form action="{{ url('/updateresetpassword') }}" method="POST" onsubmit="return validateform();">
 								@csrf
-								<input type="hidden" name="id" value="{{ $customerid }}">
+								<input type="hidden" name="token" value="{{ $token }}">
+								<input type="hidden" name="email" value="{{ $email }}">
 							  <div class="row">
 								
 								<div class="col-6">
@@ -41,7 +42,8 @@
 									<label for="cust_lastname">
 									  New Password *
 									</label>
-									<input class="form-control form-control-sm" name="new_password" id="new_password" type="password" placeholder="New Password" value="{{ old('new_password') }}" required pattern=".{6,50}" title="Password should be more than 6 characters">
+									<input class="form-control form-control-sm" name="new_password" id="new_password" type="password" placeholder="New Password" required pattern="{{ \App\Rules\StrongPassword::HTML_PATTERN }}" title="{{ \App\Rules\StrongPassword::MESSAGE }}">
+									<small class="form-text text-muted">{{ \App\Rules\StrongPassword::MESSAGE }}</small>
 								  </div>
 
 								</div>
@@ -51,7 +53,7 @@
 									<label for="cust_lastname">
 									  Confirm Password *
 									</label>
-									<input class="form-control form-control-sm" name="confirm_password" id="confirm_password" type="password" placeholder="Confirm Password" value="{{ old('confirm_password') }}" required>
+									<input class="form-control form-control-sm" name="confirm_password" id="confirm_password" type="password" placeholder="Confirm Password" required>
 								  </div>
 
 								</div>
@@ -60,7 +62,7 @@
 								<div class="col-12">
 
 								  <!-- Button -->
-								  <button class="redbtn" type="submit">Submit</button>
+								  <button class="redbtn" type="submit" id="resetPasswordBtn">Submit</button>
 
 								</div>
 							  </div>
@@ -80,6 +82,19 @@ function validateform() {
 		$('#passerror').show();
 		return false;
 	}
+	$('#passerror').hide();
+	setSubmitting(true);
+	return true;
 }
+
+function setSubmitting(submitting) {
+	$('#resetPasswordBtn').prop('disabled', submitting).text(submitting ? 'Submitting...' : 'Submit')
+		.css({opacity: submitting ? 0.6 : '', cursor: submitting ? 'not-allowed' : ''});
+}
+
+// Back button: the browser can restore the page with the button still disabled
+window.addEventListener('pageshow', function () {
+	setSubmitting(false);
+});
 </script>
 @endpush

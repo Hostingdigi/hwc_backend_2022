@@ -16,7 +16,7 @@ function registration(array $overrides = []): array
     return $overrides + [
         'cust_firstname' => 'Tan', 'cust_lastname' => 'Ah Kow', 'cust_countrycode' => '65', 'cust_phone' => '91234567',
         'cust_address1' => '1 Road', 'cust_zip' => '520237', 'howyouknow' => 'Google', 'cust_email' => 'tan@example.test',
-        'cust_password' => 'secret123', 'cust_cpassword' => 'secret123', 'cust_terms_agreed' => '1',
+        'cust_password' => 'Secret@123', 'cust_cpassword' => 'Secret@123', 'cust_terms_agreed' => '1',
     ];
 }
 

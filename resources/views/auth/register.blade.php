@@ -91,13 +91,14 @@
 								
                                 <div class="col-md-12">
                                     <label>Password<sup class="font-weight-bold" style="color: red;">*</sup></label>
-                                    <input type="password" name="cust_password" id="cust_password" required placeholder="Password should be more than 6 character" pattern=".{6,50}" title="Password should be more than 6 characters">
+                                    <input type="password" name="cust_password" id="cust_password" required placeholder="Your password" pattern="{{ \App\Rules\StrongPassword::HTML_PATTERN }}" title="{{ \App\Rules\StrongPassword::MESSAGE }}">
+                                    <small class="form-text text-muted">{{ \App\Rules\StrongPassword::MESSAGE }}</small>
                                 </div>
                                 <div class="col-md-12">
                                     <label>Confirm Password<sup class="font-weight-bold" style="color: red;">*</sup></label>
                                     <input type="password" name="cust_cpassword" id="cust_cpassword" required placeholder="Confirm your password">
+                                    <span id="passerror" class="error" role="alert" style="display:none; color:red;">Password and Confirm Password do not match.</span>
                                 </div>
-								<span id="passerror" class="error" style="display:none;">Password and Confirm Password mismatch!</span>
                                 <div class="col-md-7">
                                     <div>
                                         <input type="checkbox" name="cust_terms_agreed" id="cust_terms_agreed" required value="1">
@@ -135,14 +136,37 @@ $(document).ready(function() {
 	});
 	// Disable the button while the form is being submitted (prevents double registration).
 	// The browser only fires "submit" after its built-in required/pattern checks pass.
-	$('#registerform').on('submit', function () {
-		$('#registerSubmitBtn').prop('disabled', true).text('Submitting...');
+	$('#registerform').on('submit', function (e) {
+		if (!passwordsMatch()) {
+			e.preventDefault();
+			$('#cust_cpassword').focus();
+			return;
+		}
+		setSubmitting(true);
 	});
+
+	// Mismatch message: shown on leaving either password box, gone as soon as they match
+	$('#cust_password, #cust_cpassword').on('blur', function () {
+		if ($('#cust_password').val() !== '' && $('#cust_cpassword').val() !== '') passwordsMatch();
+	}).on('input', function () {
+		if ($('#passerror').is(':visible')) passwordsMatch();
+	});
+
+	function passwordsMatch() {
+		var match = $('#cust_password').val() === $('#cust_cpassword').val();
+		$('#passerror').toggle(!match);
+		return match;
+	}
 
 	// Re-enable if the user comes back to this page with the browser's Back button
 	$(window).on('pageshow', function () {
-		$('#registerSubmitBtn').prop('disabled', false).text('Submit');
+		setSubmitting(false);
 	});
+
+	function setSubmitting(submitting) {
+		$('#registerSubmitBtn').prop('disabled', submitting).text(submitting ? 'Submitting...' : 'Submit')
+			.css({opacity: submitting ? 0.6 : '', cursor: submitting ? 'not-allowed' : ''});
+	}
 
 	// $('#cust_email').blur(function() {
 	// 	checkEmailExists($('#cust_email').val());

@@ -52,12 +52,12 @@ $(document).ready(function() {
 	// Disable the button while logging in (prevents double submit).
 	// The browser only fires "submit" after its built-in required checks pass.
 	$('#loginform').on('submit', function () {
-		$('#loginSubmitBtn').prop('disabled', true).text('Logging in...');
+		$('#loginSubmitBtn').prop('disabled', true).text('Logging in...').css({ opacity: 0.6, cursor: 'not-allowed' });
 	});
 
 	// Re-enable if the user comes back to this page with the browser's Back button
 	$(window).on('pageshow', function () {
-		$('#loginSubmitBtn').prop('disabled', false).text('Log In');
+		$('#loginSubmitBtn').prop('disabled', false).text('Log In').css({ opacity: '', cursor: '' });
 	});
 });
 </script>

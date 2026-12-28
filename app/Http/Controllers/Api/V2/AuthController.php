@@ -69,14 +69,13 @@ class AuthController extends Controller
         $customer = Customer::where('cust_email', $request->email)->where('cust_status', 1)->first();
         $template = EmailTemplate::where('template_type', 6)->where('status', 1)->first();
 
-        if ($customer && $template && $customer->password_reset_count < 3) {
-            $customer->forceFill(['password_reset_count' => $customer->password_reset_count + 1])->save();
+        if ($customer && $template && PasswordResets::minutesToWait($customer) === 0) {
             $settings = Settings::where('id', 1)->first();
             $replace = [
                 '{companyname}' => $settings->company_name ?? config('app.name'),
                 '{customername}' => e(trim($customer->cust_firstname . ' ' . $customer->cust_lastname)),
                 '{logo}' => '<img src="' . url('/img/logo.png') . '">',
-                '{resetpasswordlink}' => '<a href="' . PasswordResets::linkFor($customer) . '">Reset Password</a>',
+                '{resetpasswordlink}' => PasswordResets::linkHtml($customer),
             ];
             Mail::to($customer->cust_email)->send(new TemplateMail(strtr($template->subject, $replace), strtr($template->content, $replace)));
         }

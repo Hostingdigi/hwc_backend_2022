@@ -273,19 +273,15 @@ it('shows "page not found" for the URL of a deleted page', function () {
     pageRow(['EnTitle' => 'Page Not Found', 'UniqueKey' => 'page-not-found', 'ChContent' => 'Sorry, no such page']);
     pageRow(['EnTitle' => 'Old Promo', 'UniqueKey' => 'old-promo', 'ChContent' => 'Old promo text', 'display_status' => PageContent::DELETED]);
 
-    $controller = app(\App\Http\Controllers\HomeController::class);
-    $view = $controller->staticpages('old-promo');
-
-    expect($view->getData()['staticpage']->UniqueKey)->toBe('page-not-found');
+    $this->get('/old-promo')->assertNotFound()->assertSee('Sorry, no such page')->assertDontSee('Old promo text');
 });
 
 it('shows "page not found" for an in-active page and the page itself when active', function () {
     pageRow(['EnTitle' => 'Page Not Found', 'UniqueKey' => 'page-not-found', 'ChContent' => 'Sorry, no such page']);
     $id = pageRow(['EnTitle' => 'Now Page', 'UniqueKey' => 'no-w', 'ChContent' => 'Now text', 'display_status' => PageContent::INACTIVE]);
-    $controller = app(\App\Http\Controllers\HomeController::class);
 
-    expect($controller->staticpages('no-w')->getData()['staticpage']->UniqueKey)->toBe('page-not-found');
+    $this->get('/no-w')->assertNotFound()->assertSee('Sorry, no such page');
 
     DB::table('static_pages')->where('Id', $id)->update(['display_status' => PageContent::ACTIVE]);
-    expect($controller->staticpages('no-w')->getData()['staticpage']->UniqueKey)->toBe('no-w');
+    $this->get('/no-w')->assertOk()->assertSee('Now text');
 });

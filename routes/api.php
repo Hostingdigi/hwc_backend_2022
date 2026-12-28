@@ -20,21 +20,21 @@ use Illuminate\Support\Facades\Route;
 /* Mobile App - Start */
 Route::get('/mobileversions', [CommonMobileController::class, 'mobileversions']);
 
-Route::post('/storecustomer', [CustomerMobileController::class, 'storecustomer']);
-Route::match(['get', 'post'], '/chkcustomeravailable', [CustomerMobileController::class, 'chkcustomeravailable']);
-Route::post('/customerlogin', [CustomerMobileController::class, 'customerlogin']);
-Route::match(['get', 'post'], '/customerdata', [CustomerMobileController::class, 'customerdata']);
-Route::match(['get', 'post'], '/changecustomerpassword', [CustomerMobileController::class, 'changecustomerpassword']);
-Route::match(['get', 'post'], '/customerforgotpassword', [CustomerMobileController::class, 'customerforgotpassword']);
+Route::post('/storecustomer', [CustomerMobileController::class, 'storecustomer'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/chkcustomeravailable', [CustomerMobileController::class, 'chkcustomeravailable'])->middleware('mobile.guard');
+Route::post('/customerlogin', [CustomerMobileController::class, 'customerlogin'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/customerdata', [CustomerMobileController::class, 'customerdata'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/changecustomerpassword', [CustomerMobileController::class, 'changecustomerpassword'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/customerforgotpassword', [CustomerMobileController::class, 'customerforgotpassword'])->middleware('mobile.guard');
 
-Route::match(['get', 'post'], '/mywishlist', [CustomerMobileController::class, 'mywishlist']);
-Route::match(['get', 'post'], '/addwishlist', [CustomerMobileController::class, 'addwishlist']);
-Route::match(['get', 'post'], '/removefromwishlist', [CustomerMobileController::class, 'removefromwishlist']);
+Route::match(['get', 'post'], '/mywishlist', [CustomerMobileController::class, 'mywishlist'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/addwishlist', [CustomerMobileController::class, 'addwishlist'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/removefromwishlist', [CustomerMobileController::class, 'removefromwishlist'])->middleware('mobile.guard');
 
-Route::match(['get', 'post'], '/orderlist', [CustomerMobileController::class, 'orderlist']);
-Route::match(['get', 'post'], '/orderinfo', [CustomerMobileController::class, 'orderinfo']);
+Route::match(['get', 'post'], '/orderlist', [CustomerMobileController::class, 'orderlist'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/orderinfo', [CustomerMobileController::class, 'orderinfo'])->middleware('mobile.guard');
 
-Route::post('/updatecustomerdata', [CustomerMobileController::class, 'updatecustomerdata']);
+Route::post('/updatecustomerdata', [CustomerMobileController::class, 'updatecustomerdata'])->middleware('mobile.guard');
 Route::get('/allcategory', [CommonMobileController::class, 'allcategory']);
 Route::get('/allbrands', [CommonMobileController::class, 'allbrands']);
 Route::get('/allcountries', [CommonMobileController::class, 'allcountries']);
@@ -82,26 +82,26 @@ Route::get('/removeshoppingcartitem', [CartMobileController::class, 'removeshopp
 Route::match(['get', 'post'], '/updateshoppingcart', [CartMobileController::class, 'updateshoppingcart']);
 Route::get('/shippingmethods', [CartMobileController::class, 'shippingmethods']);
 Route::get('/paymethods', [CartMobileController::class, 'paymethods']);
-Route::post('/createorder', [CartMobileController::class, 'createorder']);
-Route::match(['get', 'post'], '/updateorder', [CartMobileController::class, 'updateorder']);
+Route::post('/createorder', [CartMobileController::class, 'createorder'])->middleware('mobile.guard:log');
+Route::match(['get', 'post'], '/updateorder', [CartMobileController::class, 'updateorder'])->middleware('mobile.guard:log');
 Route::post('/getshipandpackingprice', [CartMobileController::class, 'getshipandpackingprice']);
 
 Route::match(['get', 'post'], '/hoolahcancelpayment', [CartMobileController::class, 'hoolahcancelpayment']);
 Route::match(['get', 'post'], '/hoolahsuccess', [CartMobileController::class, 'hoolahsuccess']);
-Route::match(['get', 'post'], '/paypalsuccess', [CartMobileController::class, 'paypalsuccess']);
+Route::match(['get', 'post'], '/paypalsuccess', [CartMobileController::class, 'paypalsuccess'])->middleware('mobile.guard:log');
 Route::match(['get', 'post'], '/discountcoupon', [CartMobileController::class, 'discountcoupon']);
 
-Route::match(['get', 'post'], '/successorder', [CartMobileController::class, 'successorder']);
-Route::match(['get', 'post'], '/cancelorder', [CartMobileController::class, 'cancelorder']);
-Route::match(['get', 'post'], '/paypalpayment', [CartMobileController::class, 'paypalpayment']);
-Route::match(['get', 'post'], '/stripepayment', [CartMobileController::class, 'stripepayment']);
+Route::match(['get', 'post'], '/successorder', [CartMobileController::class, 'successorder'])->middleware('mobile.guard:log');
+Route::match(['get', 'post'], '/cancelorder', [CartMobileController::class, 'cancelorder'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/paypalpayment', [CartMobileController::class, 'paypalpayment'])->middleware('mobile.guard');
+Route::match(['get', 'post'], '/stripepayment', [CartMobileController::class, 'stripepayment'])->middleware('mobile.guard:log');
 
 Route::post('ios-create-payment-intend', [CartMobileController::class, 'iOSCreateStripePaymentIntend']);
 
-Route::post('/createquotation', [CartMobileController::class, 'createquotation']);
-Route::match(['get', 'post'], '/quotationlist', [CustomerMobileController::class, 'quotationlist']);
+Route::post('/createquotation', [CartMobileController::class, 'createquotation'])->middleware('mobile.guard:log');
+Route::match(['get', 'post'], '/quotationlist', [CustomerMobileController::class, 'quotationlist'])->middleware('mobile.guard');
 
-Route::match(['get', 'post'], '/makerepayment', [CartMobileController::class, 'makerepayment']);
+Route::match(['get', 'post'], '/makerepayment', [CartMobileController::class, 'makerepayment'])->middleware('mobile.guard');
 
 Route::post('products/category-wise', [ProductMobileController::class, 'listProductsByCategoryWise']);
 Route::post('products/brand-wise', [ProductMobileController::class, 'listProductsByBrandWise']);
@@ -109,8 +109,8 @@ Route::get('faq', [CommonMobileController::class, 'listFaqs']);
 Route::get('new-arrivals', [ProductMobileController::class, 'newArrivals']);
 Route::post('new-arrivals-names', [ProductMobileController::class, 'newArrivalsNames']);
 Route::post('privacy-policy', [CommonMobileController::class, 'listPrivacyPolicy']);
-Route::post('request-account-deactivate', [CustomerMobileController::class, 'requestAccountDeactivate']);
-Route::post('verify-account-deactivate', [CustomerMobileController::class, 'verifyAccountDeactivate']);
+Route::post('request-account-deactivate', [CustomerMobileController::class, 'requestAccountDeactivate'])->middleware('mobile.guard');
+Route::post('verify-account-deactivate', [CustomerMobileController::class, 'verifyAccountDeactivate'])->middleware('mobile.guard');
 
 // Test email (sends to any address) and the catalogue/order sync: key-protected, not retired with the old app
 Route::middleware('integration.key')->group(function () {

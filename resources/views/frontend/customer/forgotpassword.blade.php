@@ -5,7 +5,7 @@
 
         <ol>
           <li><a href="{{ url('/') }}">Home</a></li>
-		  <li><div class="pageheading">Fogot Password</div></li>
+		  <li><div class="pageheading">Forgot Password</div></li>
         </ol>
       </div>
     </section>
@@ -29,17 +29,39 @@
                     <div class="col-md-6">
                         <div class="r-customer">
                             <h5>Forgot Password</h5>							
-                            <form action="{{ url('/sendforgotemail') }}" method="POST" >
+                            <form action="{{ url('/sendforgotemail') }}" method="POST" id="forgotPasswordForm">
 								@csrf
                                 <div class="emal">
                                     <label>User name or email address</label>
                                     <input type="text" name="cust_email" id="cust_email" required value="{{ old('cust_email') }}">
                                 </div>
-                                <button type="submit" name="button" class="redbtn">Send</button>
+                                <button type="submit" id="forgotPasswordBtn" class="redbtn">Send</button>
                             </form>
                         </div>
                     </div>
                 </div>
             </div>
         </section>	
+<script>
+(function () {
+	var btn = document.getElementById('forgotPasswordBtn');
+
+	function setSending(sending) {
+		btn.disabled = sending;
+		btn.textContent = sending ? 'Sending...' : 'Send';
+		btn.style.opacity = sending ? '0.6' : '';
+		btn.style.cursor = sending ? 'not-allowed' : '';
+	}
+
+	// Runs only once the browser's own "required" check has passed
+	document.getElementById('forgotPasswordForm').addEventListener('submit', function () {
+		setSending(true);
+	});
+
+	// Back button: the browser can restore the page with the button still disabled
+	window.addEventListener('pageshow', function () {
+		setSending(false);
+	});
+})();
+</script>
 @endsection

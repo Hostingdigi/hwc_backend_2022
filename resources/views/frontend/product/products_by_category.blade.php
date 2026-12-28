@@ -50,10 +50,7 @@
 						</div>
 					</div>
 					<div class="pagination-box" style="float:right;">
-						@if($products->total() > 20)
-						<a href="javascript:void(0);" id="loadmore" class="loadmorebtn mx-auto">Load More</a>
-						@endif
-						<input type="hidden" id="pagenum" value="1">
+						@include('includes.loadmore', ['paginator' => $products, 'list' => '#productslist', 'endpoint' => 'getproductslist', 'filters' => ['IsPromotion' => 0, 'cid' => $categoryid, 'bid' => $bid, 'sortby' => $sortby, 'searchkey' => '']])
 					</div>
 					@endif
 					@if($products->isEmpty())
@@ -66,39 +63,3 @@
 </section>
 <!-- End Category Area -->
  @endsection
- @push('child-scripts')
-<script type="text/javascript">
-$(document).ready(function() {
-	$('#loadmore').click(function() {
-		var sortby = $('#sortby').val();
-		var showrecord = $('#showrecord').val();
-		var cid = "{{ $categoryid }}";
-		var bid = "{{ $bid }}";
-		var pagenum = $('#pagenum').val();
-		pagenum = parseInt(pagenum) + 1;
-		$('#pagenum').val(pagenum);
-		var token = "{!! csrf_token() !!}";
-		$.ajax({
-			type: "POST",
-			url: '{{ url("/") }}/getproductslist',				
-			data: {'page': pagenum, 'IsPromotion': '0', 'cid': cid, 'bid': bid, 'sortby': sortby, 'show': showrecord, 'searchkey': ''},
-			headers: {'X-CSRF-TOKEN': token},		
-			success: function(response) {
-				
-				if(response != '') {
-					$('#productslist').append(response);
-				} else {
-					$('#loadmore').hide();
-				}
-			},error: function(ts) {				
-				console.log("Error:"+ts.responseText);  
-			}
-		});
-	});	
-});
-
-
-// addtocart() is defined in layouts/app.blade.php
-
-</script>
-@endpush

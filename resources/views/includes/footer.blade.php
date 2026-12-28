@@ -22,7 +22,8 @@
 								<hr style="width:50px; float:left; border-bottom:4px solid #000;"></hr>
 								<p style="clear:both;">
 									@foreach($footermenu['sub_menus'] as $footersubmenu)
-									<div><a href="{{ url($footersubmenu['url']) }}">{{ $footersubmenu['title'] }}</a></div>
+									<div><a href="{{ url((auth()->check() && $footersubmenu['url'] == 'login') ? 'personalinfo' : $footersubmenu['url']) }}">
+										{{ (auth()->check() && $footersubmenu['url'] == 'login' ? 'My Account' : $footersubmenu['title']) }}</a></div>
 									@endforeach
 								</p>										
 							@endif	

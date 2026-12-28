@@ -62,11 +62,10 @@ class AppServiceProvider extends ServiceProvider
             $model::deleted(fn () => SiteLayout::flush());
         }
 
-        // Carried over unchanged from Laravel 8's RouteServiceProvider. Note there is
-        // no ->by(...), so this is ONE shared bucket of 60 requests/minute for the
-        // whole API, not 60 per client.
-        RateLimiter::for('api', function () {
-            return Limit::perMinute(60);
+        // API v1: per IP address. It was one bucket of 60 a minute shared by every app user, so one
+        // visitor could block all the others. Customer and order addresses have a lower limit: GuardMobileAppApi.
+        RateLimiter::for('api', function (Request $request) {
+            return Limit::perMinute(120)->by($request->ip());
         });
 
         // API v2: per customer (token) or, when signed out, per IP address

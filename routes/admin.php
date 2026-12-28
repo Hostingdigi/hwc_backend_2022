@@ -15,6 +15,9 @@ Route::prefix('admin')->group(function () {
 
         Route::get('/dashboard', [AdminController::class, 'dashboard']);
 
+        // Clear caches from the browser: /admin/clear/cache, route, config, view or all
+        Route::get('clear/{type}', Admin\ClearCacheController::class)->whereIn('type', array_keys(Admin\ClearCacheController::COMMANDS));
+
         Route::resource('country', Admin\CountryController::class);
         Route::post('country/{id}/destroy', [Admin\CountryController::class, 'destroy']);
         Route::post('country/{id}/{status}/updatestatus', [Admin\CountryController::class, 'updatestatus']);
