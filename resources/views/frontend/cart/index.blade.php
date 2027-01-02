@@ -132,11 +132,15 @@
 @push('child-scripts')
 <script type="text/javascript">
 	
-	document.getElementById('clearCart').addEventListener('click', function() {
-		this.textContent = "{{__('labels.clearing_cart')}}";
-		document.querySelector('button.chq-out').style.display = 'none';
-		window.location.href = "{{url('clearcart')}}";
-	});
+	// an empty cart has no "Clear Cart" button
+	var clearCart = document.getElementById('clearCart');
+	if (clearCart) {
+		clearCart.addEventListener('click', function() {
+			this.textContent = "{{__('labels.clearing_cart')}}";
+			document.querySelector('button.chq-out').style.display = 'none';
+			window.location.href = "{{url('clearcart')}}";
+		});
+	}
 	
 	
 	$(document).ready(function() {

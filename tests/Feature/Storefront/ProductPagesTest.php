@@ -91,6 +91,24 @@ it('searches name and code with the input bound and LIKE characters escaped', fu
     $this->get('/search?searchkey=')->assertRedirect('/');
 });
 
+it('searches products.Types (a text column) with text, so its index can be used', function () {
+    foreach (['/category/power-tools', '/brand/bosch?cid=11', '/promotions?cid=11', '/new-arrival?cid=11', '/search?searchkey=Drill&cid=11', '/types'] as $uri) {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->get($uri);
+
+        $numbers = collect(DB::getQueryLog())->filter(fn ($q) => preg_match('/`Types` (=|in) /', $q['query'], $m, PREG_OFFSET_CAPTURE))
+            // the bindings that belong to the Types condition: those after the placeholders before it
+            ->filter(function ($q) {
+                preg_match('/`Types` (?:= \?|in \(([?, ]+)\))/', $q['query'], $m, PREG_OFFSET_CAPTURE);
+                $before = substr_count(substr($q['query'], 0, $m[0][1] ?? 0), '?');
+
+                return collect(array_slice($q['bindings'], $before, substr_count($m[0][0] ?? '', '?')))->contains(fn ($v) => !is_string($v));
+            });
+        expect($numbers->pluck('query')->all())->toBe([], $uri);
+    }
+});
+
 it('loads more product cards for the same filters, with the same card as the page', function () {
     foreach (range(1, 21) as $i) {
         ppgProduct(['EnName' => sprintf('Drill Bit %02d', $i), 'DisplayOrder' => 100 - $i]);

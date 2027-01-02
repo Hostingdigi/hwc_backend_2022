@@ -52,7 +52,7 @@
 							</div>
 							@if(!empty($productdetail->Video) && ($brandObj && $brandObj->youtube_available ==1))
 							<div class="mt-3">
-							{!! $productdetail->Video !!}
+							{!! \App\Support\VideoEmbed::facade($productdetail->Video) !!}
 							</div>
 							@endif
 						</div>

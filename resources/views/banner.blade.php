@@ -1,9 +1,17 @@
 {{-- $promotions: the active slider banners, from HomeController --}}
 @if(isset($promotions) && count($promotions) > 0)
+	@php
+		$slide = fn ($promotion) => str_replace(' ', '%20', (string) \App\Support\WebpImages::url('promotionsbanner', $promotion->EnBanimage,
+			config('shop.img_url').'/uploads/promotionsbanner/'.$promotion->EnBanimage));
+	@endphp
+	{{-- the first slide is the largest picture of the page: fetch it before the styles ask for it --}}
+	@push('preload')
+	<link rel="preload" as="image" href="{{ $slide($promotions->first()) }}" fetchpriority="high">
+	@endpush
 	<section id="hero">
 		<div id="heroCarousel" class="carousel slide carousel-fade" data-ride="carousel">
 			<ol class="carousel-indicators" id="hero-carousel-indicators"></ol>
-				<div class="carousel-inner" role="listbox">
+				<div class="carousel-inner">
 					@php
 						$x = 1;
 					@endphp
@@ -20,8 +28,8 @@
 								}
 						@endphp
 						
-						<div class="carousel-item @if($x == 1) active @endif" style="background-image: url({{ config('shop.img_url').('/uploads/promotionsbanner/'.str_replace(' ', '%20', $promotion->EnBanimage)) }})">
-							<a href="{{$link}}" target="{{$target}}">
+						<div class="carousel-item @if($x == 1) active @endif" style="background-image: url({{ $slide($promotion) }})">
+							<a href="{{$link}}" target="{{$target}}" aria-label="{{ trim((string) $promotion->ban_name) ?: 'Promotion' }}">
 								<div class="carousel-container">
 									<!--<div class="container">
 										<div class="animate__animated animate__fadeInDown text-center banner1"><img src="{{ url('img/banner/24hr.png') }}" alt="" class="" style=" margin-top:-100px;"></div>
@@ -40,10 +48,10 @@
 						@endphp
 					@endforeach
 				</div>
-				<a class="carousel-control-prev" href="#heroCarousel" role="button" data-slide="prev">
-				<span ><img src="{{ url('img/back.png') }}" alt=""></span></a>
-				<a class="carousel-control-next" href="#heroCarousel" role="button" data-slide="next">
-				<span ><img src="{{ url('img/next.png') }}" alt=""></span></a>
+				<a class="carousel-control-prev" aria-label="Previous slide" href="#heroCarousel" role="button" data-slide="prev">
+				<span ><img src="{{ url('img/back.svg') }}" alt=""></span></a>
+				<a class="carousel-control-next" aria-label="Next slide" href="#heroCarousel" role="button" data-slide="next">
+				<span ><img src="{{ url('img/next.svg') }}" alt=""></span></a>
 		</div>
 	</section>
 	<!-- End Hero -->

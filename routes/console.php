@@ -1,6 +1,7 @@
 <?php
 
 use App\Services\ScheduledTasks;
+use App\Support\WebpImages;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -56,6 +57,20 @@ Schedule::call(fn () => app(ScheduledTasks::class)->run('schedule:catch-up', 'sc
     ->description('schedule:catch-up')
     ->hourlyAt(30)
     ->withoutOverlapping(30);
+
+// Smaller copies of new or replaced pictures; the pages use the originals until their copy exists
+Artisan::command('images:webp {--limit=300} {--folder=}', function () {
+    if (!function_exists('imagewebp')) {
+        $this->warn('PHP on this server cannot write WebP (GD extension); the original pictures are used.');
+
+        return;
+    }
+    $removed = WebpImages::prune($this->option('folder'));
+    $done = WebpImages::generate((int) $this->option('limit'), $this->option('folder'));
+    $this->info("WebP copies made: {$done['made']}, left as they are: {$done['skipped']}, removed (original gone): {$removed}");
+})->purpose('Make WebP copies of uploaded pictures and remove those of deleted ones');
+
+Schedule::command('images:webp')->everyFifteenMinutes()->withoutOverlapping(30)->runInBackground();
 
 // Proof of life for app:preflight
 Schedule::command('app:heartbeat')->everyMinute();

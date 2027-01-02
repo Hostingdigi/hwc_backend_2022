@@ -82,10 +82,10 @@ class ProductController extends Controller
         // the brand filter: brands of this category and its parents
         $catIds = array_merge([$categoryid], array_map(fn ($c) => (int) $c->TypeId, $ancestors));
         $brands = Brand::select('BrandId as id', 'EnName as name')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
-            ->when($categorydata, fn ($q) => $q->whereIn('BrandId', $this->shownProducts()->whereIn('Types', $catIds)->select('Brand')))
+            ->when($categorydata, fn ($q) => $q->whereIn('BrandId', $this->shownProducts()->whereIn('Types', $this->typeKeys($catIds))->select('Brand')))
             ->orderBy('DisplayOrder')->get();
 
-        $inCategory = fn () => $this->shownProducts()->where('Types', $categoryid)->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $inCategory = fn () => $this->shownProducts()->where('Types', (string) $categoryid)->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
         $producttags = $this->productTags($inCategory());
         $products = $inCategory()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
@@ -189,7 +189,7 @@ class ProductController extends Controller
         $categories = Category::select('TypeId as id', 'EnName as name')->active()
             ->whereIn('TypeId', $this->shownProducts()->where('Brand', $bid)->select('Types'))->get();
 
-        $ofBrand = fn () => $this->shownProducts()->where('Brand', $bid)->when($catIds, fn ($q) => $q->whereIn('Types', $catIds));
+        $ofBrand = fn () => $this->shownProducts()->where('Brand', $bid)->when($catIds, fn ($q) => $q->whereIn('Types', $this->typeKeys($catIds)));
         $producttags = $this->productTags($ofBrand());
         $products = $ofBrand()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
@@ -387,7 +387,7 @@ class ProductController extends Controller
         $brands = Brand::select('BrandId as id', 'EnName as name')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
             ->whereIn('BrandId', $promoted()->select('Brand'))->orderBy('EnName')->get();
 
-        $filtered = fn () => $promoted()->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $filtered = fn () => $promoted()->when($catIds, fn ($q) => $q->whereIn('Types', $this->typeKeys($catIds)))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
         $producttags = $this->productTags($filtered());
         $products = $filtered()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
@@ -405,7 +405,7 @@ class ProductController extends Controller
         $brandIds = $this->ids($request->input('bid'));
         [$catid, $bid] = [implode(',', $catIds), implode(',', $brandIds)];
 
-        $filtered = fn () => $this->shownProducts()->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $filtered = fn () => $this->shownProducts()->when($catIds, fn ($q) => $q->whereIn('Types', $this->typeKeys($catIds)))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
         $producttags = $this->productTags($filtered());
         $products = $filtered()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
 
@@ -435,7 +435,7 @@ class ProductController extends Controller
         $brands = Brand::select('BrandId as id', 'EnName as name')->where('BrandStatus', Brand::ACTIVE)->visibleToPunchout()
             ->whereIn('BrandId', $found()->select('Brand'))->orderBy('EnName')->get();
 
-        $filtered = fn () => $found()->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
+        $filtered = fn () => $found()->when($catIds, fn ($q) => $q->whereIn('Types', $this->typeKeys($catIds)))->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds));
         $promoproducts = $filtered()->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show)->withQueryString();
         // the view reads ->ProdTags of each row
         $producttags = $filtered()->whereNotNull('ProdTags')->where('ProdTags', '<>', '')->select('ProdTags')->distinct()->orderBy('ProdTags')->get();
@@ -455,7 +455,7 @@ class ProductController extends Controller
 
         $products = $this->shownProducts()
             ->when((int) $request->input('IsPromotion') === 1, fn ($q) => $q->where('isPromotion', 1))
-            ->when($catIds, fn ($q) => $q->whereIn('Types', $catIds))
+            ->when($catIds, fn ($q) => $q->whereIn('Types', $this->typeKeys($catIds)))
             ->when($brandIds, fn ($q) => $q->whereIn('Brand', $brandIds))
             ->when($searchkey !== '', fn ($q) => $q->where(fn ($w) => $this->matchSearch($w, $searchkey)))
             ->select(self::CARD_COLUMNS)->orderByDesc($sortby)->paginate($show);
@@ -490,6 +490,15 @@ class ProductController extends Controller
         $ids = is_array($value) ? $value : explode(',', (string) $value);
 
         return array_values(array_unique(array_filter(array_map('intval', $ids), fn ($id) => $id > 0)));
+    }
+
+    /**
+     * Category ids as text, for searching products.Types. The column is text: compared with a number
+     * the database converts every row and cannot use the index on it.
+     */
+    private function typeKeys(array $ids): array
+    {
+        return array_map('strval', $ids);
     }
 
     /** Name or product code contains the words (bound, LIKE characters escaped). */
@@ -559,7 +568,7 @@ class ProductController extends Controller
             $tree[(int) $type->TypeId] = $ids;
         }
 
-        $direct = $tree ? $this->shownProducts()->whereIn('Types', array_merge(...array_values($tree)))
+        $direct = $tree ? $this->shownProducts()->whereIn('Types', $this->typeKeys(array_merge(...array_values($tree))))
             ->select('Types', DB::raw('COUNT(*) AS total'))->groupBy('Types')->pluck('total', 'Types') : collect();
 
         return [

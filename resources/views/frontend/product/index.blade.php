@@ -64,7 +64,7 @@
 						@foreach($adbanners as $ak => $adbanner)
 						<div class="add-box" @if($ak > 0) style="margin-top:10px;" @endif>
 							@if($adbanner->Video != '')
-							{!! $adbanner->Video !!}
+							{!! \App\Support\VideoEmbed::facade($adbanner->Video) !!}
 							@else
 							<a href="{{ $adbanner->ban_link }}">
 								<img src="{{ url('uploads/bannerads/'.$adbanner->EnBanimage)}}" alt="{{ $adbanner->ban_name }}" class="img-fluid">
@@ -180,7 +180,7 @@
 																	or installments of S${{ number_format($installmentPrice, 2) }} with 
 																</div>
 																<div class="text-center">
-																	<img src="{{ url('/images/8dc4dab.png') }}" style="width:80px; vertical-align: middle;">
+																	<img src="{{ url('/images/8dc4dab.png') }}" alt="Atome" style="width:80px; vertical-align: middle;">
 																</div>
 															@elseif($product->enquiryProduct ==1)
 																	<div class="text-center mt-3">

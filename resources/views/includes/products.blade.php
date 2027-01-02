@@ -12,7 +12,7 @@
 @php
 	$name = $product->EnName;
 	$url = url('prod/'.$product->UniqueKey);
-	$image = \App\Support\Media::url('product', $product->Image, config('shop.fallback_img'));
+	$image = \App\Support\WebpImages::url('product', $product->Image, \App\Support\Media::url('product', $product->Image, config('shop.fallback_img')));
 	$enquiry = (int) $product->enquiryProduct === 1;
 	$hasOptions = isset($withOptions) ? isset($withOptions[$product->Id]) : $product->variants()->where('Status', 1)->exists();
 @endphp

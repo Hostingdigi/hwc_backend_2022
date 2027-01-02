@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Support\Facades\Cache;
 use App\Models\Bannerads;
 use App\Models\Country;
 use App\Models\EmailTemplate;
@@ -44,19 +45,16 @@ class HomeController extends Controller
             ->where('Quantity', '>', '0')->orderByRaw('RAND()')->take(12)->get();
 	    $homecategories = HWCModel\Category::selectRaw('TypeId, Image, LOWER(UniqueKey) as UniqueKey, EnName')
             ->where(['TypeStatus' => 1,'offerCategory' => 1,'ParentLevel' => 0])
-            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])
-            // Sub categories and their sub categories, each with its product count, loaded up front
-            // (the view used to query the third level once per sub category: ~140 queries).
+            // Sub categories and their sub categories, loaded up front; their product counts are added below
             ->with(['children' => function ($query) {
                     $query->select('TypeId', 'ParentLevel')
                         ->where('TypeStatus', 1)
                         ->orderBy('EnName')
-                        ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])
                         ->with(['children' => fn ($sub) => $sub->select('TypeId', 'ParentLevel')
-                            ->where('TypeStatus', 1)
-                            ->withCount(['products' => fn ($q) => $q->where('ProdStatus', 1)->ofActiveBrand()])]);
+                            ->where('TypeStatus', 1)]);
             }])
             ->orderBy('DisplayOrder')->skip(0)->take(8)->get();
+	    $this->addProductCounts($homecategories);
 	    $homebrands = HWCModel\Brand::selectRaw('Image, LOWER(UniqueKey) as UniqueKey, EnName')->where(['BrandStatus' => '1','ParentLevel' => '0','PopularBrand' => '1'])->visibleToPunchout()->orderBy('DisplayOrder')->skip(0)->take(18)->get();
 	    // The first two active banners (one query): one above the brands, one below
 	    $homebanners = HWCModel\MastheadImage::select('ban_link','EnBanimage','ban_name')->shown()->take(2)->get();
@@ -66,6 +64,26 @@ class HomeController extends Controller
 		$welcomecontent = HWCModel\PageContent::select('banner_image', 'ChContent')->where(['page_link' => 'about-hardwarecity','display_status' => '1'])->first();
 
         return view('frontend.index', compact('favproducts', 'bannerads', 'promoitems', 'homecategories', 'homebrands', 'homeban1', 'homeban2', 'promotions', 'welcomecontent'));
+    }
+
+    /**
+     * products_count of each category and sub category: the products shown in it. One query for all of
+     * them (one per category took seconds on the products table), kept for 10 minutes.
+     */
+    private function addProductCounts($categories): void
+    {
+        $counts = Cache::remember('home:category-counts', 600, fn () => HWCModel\Product::where('ProdStatus', 1)->ofActiveBrand()
+            ->selectRaw('Types, count(*) as total')->groupBy('Types')->pluck('total', 'Types')->all());
+
+        $add = function ($list) use (&$add, $counts) {
+            foreach ($list as $category) {
+                $category->setAttribute('products_count', (int) ($counts[$category->TypeId] ?? 0));
+                if ($category->relationLoaded('children')) {
+                    $add($category->children);
+                }
+            }
+        };
+        $add($categories);
     }
 
     public function staticpages($urlkey)

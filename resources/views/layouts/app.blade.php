@@ -25,6 +25,8 @@
         @if(!empty($meta['canonical_url']))
         <link href="{{ $meta['canonical_url'] }}" rel="canonical" />
         @endif
+        {{-- the largest picture of a page (banner.blade.php), ahead of the styles --}}
+        @stack('preload')
         <!-- Google Font -->
         <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300&display=swap" rel="stylesheet">
 
@@ -33,7 +35,6 @@
         <link rel="stylesheet" href="{{ asset('frontend/css/font-awesome.min.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/flaticon.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/slicknav.min.css') }}" />
-        <link rel="stylesheet" href="{{ asset('frontend/css/jquery-ui.min.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/owl.carousel.min.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/animate.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/slinky.min.css') }}" />		
@@ -42,7 +43,7 @@
         <link rel="stylesheet" href="{{ asset('frontend/css/banner.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/normalize.css') }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/responsive.css') }}" />
-        <link rel="stylesheet" href="{{ asset('frontend/css/custom.css') }}" />
+        <link rel="stylesheet" href="{{ asset('frontend/css/custom.css') }}?v={{ filemtime(public_path('frontend/css/custom.css')) }}" />
         <link rel="stylesheet" href="{{ asset('frontend/css/ticker-style.css') }}" />
 
 	    @stack('child-css')
@@ -50,12 +51,23 @@
         @if(app()->environment('production'))
         <!--Start of Zendesk Chat Script-->
         <script type="text/javascript">
+            // The chat is large, so it loads on the visitor's first move, scroll, touch or key press,
+            // not with the page.
+            (function () {
+                var events = ['scroll', 'mousemove', 'touchstart', 'pointerdown', 'keydown'];
+
+                function loadChat() {
+                    events.forEach(function (name) { window.removeEventListener(name, loadChat); });
             window.$zopim||(function(d,s){var z=$zopim=function(c){
             z._.push(c)},$=z.s=
             d.createElement(s),e=d.getElementsByTagName(s)[0];z.set=function(o){z.set.
             _.push(o)};z._=[];z.set._=[];$.async=!0;$.setAttribute('charset','utf-8');
             $.src='https://v2.zopim.com/?6FIVDCXQheiWd7dUCPAWf1Dli5JgiPcD';z.t=+new Date;$.
             type='text/javascript';e.parentNode.insertBefore($,e)})(document,'script');
+                }
+
+                events.forEach(function (name) { window.addEventListener(name, loadChat, { passive: true }); });
+            })();
         </script>
 
         <!-- Global site tag (gtag.js) - Google Analytics -->
@@ -63,7 +75,7 @@
         window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
                 gtag('js', new Date());
-                gtag('config', 'UA-142468295-1');
+                gtag('config', 'G-03LMD50BHH');
         </script>
         @endif
 
@@ -126,7 +138,9 @@
         
         @include('includes.header')
 
+        <main>
         @yield('content')
+        </main>
 
         @include('includes.footer')
 
@@ -141,14 +155,15 @@
         <script src="{{ asset('frontend/js/owl.carousel.min.js') }}"></script>
         <script src="{{ asset('frontend/js/jquery.nicescroll.min.js') }}"></script>
         <script src="{{ asset('frontend/js/jquery.zoom.min.js') }}"></script>
-        <script src="{{ asset('frontend/js/jquery-ui.min.js') }}"></script>
         <script src="{{ asset('frontend/js/slinky.min.js') }}"></script>
-        <script src="{{ asset('frontend/js/main.js') }}"></script>
+        <script src="{{ asset('frontend/js/main.js') }}?v={{ filemtime(public_path('frontend/js/main.js')) }}"></script>
         <script src="{{ asset('frontend/js/jquery.ticker.js') }}"></script>
         <script src="{{ asset('frontend/js/webApiService.js') }}"></script>
         <script src="{{ asset('frontend/js/listingFilters.js') }}"></script>
         <script type="text/javascript">
             $(document).ready(function(){  
+                // the phone menu button (made by main.js) has only an icon: name it for screen readers
+                $('.slicknav_btn').attr('aria-label', 'Menu');
                 $('#js-news').ticker();
                 @if(!Request::is('stripe'))
                 // $('.alert').delay(10000).fadeOut('fast');
@@ -331,6 +346,19 @@
                         showToast(res.message || 'Could not update your favourite list. Please try again.', true);
                     });
             }
+
+            // Click-to-play videos (App\Support\VideoEmbed): put the YouTube player in place of the picture
+            $(document).on('click', '.yt-facade:not(.yt-playing)', function () {
+                var $box = $(this);
+                var $player = $('<iframe>', {
+                    src: $box.data('src'),
+                    title: $box.data('title'),
+                    allow: 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; web-share',
+                    referrerpolicy: 'strict-origin-when-cross-origin',
+                    allowfullscreen: true
+                });
+                $box.addClass('yt-playing').empty().append($player);
+            });
 
             $(document).on('click', '.js-fav', function (e) {
                 e.preventDefault();
