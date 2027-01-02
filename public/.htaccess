@@ -33,3 +33,18 @@
     Header always set X-Robots-Tag "noindex, nofollow" env=STAGING_NOINDEX
     Header always set X-Robots-Tag "noindex, nofollow" env=REDIRECT_STAGING_NOINDEX
 </IfModule>
+
+
+# Browser cache times. CSS and JS keep the host's default (7 days) because most have no version number.
+# The second Header line overrides the first, so /uploads/ images end up with 1 year.
+<IfModule mod_setenvif.c>
+    <IfModule mod_headers.c>
+        SetEnvIfNoCase Request_URI "\.(png|jpe?g|gif|webp|svg|ico)$" HWC_CACHE_MONTH
+        SetEnvIfNoCase Request_URI "\.(woff2?|ttf|eot)$" HWC_CACHE_YEAR
+        # Every admin upload gets a new time-stamped file name, so it is safe to keep these long.
+        SetEnvIfNoCase Request_URI "/uploads/.*\.(png|jpe?g|gif|webp|svg)$" HWC_CACHE_YEAR
+
+        Header set Cache-Control "public, max-age=2592000" env=HWC_CACHE_MONTH
+        Header set Cache-Control "public, max-age=31536000" env=HWC_CACHE_YEAR
+    </IfModule>
+</IfModule>

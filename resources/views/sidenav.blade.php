@@ -39,7 +39,7 @@
 						@foreach($topBar['brands'] as $brand)
 							<div class="col-md-4">
 								<a href="{{ url('brand/'.$brand->UniqueKey) }}">
-								<img data-src="{{ \App\Support\WebpImages::url('brands', $brand->Image, \App\Support\Media::url('brands', $brand->Image, \App\Support\Media::noImage())) }}" class="img-fluid" alt="{{ $brand->EnName }}"></a>
+								<img data-src="{{ \App\Support\WebpImages::url('brands', $brand->Image, \App\Support\Media::url('brands', $brand->Image, \App\Support\Media::noImage())) }}" {!! \App\Support\ImageSize::attributes(\App\Support\WebpImages::url('brands', $brand->Image, \App\Support\Media::url('brands', $brand->Image, \App\Support\Media::noImage()))) !!} class="img-fluid" alt="{{ $brand->EnName }}"></a>
 							</div>
 						@endforeach
 						</div>

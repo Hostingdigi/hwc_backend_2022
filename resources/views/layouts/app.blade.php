@@ -28,7 +28,10 @@
         {{-- the largest picture of a page (banner.blade.php), ahead of the styles --}}
         @stack('preload')
         <!-- Google Font -->
-        <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300&display=swap" rel="stylesheet">
+        {{-- loaded without holding back the page: text shows in a standard font until it arrives --}}
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+        <noscript><link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@300&display=swap" rel="stylesheet"></noscript>
 
         <!-- Stylesheets -->
         <link rel="stylesheet" href="{{ asset('frontend/css/bootstrap.min.css') }}" />

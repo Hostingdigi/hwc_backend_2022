@@ -6,7 +6,7 @@
 				<div class="col-lg-4 text-center text-lg-left logoAdj">
 					<!-- logo -->
 					<a href="{{ url('/') }}" class="site-logo">
-						<img src="{{ asset('front/img/logo.png') }}" alt="HardwareCity home" class="">
+						<img src="{{ asset('front/img/logo.png') }}" {!! \App\Support\ImageSize::attributes(asset('front/img/logo.png')) !!} alt="HardwareCity home" class="">
 					</a>
 				</div>
 				<div class="col-xl-6 col-lg-5">
@@ -117,5 +117,5 @@
 </header>
 <!-- Header section end -->
 <div id="feedback-link" class="" role="button" tabindex="0" style="margin: auto 1px 1px auto; padding: 0px; border-style: solid; border-width: 0px; font-style: normal; font-weight: normal; font-variant: normal; list-style: outside none none; letter-spacing: normal; line-height: normal; text-decoration: none; vertical-align: baseline; white-space: normal; word-spacing: normal; background-repeat: repeat-x; background-position: left bottom; background-color: transparent; border-color: transparent; width: 1px; height: 228px; cursor: pointer; display: block; z-index: 107158; position: fixed; inset: 0px 0px auto auto;">
-<a aria-label="Email us" href="{{ url('/feedback') }}"><img src="{{ url('img/feedback_icon_img.png') }}" id="feedback" alt="Feedback" class="LPMimage" style="margin: 0px; padding: 0px; border-style: none; border-width: 0px; font-style: normal; font-weight: normal; font-variant: normal; list-style: outside none none; letter-spacing: normal; line-height: normal; text-decoration: none; vertical-align: baseline; white-space: normal; word-spacing: normal; position: absolute; top: 228px; left: -26px; z-index: 600;"></a>
+<a aria-label="Email us" href="{{ url('/feedback') }}"><img src="{{ url('img/feedback_icon_img.png') }}" {!! \App\Support\ImageSize::attributes(url('img/feedback_icon_img.png')) !!} id="feedback" alt="Feedback" class="LPMimage" style="margin: 0px; padding: 0px; border-style: none; border-width: 0px; font-style: normal; font-weight: normal; font-variant: normal; list-style: outside none none; letter-spacing: normal; line-height: normal; text-decoration: none; vertical-align: baseline; white-space: normal; word-spacing: normal; position: absolute; top: 228px; left: -26px; z-index: 600;"></a>
 </div>

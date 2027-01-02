@@ -49,9 +49,9 @@
 					@endforeach
 				</div>
 				<a class="carousel-control-prev" aria-label="Previous slide" href="#heroCarousel" role="button" data-slide="prev">
-				<span ><img src="{{ url('img/back.svg') }}" alt=""></span></a>
+				<span ><img src="{{ url('img/back.svg') }}" width="40" height="40" data-sized alt=""></span></a>
 				<a class="carousel-control-next" aria-label="Next slide" href="#heroCarousel" role="button" data-slide="next">
-				<span ><img src="{{ url('img/next.svg') }}" alt=""></span></a>
+				<span ><img src="{{ url('img/next.svg') }}" width="40" height="40" data-sized alt=""></span></a>
 		</div>
 	</section>
 	<!-- End Hero -->

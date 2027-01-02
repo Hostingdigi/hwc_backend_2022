@@ -101,3 +101,5 @@
 .caption h3.home-category-title{font-size:24px}
 /* Slide-out menu links: no fade. The site-wide a{transition:.2s} also animated their spacing and colour */
 .sidenav a{transition:none}
+/* Pictures with width and height attributes (App\Support\ImageSize) keep their own shape; any CSS height still wins. */
+:where(img[data-sized]){height:auto}

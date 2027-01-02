@@ -180,7 +180,7 @@
 																	or installments of S${{ number_format($installmentPrice, 2) }} with 
 																</div>
 																<div class="text-center">
-																	<img src="{{ url('/images/8dc4dab.png') }}" alt="Atome" style="width:80px; vertical-align: middle;">
+																	<img src="{{ url('frontend/images/8dc4dab.webp') }}" alt="Atome" style="width:80px; vertical-align: middle;">
 																</div>
 															@elseif($product->enquiryProduct ==1)
 																	<div class="text-center mt-3">

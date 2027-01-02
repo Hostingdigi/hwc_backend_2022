@@ -3,10 +3,10 @@
 	<div class="container addBg">
 		<div class="row " style="margin:0;">
 			<div class="col-md-8" style="margin:0; padding:0;">
-			<div class="emailbox"><span class="emailadj"><img src="{{ url('img/mail.png') }}" alt=""> {{ $topBar['settings']['admin_email'] }}</span><img src="{{ url('img/banner/bg-content.png') }}" alt="" class="imagehide"></div>
+			<div class="emailbox"><span class="emailadj"><img src="{{ url('img/mail.png') }}" {!! \App\Support\ImageSize::attributes(url('img/mail.png')) !!} alt=""> {{ $topBar['settings']['admin_email'] }}</span><img src="{{ url('img/banner/bg-content.png') }}" {!! \App\Support\ImageSize::attributes(url('img/banner/bg-content.png')) !!} alt="" class="imagehide"></div>
 			</div>
 			<div class="col-md-4" style="margin:0; padding:0;">
-				<div class="phonebox"><span class="phoneadj"><img src="{{ url('img/phone.png') }}" alt=""><a href="{{ $topBar['settings']['phone_link'] }}" style="color:inherit;">{{ $topBar['settings']['company_phone'] }}</a></span></div>
+				<div class="phonebox"><span class="phoneadj"><img src="{{ url('img/phone.png') }}" {!! \App\Support\ImageSize::attributes(url('img/phone.png')) !!} alt=""><a href="{{ $topBar['settings']['phone_link'] }}" style="color:inherit;">{{ $topBar['settings']['company_phone'] }}</a></span></div>
 			</div>
 		</div>
 	</div>
@@ -45,7 +45,7 @@
 							$icon = \App\Models\Socialmedia::ICONS[$sociallink->id] ?? null;
 						@endphp
 						@if($icon)
-							<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank" rel="noopener" title="{{ $sociallink->name }}">@if(isset($icon['image']))<img src="{{ url('/images/'.$icon['image']) }}" alt="{{ $sociallink->name }}">@else<i class="{{ $icon['class'] }}"></i>@endif</a></div>
+							<div class="socialicons"><a href="{{ $sociallink->sociallink }}" target="_blank" rel="noopener" title="{{ $sociallink->name }}">@if(isset($icon['image']))<img src="{{ url('/images/'.$icon['image']) }}" {!! \App\Support\ImageSize::attributes(url('/images/'.$icon['image'])) !!} alt="{{ $sociallink->name }}">@else<i class="{{ $icon['class'] }}"></i>@endif</a></div>
 						@endif
 					@endforeach	
 						
@@ -68,7 +68,7 @@
 							</div>
 						</div>
 						<div class="mt-3">We accept Payment by :</div>	
-							<div class="cardpayment mt-3"><img src="{{ url('img/payments.png') }}" width="160px" alt=""></div>
+							<div class="cardpayment mt-3"><img src="{{ url('img/payments.webp') }}" width="160" height="36" data-sized alt=""></div>
 					</p>
 				</div>
 			</div>

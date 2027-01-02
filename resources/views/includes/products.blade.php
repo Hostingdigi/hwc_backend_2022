@@ -24,9 +24,9 @@
 			@endif
 			<div class="img-box">
 				<a href="{{ $url }}">
-					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="main-img img-fluid" src="{{ $image }}" alt="{{ $name }}" title="{{ $name }}">
+					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="main-img img-fluid" src="{{ $image }}" {!! \App\Support\ImageSize::attributes($image, 660, 660) !!} alt="{{ $name }}" title="{{ $name }}">
 					@if(trim((string) $product->Image) !== '')
-						<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="sec-img img-fluid" src="{{ $image }}" alt="{{ $name }}" title="{{ $name }}">
+						<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="sec-img img-fluid" src="{{ $image }}" {!! \App\Support\ImageSize::attributes($image, 660, 660) !!} alt="{{ $name }}" title="{{ $name }}">
 					@endif
 				</a>
 			</div>

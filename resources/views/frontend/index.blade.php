@@ -34,7 +34,7 @@
 						@endif
 						<div class="img-box">
 						<a href="{{ url('prod/'.$promoitem->UniqueKey) }}">
-							<img src="{{ $image }}" class="card-img-top" alt="{{ $itemName }}" title="{{ $itemName }}" loading="lazy" onerror="this.onerror=null;this.src='{{ $fallback }}';">
+							<img src="{{ $image }}" {!! \App\Support\ImageSize::attributes($image, 660, 660) !!} class="card-img-top" alt="{{ $itemName }}" title="{{ $itemName }}" loading="lazy" onerror="this.onerror=null;this.src='{{ $fallback }}';">
 						</a>
 						</div>
 						<div class="card-body">		
@@ -74,7 +74,7 @@
 									@endif
 								</div>	
 								<div class="text-center mt-3">
-									or installments of S${{ number_format($installmentgstPrice, 2) }} with <img src="{{ url('frontend/images/8dc4dab.png') }}" alt="Atome" style="width:80px; vertical-align: middle;">
+									or installments of S${{ number_format($installmentgstPrice, 2) }} with <img src="{{ url('frontend/images/8dc4dab.webp') }}" {!! \App\Support\ImageSize::attributes(url('frontend/images/8dc4dab.webp')) !!} alt="Atome" style="width:80px; vertical-align: middle;">
 								</div>
 							@elseif($promoitem->enquiryProduct ==1)
 								<div class="text-center mt-3">
@@ -156,7 +156,7 @@
 								<div class="col-md-3 col-xs-3">
 								<div class="card mb-2">
 									<a href="{{ $bannerad->ban_link }}">
-										<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="card-img-top-home" src="{{ \App\Support\WebpImages::url('bannerads', $bannerad->EnBanimage, config('shop.img_url').'/uploads/bannerads/'.$bannerad->EnBanimage) }}" alt="{{ $bannerad->ban_name }}">
+										<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="card-img-top-home" src="{{ \App\Support\WebpImages::url('bannerads', $bannerad->EnBanimage, config('shop.img_url').'/uploads/bannerads/'.$bannerad->EnBanimage) }}" {!! \App\Support\ImageSize::attributes(\App\Support\WebpImages::url('bannerads', $bannerad->EnBanimage, config('shop.img_url').'/uploads/bannerads/'.$bannerad->EnBanimage)) !!} alt="{{ $bannerad->ban_name }}">
 									</a>
 								</div>
 								</div>	
@@ -182,7 +182,7 @@
 						{!! \App\Support\VideoEmbed::facade($bannerad->Video) !!}
 					</div> 
 				@else					
-					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="d-block w-100" src="{{ \App\Support\WebpImages::url('bannerads', $bannerad->EnBanimage, config('shop.img_url').'/uploads/bannerads/'.$bannerad->EnBanimage) }}" alt="{{ $bannerad->ban_name }}">
+					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" class="d-block w-100" src="{{ \App\Support\WebpImages::url('bannerads', $bannerad->EnBanimage, config('shop.img_url').'/uploads/bannerads/'.$bannerad->EnBanimage) }}" {!! \App\Support\ImageSize::attributes(\App\Support\WebpImages::url('bannerads', $bannerad->EnBanimage, config('shop.img_url').'/uploads/bannerads/'.$bannerad->EnBanimage)) !!} alt="{{ $bannerad->ban_name }}">
 				@endif
 				</div>
 			@endforeach
@@ -223,7 +223,7 @@
 					<div class="col-lg-3 col-md-4 col-sm-6">
 						<div class="">
 							<a href="{{ url('categories/'.$homecategory->UniqueKey) }}">
-								<img src="{{ $image }}" alt="{{ $homecategory->EnName }}" class="homecat" loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';">
+								<img src="{{ $image }}" {!! \App\Support\ImageSize::attributes($image, 660, 482) !!} alt="{{ $homecategory->EnName }}" class="homecat" loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';">
 								<div class="caption">
 									<h3 class="home-category-title pt-3 pb-1">{{ $homecategory->EnName }}</h3>
 									<p>{{ $productscount }} Products</p>
@@ -244,7 +244,7 @@
 @if($homeban1)
 <section>	
 	<div><a href="{{ strtolower($homeban1->ban_link) }}">
-		<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ \App\Support\WebpImages::url('bannermaster', $homeban1->EnBanimage, config('shop.img_url').'/uploads/bannermaster/'.$homeban1->EnBanimage) }}" alt="{{ $homeban1->ban_name }}" style="width:100%;"></a></div>
+		<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ \App\Support\WebpImages::url('bannermaster', $homeban1->EnBanimage, config('shop.img_url').'/uploads/bannermaster/'.$homeban1->EnBanimage) }}" {!! \App\Support\ImageSize::attributes(\App\Support\WebpImages::url('bannermaster', $homeban1->EnBanimage, config('shop.img_url').'/uploads/bannermaster/'.$homeban1->EnBanimage)) !!} alt="{{ $homeban1->ban_name }}" style="width:100%;"></a></div>
 </section>
 @endif
 <!-- banner  end -->
@@ -266,7 +266,7 @@
 					@endphp
 					<div class="col-lg-2 col-md-4 col-sm-6 col-6">	
 						<a href="{{ url('brand/'.$homebrand->UniqueKey) }}">
-							<img loading="lazy" onerror="this.onerror=null;this.src='{{ $fallback }}';" src="{{ $image }}" alt="{{ $homebrand->EnName }}" style="width:100%; margin:0px 0px 21px 0px;">
+							<img loading="lazy" onerror="this.onerror=null;this.src='{{ $fallback }}';" src="{{ $image }}" {!! \App\Support\ImageSize::attributes($image, 660, 615) !!} alt="{{ $homebrand->EnName }}" style="width:100%; margin:0px 0px 21px 0px;">
 						</a>
 					</div>
 				@endforeach
@@ -282,7 +282,7 @@
 	<section>	
 		<div>
 			<a href="{{ $homeban2->ban_link }}">
-				<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ \App\Support\WebpImages::url('bannermaster', $homeban2->EnBanimage, config('shop.img_url').'/uploads/bannermaster/'.$homeban2->EnBanimage) }}" alt="{{ $homeban2->ban_name }}" style="width:100%;">
+				<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ \App\Support\WebpImages::url('bannermaster', $homeban2->EnBanimage, config('shop.img_url').'/uploads/bannermaster/'.$homeban2->EnBanimage) }}" {!! \App\Support\ImageSize::attributes(\App\Support\WebpImages::url('bannermaster', $homeban2->EnBanimage, config('shop.img_url').'/uploads/bannermaster/'.$homeban2->EnBanimage)) !!} alt="{{ $homeban2->ban_name }}" style="width:100%;">
 			</a>
 		</div>
 	</section>
@@ -295,9 +295,9 @@
 			<div class="col-md-4">
 				<div>
 				@if($welcomecontent && $welcomecontent->banner_image != '')
-					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ \App\Support\WebpImages::url('pagecontent', $welcomecontent->banner_image, config('shop.img_url').'/uploads/pagecontent/'.$welcomecontent->banner_image) }}" alt="" style="width:100%;">
+					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ \App\Support\WebpImages::url('pagecontent', $welcomecontent->banner_image, config('shop.img_url').'/uploads/pagecontent/'.$welcomecontent->banner_image) }}" {!! \App\Support\ImageSize::attributes(\App\Support\WebpImages::url('pagecontent', $welcomecontent->banner_image, config('shop.img_url').'/uploads/pagecontent/'.$welcomecontent->banner_image)) !!} alt="" style="width:100%;">
 				@else
-					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ asset('img/ads/about.jpg') }}" alt="" style="width:100%;">
+					<img loading="lazy" onerror="this.onerror=null;this.src='{{ config('shop.fallback_img') }}';" src="{{ asset('img/ads/about.jpg') }}" {!! \App\Support\ImageSize::attributes(asset('img/ads/about.jpg')) !!} alt="" style="width:100%;">
 				@endif
 				</div>
 			</div>
